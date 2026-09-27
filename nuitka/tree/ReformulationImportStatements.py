@@ -6,6 +6,8 @@
 # spell-checker: ignore asname,fromlist
 
 from nuitka.importing.ImportResolving import resolveModuleName
+from nuitka.nodes.ComparisonNodes import ExpressionComparisonIn
+from nuitka.nodes.ConditionalNodes import makeStatementConditional
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.GlobalsLocalsNodes import ExpressionBuiltinGlobals
 from nuitka.nodes.ImportNodes import (
@@ -15,9 +17,14 @@ from nuitka.nodes.ImportNodes import (
     makeExpressionImportModuleFixed,
 )
 from nuitka.nodes.NodeMakingHelpers import mergeStatements
+from nuitka.nodes.OutlineNodes import ExpressionOutlineBody
+from nuitka.nodes.ReturnNodes import StatementReturn
 from nuitka.nodes.StatementNodes import StatementsSequence
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
-from nuitka.nodes.VariableNameNodes import StatementAssignmentVariableName
+from nuitka.nodes.VariableNameNodes import (
+    ExpressionVariableNameRef,
+    StatementAssignmentVariableName,
+)
 from nuitka.nodes.VariableRefNodes import ExpressionTempVariableRef
 from nuitka.PythonVersions import python_version
 from nuitka.utils.ModuleNames import ModuleName
@@ -26,7 +33,12 @@ from .FutureSpecState import enableFutureFeature, getFutureSpec
 from .JITCompilation import recordImportFrom, recordImportModule
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .SyntaxErrors import checkDebugNameAssignment, raiseSyntaxError
-from .TreeHelpers import makeStatementsSequenceOrStatement, mangleName
+from .TreeHelpers import (
+    makeStatementsSequenceFromStatement,
+    makeStatementsSequenceFromStatements,
+    makeStatementsSequenceOrStatement,
+    mangleName,
+)
 
 _future_import_nodes = []
 
@@ -231,6 +243,27 @@ def buildImportFromNode(provider, node, source_ref):
         )
 
 
+def _makeImportModuleNode(module_name, is_lazy, source_ref):
+    # Note: The "level" of import is influenced by the future absolute
+    # imports. Each call creates fresh child nodes, because a node may only
+    # have a single parent in the tree.
+    level = (
+        makeConstantRefNode(0, source_ref, True)
+        if getFutureSpec().isAbsoluteImport()
+        else None
+    )
+
+    return ExpressionBuiltinImport(
+        name=makeConstantRefNode(module_name, source_ref, True),
+        globals_arg=ExpressionBuiltinGlobals(source_ref),
+        locals_arg=makeConstantRefNode(None, source_ref, True),
+        fromlist=makeConstantRefNode(None, source_ref, True),
+        level=level,
+        is_lazy=is_lazy,
+        source_ref=source_ref,
+    )
+
+
 def buildImportModulesNode(provider, node, source_ref):
     import_names = [
         (import_desc.name, import_desc.asname) for import_desc in node.names
@@ -252,12 +285,6 @@ def buildImportModulesNode(provider, node, source_ref):
 
         checkDebugNameAssignment(name=check_name, source_ref=source_ref)
 
-        level = (
-            makeConstantRefNode(0, source_ref, True)
-            if getFutureSpec().isAbsoluteImport()
-            else None
-        )
-
         if python_version >= 0x3F0:
             is_lazy = node.is_lazy
         else:
@@ -272,15 +299,48 @@ def buildImportModulesNode(provider, node, source_ref):
         # TODO: Go to fixed node directly, avoiding the optimization for the
         # node to do it, with absolute imports we can use makeExpressionImportModuleFixed
         # instead.
-        import_node = ExpressionBuiltinImport(
-            name=makeConstantRefNode(module_name, source_ref, True),
-            globals_arg=ExpressionBuiltinGlobals(source_ref),
-            locals_arg=makeConstantRefNode(None, source_ref, True),
-            fromlist=makeConstantRefNode(None, source_ref, True),
-            level=level,
-            is_lazy=is_lazy,
-            source_ref=source_ref,
-        )
+        if python_version >= 0x3F0 and not is_lazy:
+            maybe_lazy_node = ExpressionOutlineBody(
+                provider, "potentially_lazy_import", source_ref
+            )
+            conditional = makeStatementConditional(
+                condition=ExpressionComparisonIn(
+                    left=makeConstantRefNode("__lazy_modules__", source_ref),
+                    right=ExpressionBuiltinGlobals(source_ref),
+                    source_ref=source_ref,
+                ),
+                yes_branch=makeStatementConditional(
+                    condition=ExpressionComparisonIn(
+                        left=makeConstantRefNode(module_name, source_ref, True),
+                        right=ExpressionVariableNameRef(
+                            provider, "__lazy_modules__", source_ref
+                        ),
+                        source_ref=source_ref,
+                    ),
+                    yes_branch=StatementReturn(
+                        expression=_makeImportModuleNode(module_name, True, source_ref),
+                        source_ref=source_ref,
+                    ),
+                    no_branch=StatementReturn(
+                        expression=_makeImportModuleNode(
+                            module_name, False, source_ref
+                        ),
+                        source_ref=source_ref,
+                    ),
+                    source_ref=source_ref,
+                ),
+                no_branch=StatementReturn(
+                    expression=_makeImportModuleNode(module_name, False, source_ref),
+                    source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            )
+            maybe_lazy_node.setChildBody(
+                makeStatementsSequenceFromStatement(conditional)
+            )
+            import_node = maybe_lazy_node
+        else:
+            import_node = _makeImportModuleNode(module_name, is_lazy, source_ref)
 
         if local_name:
             for import_name in module_name.split(".")[1:]:
