@@ -724,7 +724,7 @@ void patchInspectModule(PyThreadState *tstate) {
 #endif
 
     if (needs_site_import) {
-        PyObject *site_module = IMPORT_MODULE6(tstate, const_str_plain_site, /*is_lazy=*/0, Py_None, Py_None,
+        PyObject *site_module = IMPORT_MODULE6(tstate, const_str_plain_site, /*lazy_mode=*/0, Py_None, Py_None,
                                                const_tuple_empty, const_int_0);
 
         if (site_module == NULL) {
@@ -735,8 +735,8 @@ void patchInspectModule(PyThreadState *tstate) {
 #endif
 
     // TODO: Change this into an import hook that is executed after it is imported.
-    module_inspect = IMPORT_MODULE6(tstate, const_str_plain_inspect, /*is_lazy=*/0, Py_None, Py_None, const_tuple_empty,
-                                    const_int_0);
+    module_inspect = IMPORT_MODULE6(tstate, const_str_plain_inspect, /*lazy_mode=*/0, Py_None, Py_None,
+                                    const_tuple_empty, const_int_0);
 
     if (module_inspect == NULL) {
         PyErr_PrintEx(0);
@@ -766,8 +766,8 @@ void patchInspectModule(PyThreadState *tstate) {
         PyObject_SetAttrString(module_inspect, "getcoroutinestate", inspect_getcoroutinestate_replacement);
     }
 
-    module_types =
-        IMPORT_MODULE6(tstate, const_str_plain_types, /*is_lazy=*/0, Py_None, Py_None, const_tuple_empty, const_int_0);
+    module_types = IMPORT_MODULE6(tstate, const_str_plain_types, /*lazy_mode=*/0, Py_None, Py_None, const_tuple_empty,
+                                  const_int_0);
 
     if (module_types == NULL) {
         PyErr_PrintEx(0);
