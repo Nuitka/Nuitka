@@ -12,19 +12,13 @@ from nuitka.nodes.AttributeNodesGenerated import (
 from nuitka.nodes.BytesNodes import getBytesOperationClasses
 from nuitka.nodes.HardImportNodes import getBuiltinRefNodes
 from nuitka.nodes.StrNodes import getStrOperationClasses
-from nuitka.options.Options import (
-    isCompileTimeProfile,
-    shallNotFallbackBytecodeToCompiled,
-)
+from nuitka.options.Options import isCompileTimeProfile
 from nuitka.plugins.Hooks import deriveModuleConstantsBlobName
 from nuitka.Tracing import code_generation_logger
 from nuitka.utils.CStrings import encodePythonStringToC
 from nuitka.utils.Timing import TimerReport
 
-from .AnnotateFunctionCodes import (
-    checkAnnotateFunction,
-    isBytecodeBackedFunction,
-)
+from .AnnotateFunctionCodes import isBytecodeBackedFunction
 from .AsyncgenCodes import (
     generateMakeAsyncgenObjectCode,
     getAsyncgenObjectCode,
@@ -593,27 +587,12 @@ def _generateModuleCode(module, data_filename):
 
     for function_body in module.getUsedFunctions():
         if isBytecodeBackedFunction(function_body):
-            from .PythonSourceCodeGeneration import PythonSourceGenerationError
+            continue
 
-            try:
-                checkAnnotateFunction(function_body)
-            except PythonSourceGenerationError as e:
-                function_qualname = function_body.getFunctionQualname()
-                source_ref = function_body.getSourceReference()
+        if not function_body.needsCCode():
+            continue
 
-                if shallNotFallbackBytecodeToCompiled(
-                    module_name=context.getModuleName(),
-                    function_qualname=function_qualname,
-                    source_ref=source_ref,
-                ):
-                    return code_generation_logger.sysexit(
-                        """\
-Error, bytecode-to-compiled fallback is disallowed for annotate function '%s' at %s: %s"""
-                        % (function_qualname, source_ref.getAsString(), e)
-                    )
-
-                function_body.addFlag("force_c")
-        elif function_body.needsCreation():
+        if function_body.needsCreation():
             (
                 is_constant_returning,
                 _constant_return_value,
@@ -623,13 +602,7 @@ Error, bytecode-to-compiled fallback is disallowed for annotate function '%s' at
 
         function_bodies.append(function_body)
 
-    if any(function_body.hasFlag("force_c") for function_body in function_bodies):
-        module.clearPythonSourceOnlyFunctions()
-
     for function_body in function_bodies:
-        if module.isPythonSourceOnlyFunction(function_body):
-            continue
-
         function_code, function_decl = generateFunctionBodyCode(
             function_body=function_body, context=context
         )
