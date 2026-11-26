@@ -192,6 +192,7 @@ def _fixupManPageContents(manpage_filename):
                 "Python:",
                 "Commercial:",
                 "Flavor:",
+                "GIL:",
                 "Executable:",
                 "OS:",
                 "Arch:",
