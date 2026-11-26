@@ -40,7 +40,7 @@ from setuptools import Distribution, setup
 from setuptools.command import easy_install
 
 from nuitka.PythonFlavors import isMSYS2MingwPython
-from nuitka.utils.Utils import isMacOS
+from nuitka.utils.Utils import isLinux, isMacOS, isWin32OrPosixWindows
 from nuitka.Version import getNuitkaVersion
 
 version = getNuitkaVersion()
@@ -392,16 +392,15 @@ else:
         "nuitka%s-run = nuitka.__main__:main" % binary_suffix,
     ]
 
-
 scripts = []
 
-if sdist_mode or (os.name != "nt" and not isMacOS()):
+if sdist_mode or isLinux():
     scripts.append("bin/compile-python-for-nuitka-linux.sh")
 
 if sdist_mode or isMacOS():
     scripts.append("bin/compile-python-for-nuitka-mac.sh")
 
-if sdist_mode or os.name == "nt":
+if sdist_mode or isWin32OrPosixWindows():
     scripts.append("bin/compile-python-for-nuitka-windows.cmd")
 
 # For Windows, there are CMD batch files to launch Nuitka.

@@ -61,8 +61,10 @@ from nuitka.options.Options import (
 )
 from nuitka.PythonFlavors import (
     isAnacondaPython,
+    isCygwinPython,
     isDebianPackagePython,
     isMonolithPy,
+    isMSYS2PosixPython,
 )
 from nuitka.PythonVersions import (
     getTestExecutionPythonVersions,
@@ -180,6 +182,8 @@ def _getEvaluationContext():
             "is_conda_package": _isCondaPackage,
             "debian_python": isDebianPackagePython(),
             "monolithpy": isMonolithPy(),
+            "cygwin": isCygwinPython(),
+            "msys2_posix": isMSYS2PosixPython(),
             "standalone": isStandaloneMode(),
             "onefile": isOnefileMode(),
             "onefile_cached": not isOnefileTempDirMode(),
