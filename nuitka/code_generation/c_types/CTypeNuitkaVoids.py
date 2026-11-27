@@ -63,6 +63,10 @@ class CTypeNuitkaVoidEnum(CTypeNotReferenceCountedMixin, CTypeBase):
 
     @classmethod
     def emitAssignmentCodeFromBoolCondition(cls, to_name, condition, emit):
+        # Consume the condition, so debug mode C compilers do not reject the
+        # temporaries it references as set but not used.
+        emit("(void)(%s);" % condition)
+
         if states.is_debug:
             emit("%s = NUITKA_VOID_OK;" % to_name)
 
