@@ -141,6 +141,16 @@ builtin_module_names = set(
     module_name for module_name in sys.builtin_module_names if module_name != "__main__"
 )
 
+# These frozen modules may print a message when imported, which must not leak
+# into Nuitka's output when they are imported during compilation to check their
+# attribute names.
+frozen_modules_with_import_side_effects = (
+    "__hello__",
+    "__phello__",
+    "__phello__.spam",
+    "__phello__.foo",
+)
+
 
 def getModuleFilenameSuffixes():
     if python_version < 0x3C0:
