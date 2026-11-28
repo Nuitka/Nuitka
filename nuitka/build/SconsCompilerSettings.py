@@ -2096,7 +2096,11 @@ def _enableDebugSystemSettings(env):
             if isMacOS():
                 env.Append(LINKFLAGS=["-Wno-deprecated-declarations"])
 
-            if not env.clangcl_mode and not isMacOS():
+                # The deprecated '-s' removes the entire Mach-O symbol table,
+                # so debug and non-global symbols are stripped separately,
+                # while globals remain available to the dynamic loader.
+                env.Append(LINKFLAGS=["-Wl,-S", "-Wl,-x"])
+            elif not env.clangcl_mode:
                 env.Append(LINKFLAGS=["-s"])
         elif env.msvc_mode:
             env.Append(LINKFLAGS=["/DEBUG:NONE"])
