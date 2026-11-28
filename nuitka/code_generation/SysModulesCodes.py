@@ -67,6 +67,36 @@ def generateImportlibReloadCallCode(to_name, expression, emit, context):
     )
 
 
+def generateImportlibUtilFindSpecCallCode(to_name, expression, emit, context):
+    module_name = expression.getModuleName()
+    entry_ref = _getSysModulesEntryRef(module_name=module_name, context=context)
+
+    if entry_ref == "NULL" and module_name is not None:
+        parent_entry_ref = _getSysModulesEntryRef(
+            module_name=module_name.getPackageName(), context=context
+        )
+    else:
+        parent_entry_ref = "NULL"
+
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi="Nuitka_FindSpec",
+        tstate=True,
+        arg_desc=(
+            CArg(entry_ref),
+            CArg(parent_entry_ref),
+            ("name_value", expression.subnode_name),
+            ("package_value", expression.subnode_package),
+        ),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        none_null=True,
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
 def generateSysModulesRefCode(to_name, expression, emit, context):
     generateCAPIObjectCode0(
         to_name=to_name,

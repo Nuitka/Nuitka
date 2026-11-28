@@ -292,6 +292,25 @@ PyObject *IMPORT_HARD_IMPORTLIB__RESOURCES(void) {
 }
 #endif
 
+#if PYTHON_VERSION >= 0x300
+PyObject *IMPORT_HARD_IMPORTLIB__UTIL(void) {
+    static PyObject *module_import_hard_importlib__util = NULL;
+
+    if (module_import_hard_importlib__util == NULL) {
+        module_import_hard_importlib__util = PyImport_ImportModule("importlib.util");
+
+        if (unlikely(module_import_hard_importlib__util == NULL)) {
+#ifndef __NUITKA_NO_ASSERT__
+            PyErr_PrintEx(0);
+#endif
+            NUITKA_ERROR_EXIT("Unexpected failure of hard import of 'importlib.util'");
+        }
+    }
+
+    return module_import_hard_importlib__util;
+}
+#endif
+
 PyObject *IMPORT_HARD_IMPORTLIB_METADATA(void) {
     static PyObject *module_import_hard_importlib_metadata = NULL;
 

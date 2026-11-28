@@ -54,6 +54,10 @@ extern PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void);
 extern PyObject *IMPORT_HARD_IMPORTLIB__RESOURCES(void);
 #endif
 
+#if PYTHON_VERSION >= 0x300
+extern PyObject *IMPORT_HARD_IMPORTLIB__UTIL(void);
+#endif
+
 extern PyObject *IMPORT_HARD_IMPORTLIB_METADATA(void);
 
 extern PyObject *IMPORT_HARD_IMPORTLIB_RESOURCES(void);
