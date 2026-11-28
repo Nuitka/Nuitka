@@ -110,10 +110,17 @@ from nuitka.utils.SharedLibraries import locateDLL, locateDLLsInDirectory
 from nuitka.utils.SlotMetaClasses import getMetaClassBase
 from nuitka.utils.Utils import (
     getArchitecture,
+    isAIX,
     isAndroidBasedLinux,
+    isBSD,
+    isFreeBSD,
     isLinux,
     isMacOS,
+    isNetBSD,
+    isOpenBSD,
+    isPosix,
     isPosixWindows,
+    isSunOS,
     isWin32Windows,
     withNoWarning,
 )
@@ -173,8 +180,15 @@ def _getEvaluationContext():
         _context_dict = {
             "macos": isMacOS(),
             "win32": isWin32Windows(),
+            "posix": isPosix(),
             "posix_windows": isPosixWindows(),
             "linux": isLinux(),
+            "bsd": isBSD(),
+            "freebsd": isFreeBSD(),
+            "openbsd": isOpenBSD(),
+            "netbsd": isNetBSD(),
+            "aix": isAIX(),
+            "sunos": isSunOS(),
             "android": isAndroidBasedLinux(),
             "android32": isAndroidBasedLinux() and is32BitPython(),
             "android64": isAndroidBasedLinux() and not is32BitPython(),

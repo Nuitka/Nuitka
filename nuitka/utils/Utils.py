@@ -265,6 +265,10 @@ def isWin32Windows():
     return os.name == "nt"
 
 
+def isPosix():
+    return os.name == "posix"
+
+
 def isPosixWindows():
     """Python uses a POSIX ABI on Windows (e.g. MSYS2 POSIX or Cygwin), not Win32."""
     return os.name == "posix" and getOS() == "Windows"
@@ -312,6 +316,10 @@ def isCaseInsensitiveOS():
 def isAIX():
     """The AIX platform."""
     return getOS() == "AIX"
+
+
+def isSunOS():
+    return getOS() == "SunOS"
 
 
 def isOS400():
