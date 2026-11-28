@@ -55,7 +55,7 @@ from nuitka.utils.Importing import (
     frozen_modules_with_import_side_effects,
     isBuiltinModuleName,
 )
-from nuitka.utils.ModuleNames import ModuleName
+from nuitka.utils.ModuleNames import ModuleName, checkModuleName
 from nuitka.utils.Utils import withNoDeprecationWarning, withWarningRemoved
 
 from .BuiltinOpenNodes import makeBuiltinOpenRefNode
@@ -63,6 +63,7 @@ from .ChildrenHavingMixins import (
     ChildHavingModuleMixin,
     ChildrenExpressionBuiltinImportMixin,
     ChildrenExpressionImportlibImportModuleCallMixin,
+    ChildrenHavingNamePackageOptionalMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .ImportHardNodes import (
@@ -789,6 +790,10 @@ importlib_reload_spec = BuiltinParameterSpec(
     "importlib.reload", ("module",), default_count=0
 )
 
+importlib_util_find_spec_spec = BuiltinParameterSpec(
+    "importlib.util.find_spec", ("name", "package"), default_count=1
+)
+
 
 class ExpressionImportlibImportModuleRef(
     ExpressionImportModuleNameHardExistsSpecificBase
@@ -890,6 +895,160 @@ def _getImportNameAsStr(value):
     return result
 
 
+def _resolveImportLibArgs(module_name, package_name):
+    if module_name.startswith("."):
+        if not package_name:
+            # TODO: Static exception should be created and warned about, Python2/Python3 differ.
+            return None
+
+        level = 0
+        for character in module_name:
+            if character != ".":
+                break
+            level += 1
+        module_name = module_name[level:]
+
+        dot = len(package_name)
+        for _i in xrange(level, 1, -1):
+            try:
+                dot = package_name.rindex(".", 0, dot)
+            except ValueError:
+                # TODO: Static exception should be created and warned about.
+                return None
+
+        package_name = package_name[:dot]
+        if module_name == "":
+            return package_name
+        else:
+            return "%s.%s" % (package_name, module_name)
+
+    return module_name
+
+
+def _resolveFindSpecStringArg(node):
+    if node is None:
+        return None
+
+    if node.isExpressionModuleAttributeNameRef():
+        return node.getVariable().getModule().getFullName().asString()
+
+    if node.isExpressionModuleAttributePackageRef():
+        module = node.getVariable().getModule()
+
+        if module.isCompiledPythonPackage():
+            return module.getFullName().asString()
+
+        package_name = module.getFullName().getPackageName()
+        return "" if package_name is None else package_name.asString()
+
+    if node.isCompileTimeConstant():
+        value = _getImportNameAsStr(node)
+
+        if type(value) is str:
+            return value
+
+    return None
+
+
+class ExpressionImportlibUtilFindSpecRef(
+    ExpressionImportModuleNameHardExistsSpecificBase
+):
+    kind = "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF"
+
+    def __init__(self, source_ref):
+        ExpressionImportModuleNameHardExistsSpecificBase.__init__(
+            self,
+            module_name="importlib.util",
+            import_name="find_spec",
+            module_guaranteed=True,
+            source_ref=source_ref,
+        )
+
+    @staticmethod
+    def getDetails():
+        return {}
+
+    def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        result = extractBuiltinArgs(
+            node=call_node,
+            builtin_class=ExpressionImportlibUtilFindSpecCall,
+            builtin_spec=importlib_util_find_spec_spec,
+        )
+
+        return (
+            result,
+            "new_expression",
+            "Call of 'importlib.util.find_spec' recognized.",
+        )
+
+
+class ExpressionImportlibUtilFindSpecCall(
+    ChildrenHavingNamePackageOptionalMixin, ExpressionBase
+):
+    kind = "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL"
+
+    named_children = ("name", "package|optional")
+
+    __slots__ = ("module_name",)
+
+    def __init__(self, name, package, source_ref):
+        ChildrenHavingNamePackageOptionalMixin.__init__(
+            self,
+            name=name,
+            package=package,
+        )
+
+        ExpressionBase.__init__(self, source_ref)
+
+        self.module_name = None
+
+    def _resolveModuleName(self):
+        name_value = _resolveFindSpecStringArg(self.subnode_name)
+
+        if not name_value:
+            return None
+
+        if name_value.startswith("."):
+            package_value = _resolveFindSpecStringArg(self.subnode_package)
+            resolved = _resolveImportLibArgs(name_value, package_value)
+        else:
+            resolved = name_value
+
+        if resolved and checkModuleName(resolved):
+            return ModuleName(resolved)
+
+        return None
+
+    def getModuleName(self):
+        if self.module_name is None:
+            self.module_name = self._resolveModuleName()
+
+        return self.module_name
+
+    @staticmethod
+    def mayHaveSideEffects():
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+    @staticmethod
+    def mayRaiseException(exception_type):
+        return True
+
+    def computeExpression(self, trace_collection):
+        if self.module_name is None:
+            self.module_name = self._resolveModuleName()
+
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+
 class ExpressionImportlibImportModuleCall(
     ChildrenExpressionImportlibImportModuleCallMixin, ExpressionBase
 ):
@@ -906,36 +1065,6 @@ class ExpressionImportlibImportModuleCall(
 
         ExpressionBase.__init__(self, source_ref)
 
-    @staticmethod
-    def _resolveImportLibArgs(module_name, package_name):
-        if module_name.startswith("."):
-            if not package_name:
-                # TODO: Static exception should be created and warned about, Python2/Python3 differ.
-                return None
-
-            level = 0
-            for character in module_name:
-                if character != ".":
-                    break
-                level += 1
-            module_name = module_name[level:]
-
-            dot = len(package_name)
-            for _i in xrange(level, 1, -1):
-                try:
-                    dot = package_name.rindex(".", 0, dot)
-                except ValueError:
-                    # TODO: Static exception should be created and warned about.
-                    return None
-
-            package_name = package_name[:dot]
-            if module_name == "":
-                return package_name
-            else:
-                return "%s.%s" % (package_name, module_name)
-
-        return module_name
-
     def computeExpression(self, trace_collection):
         module_name = self.subnode_name
         package_name = self.subnode_package
@@ -949,7 +1078,7 @@ class ExpressionImportlibImportModuleCall(
             if (
                 imported_package_name is None or type(imported_package_name) is str
             ) and type(imported_module_name) is str:
-                resolved_module_name = self._resolveImportLibArgs(
+                resolved_module_name = _resolveImportLibArgs(
                     imported_module_name, imported_package_name
                 )
 
@@ -995,6 +1124,10 @@ if python_version >= 0x300:
     # it as such, so that file tracing for embedded data files applies to it
     # as well.
     addModuleSingleAttributeNodeFactory("io", "open", makeBuiltinOpenRefNode)
+
+    addModuleSingleAttributeNodeFactory(
+        "importlib.util", "find_spec", ExpressionImportlibUtilFindSpecRef
+    )
 
 
 def _makeParentImportModuleUsages(module_name, source_ref):

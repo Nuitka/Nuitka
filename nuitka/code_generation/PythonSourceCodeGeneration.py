@@ -2922,6 +2922,19 @@ def _generateImportlibImportModuleCallSource(expression):
     )
 
 
+def _generateImportlibUtilFindSpecCallSource(expression):
+    callable_source, _precedence = _formatHardImportRefSource(
+        expression, "importlib.util", "find_spec"
+    )
+    return _formatOptionalArgumentsCall(
+        callable_source,
+        (
+            ("name", expression.subnode_name),
+            ("package", expression.subnode_package),
+        ),
+    )
+
+
 def _generateImportlibMetadataDistributionValueRefSource(expression):
     addDistributionMetadataValue(
         distribution_name=expression.original_name,
@@ -3086,6 +3099,8 @@ _expression_source_dispatch = {
     "EXPRESSION_IMPORTLIB_RELOAD_CALL": _generateImportlibReloadCallSource,
     "EXPRESSION_IMPORTLIB_IMPORT_MODULE_REF": _generateImportModuleNameHardSource,
     "EXPRESSION_IMPORTLIB_IMPORT_MODULE_CALL": _generateImportlibImportModuleCallSource,
+    "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF": _generateImportModuleNameHardSource,
+    "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL": _generateImportlibUtilFindSpecCallSource,
     "EXPRESSION_SYS_MODULES_REF": _generateSysModulesRefSource,
     "EXPRESSION_SYS_MODULES_LOOKUP": _generateSubscriptLookupSource,
     "EXPRESSION_SYS_MODULES_GET2": _generateSysModulesCallSource,

@@ -11152,6 +11152,9 @@ class ChildrenHavingNamePackageOptionalMixin(object):
 ChildrenExpressionImportlibImportModuleCallMixin = (
     ChildrenHavingNamePackageOptionalMixin
 )
+ChildrenExpressionImportlibUtilFindSpecCallMixin = (
+    ChildrenHavingNamePackageOptionalMixin
+)
 
 
 class ChildrenHavingNameTypeParamsTupleValueMixin(object):

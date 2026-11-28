@@ -383,6 +383,7 @@ from .SubscriptCodes import (
 )
 from .SysModulesCodes import (
     generateImportlibReloadCallCode,
+    generateImportlibUtilFindSpecCallCode,
     generateSysModulesAssignmentCode,
     generateSysModulesDelCode,
     generateSysModulesGetCode,
@@ -910,6 +911,8 @@ addExpressionDispatchDict(
         "EXPRESSION_IMPORTLIB_RELOAD_REF": generateImportModuleNameHardCode,
         "EXPRESSION_IMPORTLIB_RELOAD_CALL": generateImportlibReloadCallCode,
         "EXPRESSION_IMPORTLIB_IMPORT_MODULE_CALL": generateImportlibImportCallCode,
+        "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF": generateImportModuleNameHardCode,
+        "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL": generateImportlibUtilFindSpecCallCode,
         "EXPRESSION_IMPORT_NAME": generateImportNameCode,
         "EXPRESSION_LIST_OPERATION_APPEND": generateListOperationAppendCode2,
         "EXPRESSION_LIST_OPERATION_EXTEND": generateListOperationExtendCode,

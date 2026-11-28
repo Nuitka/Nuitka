@@ -42,6 +42,7 @@ hard_modules = set(
         "importlib",
         "importlib.resources",
         "importlib.metadata",
+        "importlib.util",
         "_frozen_importlib",
         "_frozen_importlib_external",
         "pathlib",
@@ -96,6 +97,7 @@ hard_modules_version = {
     "_frozen_importlib_external": (0x350, None, None),
     "importlib.resources": (0x370, None, None),
     "importlib.metadata": (0x380, None, None),
+    "importlib.util": (0x300, None, None),
     # Python 3.13 made "pathlib" a package.
     "pathlib": (0x3D0, None, None),
     "pathlib._abc": (0x3D0, None, None),
@@ -323,6 +325,23 @@ module_ctypes_trust = {
     "CDLL": trust_node,
 }
 
+module_importlib_util_trust = {
+    "MAGIC_NUMBER": trust_exist,
+    "cache_from_source": trust_exist,
+    "decode_source": trust_exist,
+    "resolve_name": trust_exist,
+    "source_from_cache": trust_exist,
+    "spec_from_file_location": trust_exist,
+    "spec_from_loader": trust_exist,
+}
+
+if python_version >= 0x350:
+    module_importlib_util_trust["LazyLoader"] = trust_exist
+    module_importlib_util_trust["module_from_spec"] = trust_exist
+
+if python_version >= 0x370:
+    module_importlib_util_trust["source_hash"] = trust_exist
+
 
 # Trust values derived from the host Python must not leak into cross targets.
 def getHardModuleTrust(module_name, attribute_name):
@@ -354,6 +373,7 @@ hard_modules_trust = {
     "typing": module_typing_trust,
     "__future__": dict((key, trust_future) for key in getFutureModuleKeys()),
     "importlib": module_importlib_trust,
+    "importlib.util": module_importlib_util_trust,
     "importlib.metadata": {
         "version": trust_node,
         "distribution": trust_node,
@@ -466,6 +486,8 @@ def setupHardImportsForTarget(target_spec):
         module_importlib_trust["metadata"] = trust_undefined
     if "resources" not in module_importlib_trust:
         module_importlib_trust["resources"] = trust_undefined
+    if "util" not in module_importlib_trust:
+        module_importlib_trust["util"] = trust_undefined
 
 
 def getHardModuleConstant(module_name, attribute_name):

@@ -175,6 +175,14 @@ extern PyObject *Nuitka_PopSysModulesValue(PyThreadState *tstate, PyObject *sys_
  */
 extern PyObject *Nuitka_ReloadModule(PyThreadState *tstate, PyObject *module);
 
+#if PYTHON_VERSION >= 0x300
+/* Find a module spec, using the given loader entry.
+ */
+extern PyObject *Nuitka_FindSpec(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry,
+                                 struct Nuitka_MetaPathBasedLoaderEntry const *parent_entry, PyObject *name,
+                                 PyObject *package);
+#endif
+
 /* Load the pre- or post-load trigger module of an entry, if any. */
 extern void Nuitka_LoadTriggeredModule(PyThreadState *tstate,
                                        struct Nuitka_MetaPathBasedLoaderEntry const *trigger_entry);

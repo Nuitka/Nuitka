@@ -198,7 +198,7 @@ def getConstantDefaultPopulation():
 
     if python_version >= 0x300:
         # Work with the __spec__ module attribute.
-        result += ("__spec__", "_initializing", "parent")
+        result += ("__spec__", "_initializing", "parent", "find_spec")
 
     if python_version >= 0x350:
         # Patching the types module.
