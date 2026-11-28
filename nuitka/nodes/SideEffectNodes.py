@@ -57,8 +57,10 @@ class ExpressionSideEffects(
                         "Side effects caused exception raise.",
                     )
                 else:
+                    self.subnode_expression.finalize()
                     del self.parent
                     del self.subnode_side_effects
+                    del self.subnode_expression
 
                     return (
                         side_effect,
@@ -71,8 +73,12 @@ class ExpressionSideEffects(
 
                 del side_effect.parent
                 del side_effect.subnode_side_effects
-            elif side_effect is not None and side_effect.mayHaveSideEffects():
-                new_side_effects.append(side_effect)
+                del side_effect.subnode_expression
+            elif side_effect is not None:
+                if side_effect.mayHaveSideEffects():
+                    new_side_effects.append(side_effect)
+                else:
+                    side_effect.finalize()
 
         self.setChildSideEffects(tuple(new_side_effects))
 

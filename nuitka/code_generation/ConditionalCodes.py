@@ -83,7 +83,9 @@ def generateConditionalAndOrCode(to_name, expression, emit, context):
         emit=emit,
     )
 
-    needs_check = left_value.mayRaiseExceptionBool(BaseException)
+    needs_check = left_name.c_type == "PyObject *" and left_value.mayRaiseExceptionBool(
+        BaseException
+    )
 
     if needs_check:
         getErrorExitBoolCode(
