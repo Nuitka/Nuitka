@@ -150,9 +150,25 @@ class ExpressionMakeDictMixin(object):
             for pair in self.subnode_pairs
         ]
 
+    def _mayHaveOwnSideEffects(self):
+        pairs = self.subnode_pairs
+
+        for pair in pairs:
+            if pair.mayKeyHaveHashSideEffects():
+                return True
+
+        if len(pairs) >= 2:
+            for pair in pairs:
+                if not pair.isKeyCompileTimeConstant():
+                    return True
+
+        return False
+
     # TODO: Make this happen from auto-compute, children only side effects
     def computeExpressionDrop(self, statement, trace_collection):
-        # pylint: disable=unused-argument
+        if self._mayHaveOwnSideEffects():
+            return statement, None, None
+
         expressions = []
 
         for pair in self.subnode_pairs:
@@ -186,6 +202,31 @@ Removed sequence creation for unused sequence.""",
             pair.onContentEscapes(trace_collection)
 
 
+def _extractPriorPairSideEffects(pairs, stop_pair):
+    prior_pairs = []
+
+    for pair2 in pairs:
+        if pair2 is stop_pair:
+            break
+
+        if pair2.mayKeyHaveHashSideEffects():
+            return None
+
+        prior_pairs.append(pair2)
+
+    if len(prior_pairs) >= 2:
+        for pair2 in prior_pairs:
+            if not pair2.isKeyCompileTimeConstant():
+                return None
+
+    side_effects = []
+
+    for pair2 in prior_pairs:
+        side_effects.extend(pair2.extractSideEffects())
+
+    return side_effects
+
+
 def _makeUnhashableKeyRaise(pairs, pair):
     key = pair.subnode_key
     unhashable_type_node = key.extractUnhashableNodeType()
@@ -208,21 +249,19 @@ def _makeUnhashableKeyRaise(pairs, pair):
     ):
         return None
 
-    side_effects = []
+    side_effects = _extractPriorPairSideEffects(pairs=pairs, stop_pair=pair)
 
-    for pair2 in pairs:
-        if pair2 is pair:
-            if need_runtime_key_type:
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-            elif python_version < 0x350:
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-                side_effects.extend(key.extractSideEffects())
-            else:
-                side_effects.extend(key.extractSideEffects())
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-            break
+    if side_effects is None:
+        return None
 
-        side_effects.extend(pair2.extractSideEffects())
+    if need_runtime_key_type:
+        side_effects.extend(pair.subnode_value.extractSideEffects())
+    elif python_version < 0x350:
+        side_effects.extend(pair.subnode_value.extractSideEffects())
+        side_effects.extend(key.extractSideEffects())
+    else:
+        side_effects.extend(key.extractSideEffects())
+        side_effects.extend(pair.subnode_value.extractSideEffects())
 
     if need_runtime_key_type:
         result = makeRaiseExceptionExpressionFromTemplate(
@@ -267,8 +306,8 @@ def _makeUnhashableKeyRaise(pairs, pair):
 
 class ExpressionMakeDict(
     ExpressionDictShapeExactMixin,
-    SideEffectsFromChildrenMixin,
     ExpressionMakeDictMixin,
+    SideEffectsFromChildrenMixin,
     ChildrenExpressionMakeDictMixin,
     ExpressionBase,
 ):
@@ -332,6 +371,18 @@ Created dictionary found to be constant.""",
     @staticmethod
     def getTruthValue():
         return True
+
+    def mayHaveSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return True
+
+        return SideEffectsFromChildrenMixin.mayHaveSideEffects(self)
+
+    def extractSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return (self,)
+
+        return SideEffectsFromChildrenMixin.extractSideEffects(self)
 
 
 class StatementDictOperationSetMixin(object):
