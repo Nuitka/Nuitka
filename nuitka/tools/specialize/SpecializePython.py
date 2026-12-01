@@ -651,10 +651,11 @@ def addChildrenMixin(
         node_attributes,
     )
 
-    if mixin_name not in children_mixins_intentions:
-        children_mixins_intentions[mixin_name] = []
-    if intended_for not in children_mixins_intentions[mixin_name]:
-        children_mixins_intentions[mixin_name].append(intended_for)
+    if intended_for is not None:
+        if mixin_name not in children_mixins_intentions:
+            children_mixins_intentions[mixin_name] = []
+        if intended_for not in children_mixins_intentions[mixin_name]:
+            children_mixins_intentions[mixin_name].append(intended_for)
 
     for named_child in named_children_types:
         assert named_child in named_children, (mixin_name, named_children_types)
@@ -749,17 +750,36 @@ def _addFromNode(node_class):
         children_mixing_setters_needed[mixin_name] = set()
     children_mixing_setters_needed[mixin_name].update(setters_needed)
 
-    for base in node_class.__mro__:
-        if base.__name__ in (mixin_name, "_" + mixin_name):
-            break
-    else:
+    mixin_class_names = (mixin_name, "_" + mixin_name)
+
+    has_direct_mixin = any(
+        base.__name__ in mixin_class_names for base in node_class.__bases__
+    )
+    has_inherited_mixin = any(
+        base.__name__ in mixin_class_names
+        for direct_base in node_class.__bases__
+        if direct_base.__name__ not in mixin_class_names
+        for base in direct_base.__mro__
+    )
+
+    if not has_direct_mixin and not has_inherited_mixin:
         print("Not done", node_class.__name__, named_children, mixin_name)
+
+    has_own_spec = (
+        "named_children" in node_class.__dict__
+        or "auto_compute_handling" in node_class.__dict__
+        or "node_attributes" in node_class.__dict__
+    )
 
     addChildrenMixin(
         # TODO: Subject to dying, we now make this up on the fly.
         node_class.kind.startswith("EXPRESSION"),
         node_class.kind.startswith("STATEMENT"),
-        node_class.__name__,
+        (
+            node_class.__name__
+            if has_own_spec or has_direct_mixin or not has_inherited_mixin
+            else None
+        ),
         tuple(new_named_children),
         named_children_types,
         named_children_checkers,
@@ -934,15 +954,7 @@ from .Checkers import (
             if mixin_name in mixins_done:
                 continue
 
-            intended_for = [
-                value
-                for value in children_mixins_intentions[mixin_name]
-                if (
-                    not value.endswith("Base")
-                    or value[:-4] not in children_mixins_intentions[mixin_name]
-                )
-            ]
-            intended_for.sort()
+            intended_for = sorted(children_mixins_intentions.get(mixin_name, ()))
 
             auto_compute_handling_set = set(auto_compute_handling)
 
@@ -1187,17 +1199,10 @@ from nuitka.nodes.HardImportNodes import addHardImportNodeClass, addBuiltinRefNo
                             named_children_types[kw_only_name] = "optional"
 
                     if parameter_names:
-                        call_node_base_name = "Expression%s%s%sCall%sBase" % (
-                            module_name_title,
-                            function_name_title,
-                            spec_desc.suffix,
-                            variation_suffix,
-                        )
-
                         mixin_name = addChildrenMixin(
                             True,
                             False,
-                            call_node_base_name,
+                            None,
                             parameter_names,
                             named_children_types,
                             named_children_checkers,

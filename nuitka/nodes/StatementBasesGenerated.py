@@ -948,7 +948,6 @@ class _StatementChildHavingExpressionMixin(StatementBase):
 
 
 StatementExpressionOnlyBase = _StatementChildHavingExpressionMixin
-StatementGeneratorReturnBase = _StatementChildHavingExpressionMixin
 StatementReturnBase = _StatementChildHavingExpressionMixin
 
 
@@ -1866,13 +1865,7 @@ class _StatementChildHavingSourcePostInitVariableVariableVersionMixin(StatementB
 StatementAssignmentVariableConstantImmutableBase = (
     _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
-StatementAssignmentVariableConstantImmutableTrustedBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
 StatementAssignmentVariableConstantMutableBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableConstantMutableTrustedBase = (
     _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
 StatementAssignmentVariableFromTempVariableBase = (
@@ -2430,9 +2423,6 @@ class _StatementChildrenHavingSourceSubscribedSubscriptOperationMixin(StatementB
 StatementAssignmentSubscriptBase = (
     _StatementChildrenHavingSourceSubscribedSubscriptOperationMixin
 )
-StatementAssignmentSysModulesSubscriptBase = (
-    _StatementChildrenHavingSourceSubscribedSubscriptOperationMixin
-)
 
 
 class _StatementChildrenHavingSourceCodeGlobalsArgAutoNoneLocalsArgAutoNoneOperationMixin(
@@ -2657,12 +2647,6 @@ class _StatementChildHavingStatementsTupleMixin(StatementBase):
             element.collectVariableAccesses(emit_variable)
 
 
-StatementsFrameAsyncgenBase = _StatementChildHavingStatementsTupleMixin
-StatementsFrameClassBase = _StatementChildHavingStatementsTupleMixin
-StatementsFrameCoroutineBase = _StatementChildHavingStatementsTupleMixin
-StatementsFrameFunctionBase = _StatementChildHavingStatementsTupleMixin
-StatementsFrameGeneratorBase = _StatementChildHavingStatementsTupleMixin
-StatementsFrameModuleBase = _StatementChildHavingStatementsTupleMixin
 StatementsSequenceBase = _StatementChildHavingStatementsTupleMixin
 
 
@@ -2760,9 +2744,6 @@ class _StatementChildrenHavingSubscribedSubscriptOperationMixin(StatementBase):
 
 
 StatementDelSubscriptBase = _StatementChildrenHavingSubscribedSubscriptOperationMixin
-StatementDelSysModulesSubscriptBase = (
-    _StatementChildrenHavingSubscribedSubscriptOperationMixin
-)
 
 
 class _StatementChildrenHavingTriedStatementsExceptHandlerOptionalStatementsOrNoneBreakHandlerOptionalStatementsOrNoneContinueHandlerOptionalStatementsOrNoneReturnHandlerOptionalStatementsOrNonePostInitMixin(

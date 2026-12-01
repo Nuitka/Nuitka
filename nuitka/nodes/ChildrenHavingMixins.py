@@ -164,15 +164,6 @@ class ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin(object
 ChildrenCompiledPythonModuleMixin = (
     ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin
 )
-ChildrenCompiledPythonNamespacePackageMixin = (
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin
-)
-ChildrenCompiledPythonPackageMixin = (
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin
-)
-ChildrenPythonMainModuleMixin = (
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin
-)
 
 
 class ChildHavingAnchorOptionalMixin(object):
@@ -260,11 +251,6 @@ class ChildHavingAnchorOptionalMixin(object):
 
         if subnode_anchor is not None:
             self.subnode_anchor.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibResourcesFilesSince315CallMixin = (
-    ChildHavingAnchorOptionalMixin
-)
 
 
 class ChildrenHavingAnchorOptionalPackageOptionalMixin(object):
@@ -390,11 +376,6 @@ class ChildrenHavingAnchorOptionalPackageOptionalMixin(object):
 
         if subnode_package is not None:
             self.subnode_package.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibResourcesFilesSince312CallMixin = (
-    ChildrenHavingAnchorOptionalPackageOptionalMixin
-)
 
 
 class ChildHavingAsyncgenRefMixin(object):
@@ -562,17 +543,7 @@ class ChildHavingBodyOptionalMixin(object):
             self.subnode_body.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionAsyncgenObjectBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionClassDictBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionClassDictBodyP2Mixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionClassMappingBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionCoroutineObjectBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionFunctionBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionFunctionPureBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionFunctionPureInlineConstBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionGeneratorObjectBodyMixin = ChildHavingBodyOptionalMixin
 ChildrenExpressionOutlineBodyMixin = ChildHavingBodyOptionalMixin
-ChildrenExpressionOutlineFunctionMixin = ChildHavingBodyOptionalMixin
 
 
 class ChildHavingBytesArgMixin(object):
@@ -644,28 +615,6 @@ class ChildHavingBytesArgMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationCapitalizeMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationDecode1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationExpandtabs1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIsalnumMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIsalphaMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIsdigitMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIslowerMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIsspaceMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIstitleMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationIsupperMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationLowerMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationLstrip1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationRsplit1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationRstrip1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationSplit1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationSplitlines1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationStrip1Mixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationSwapcaseMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationTitleMixin = ChildHavingBytesArgMixin
-ChildrenExpressionBytesOperationUpperMixin = ChildHavingBytesArgMixin
 
 
 class ChildrenHavingBytesArgCharsMixin(object):
@@ -771,11 +720,6 @@ class ChildrenHavingBytesArgCharsMixin(object):
         self.subnode_chars.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationLstrip2Mixin = ChildrenHavingBytesArgCharsMixin
-ChildrenExpressionBytesOperationRstrip2Mixin = ChildrenHavingBytesArgCharsMixin
-ChildrenExpressionBytesOperationStrip2Mixin = ChildrenHavingBytesArgCharsMixin
-
-
 class ChildrenHavingBytesArgEncodingMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -877,9 +821,6 @@ class ChildrenHavingBytesArgEncodingMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_encoding.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationDecode2Mixin = ChildrenHavingBytesArgEncodingMixin
 
 
 class ChildrenHavingBytesArgEncodingErrorsMixin(object):
@@ -1004,9 +945,6 @@ class ChildrenHavingBytesArgEncodingErrorsMixin(object):
         self.subnode_errors.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationDecode3Mixin = ChildrenHavingBytesArgEncodingErrorsMixin
-
-
 class ChildrenHavingBytesArgIterableMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -1110,9 +1048,6 @@ class ChildrenHavingBytesArgIterableMixin(object):
         self.subnode_iterable.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationJoinMixin = ChildrenHavingBytesArgIterableMixin
-
-
 class ChildrenHavingBytesArgKeependsMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -1214,9 +1149,6 @@ class ChildrenHavingBytesArgKeependsMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_keepends.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationSplitlines2Mixin = ChildrenHavingBytesArgKeependsMixin
 
 
 class ChildrenHavingBytesArgOldNewMixin(object):
@@ -1339,9 +1271,6 @@ class ChildrenHavingBytesArgOldNewMixin(object):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_old.collectVariableAccesses(emit_variable)
         self.subnode_new.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationReplace3Mixin = ChildrenHavingBytesArgOldNewMixin
 
 
 class ChildrenHavingBytesArgOldNewCountMixin(object):
@@ -1485,9 +1414,6 @@ class ChildrenHavingBytesArgOldNewCountMixin(object):
         self.subnode_count.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationReplace4Mixin = ChildrenHavingBytesArgOldNewCountMixin
-
-
 class ChildrenHavingBytesArgPrefixMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -1589,9 +1515,6 @@ class ChildrenHavingBytesArgPrefixMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_prefix.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationStartswith2Mixin = ChildrenHavingBytesArgPrefixMixin
 
 
 class ChildrenHavingBytesArgPrefixStartMixin(object):
@@ -1714,11 +1637,6 @@ class ChildrenHavingBytesArgPrefixStartMixin(object):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_prefix.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationStartswith3Mixin = (
-    ChildrenHavingBytesArgPrefixStartMixin
-)
 
 
 class ChildrenHavingBytesArgPrefixStartEndMixin(object):
@@ -1862,11 +1780,6 @@ class ChildrenHavingBytesArgPrefixStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationStartswith4Mixin = (
-    ChildrenHavingBytesArgPrefixStartEndMixin
-)
-
-
 class ChildrenHavingBytesArgSepMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -1968,12 +1881,6 @@ class ChildrenHavingBytesArgSepMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_sep.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationPartitionMixin = ChildrenHavingBytesArgSepMixin
-ChildrenExpressionBytesOperationRpartitionMixin = ChildrenHavingBytesArgSepMixin
-ChildrenExpressionBytesOperationRsplit2Mixin = ChildrenHavingBytesArgSepMixin
-ChildrenExpressionBytesOperationSplit2Mixin = ChildrenHavingBytesArgSepMixin
 
 
 class ChildrenHavingBytesArgSepMaxsplitMixin(object):
@@ -2098,10 +2005,6 @@ class ChildrenHavingBytesArgSepMaxsplitMixin(object):
         self.subnode_maxsplit.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationRsplit3Mixin = ChildrenHavingBytesArgSepMaxsplitMixin
-ChildrenExpressionBytesOperationSplit3Mixin = ChildrenHavingBytesArgSepMaxsplitMixin
-
-
 class ChildrenHavingBytesArgSubMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -2203,13 +2106,6 @@ class ChildrenHavingBytesArgSubMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_sub.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationCount2Mixin = ChildrenHavingBytesArgSubMixin
-ChildrenExpressionBytesOperationFind2Mixin = ChildrenHavingBytesArgSubMixin
-ChildrenExpressionBytesOperationIndex2Mixin = ChildrenHavingBytesArgSubMixin
-ChildrenExpressionBytesOperationRfind2Mixin = ChildrenHavingBytesArgSubMixin
-ChildrenExpressionBytesOperationRindex2Mixin = ChildrenHavingBytesArgSubMixin
 
 
 class ChildrenHavingBytesArgSubStartMixin(object):
@@ -2332,13 +2228,6 @@ class ChildrenHavingBytesArgSubStartMixin(object):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_sub.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationCount3Mixin = ChildrenHavingBytesArgSubStartMixin
-ChildrenExpressionBytesOperationFind3Mixin = ChildrenHavingBytesArgSubStartMixin
-ChildrenExpressionBytesOperationIndex3Mixin = ChildrenHavingBytesArgSubStartMixin
-ChildrenExpressionBytesOperationRfind3Mixin = ChildrenHavingBytesArgSubStartMixin
-ChildrenExpressionBytesOperationRindex3Mixin = ChildrenHavingBytesArgSubStartMixin
 
 
 class ChildrenHavingBytesArgSubStartEndMixin(object):
@@ -2482,13 +2371,6 @@ class ChildrenHavingBytesArgSubStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationCount4Mixin = ChildrenHavingBytesArgSubStartEndMixin
-ChildrenExpressionBytesOperationFind4Mixin = ChildrenHavingBytesArgSubStartEndMixin
-ChildrenExpressionBytesOperationIndex4Mixin = ChildrenHavingBytesArgSubStartEndMixin
-ChildrenExpressionBytesOperationRfind4Mixin = ChildrenHavingBytesArgSubStartEndMixin
-ChildrenExpressionBytesOperationRindex4Mixin = ChildrenHavingBytesArgSubStartEndMixin
-
-
 class ChildrenHavingBytesArgSuffixMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -2590,9 +2472,6 @@ class ChildrenHavingBytesArgSuffixMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_suffix.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationEndswith2Mixin = ChildrenHavingBytesArgSuffixMixin
 
 
 class ChildrenHavingBytesArgSuffixStartMixin(object):
@@ -2715,9 +2594,6 @@ class ChildrenHavingBytesArgSuffixStartMixin(object):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_suffix.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationEndswith3Mixin = ChildrenHavingBytesArgSuffixStartMixin
 
 
 class ChildrenHavingBytesArgSuffixStartEndMixin(object):
@@ -2861,11 +2737,6 @@ class ChildrenHavingBytesArgSuffixStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationEndswith4Mixin = (
-    ChildrenHavingBytesArgSuffixStartEndMixin
-)
-
-
 class ChildrenHavingBytesArgTableMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -2967,9 +2838,6 @@ class ChildrenHavingBytesArgTableMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_table.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationTranslate2Mixin = ChildrenHavingBytesArgTableMixin
 
 
 class ChildrenHavingBytesArgTableDeleteMixin(object):
@@ -3094,9 +2962,6 @@ class ChildrenHavingBytesArgTableDeleteMixin(object):
         self.subnode_delete.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationTranslate3Mixin = ChildrenHavingBytesArgTableDeleteMixin
-
-
 class ChildrenHavingBytesArgTabsizeMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -3200,9 +3065,6 @@ class ChildrenHavingBytesArgTabsizeMixin(object):
         self.subnode_tabsize.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBytesOperationExpandtabs2Mixin = ChildrenHavingBytesArgTabsizeMixin
-
-
 class ChildrenHavingBytesArgWidthMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -3304,12 +3166,6 @@ class ChildrenHavingBytesArgWidthMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_width.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationCenter2Mixin = ChildrenHavingBytesArgWidthMixin
-ChildrenExpressionBytesOperationLjust2Mixin = ChildrenHavingBytesArgWidthMixin
-ChildrenExpressionBytesOperationRjust2Mixin = ChildrenHavingBytesArgWidthMixin
-ChildrenExpressionBytesOperationZfillMixin = ChildrenHavingBytesArgWidthMixin
 
 
 class ChildrenHavingBytesArgWidthFillcharMixin(object):
@@ -3432,11 +3288,6 @@ class ChildrenHavingBytesArgWidthFillcharMixin(object):
         self.subnode_bytes_arg.collectVariableAccesses(emit_variable)
         self.subnode_width.collectVariableAccesses(emit_variable)
         self.subnode_fillchar.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBytesOperationCenter3Mixin = ChildrenHavingBytesArgWidthFillcharMixin
-ChildrenExpressionBytesOperationLjust3Mixin = ChildrenHavingBytesArgWidthFillcharMixin
-ChildrenExpressionBytesOperationRjust3Mixin = ChildrenHavingBytesArgWidthFillcharMixin
 
 
 class ChildHavingCalledMixin(object):
@@ -4647,20 +4498,6 @@ class ChildHavingDictArgMixin(object):
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionDictOperationClearMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationCopyMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationItemsMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationIteritemsMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationIterkeysMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationItervaluesMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationKeysMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationPopitemMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationValuesMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationViewitemsMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationViewkeysMixin = ChildHavingDictArgMixin
-ChildrenExpressionDictOperationViewvaluesMixin = ChildHavingDictArgMixin
-
-
 class ChildrenHavingDictArgIterableMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -4762,9 +4599,6 @@ class ChildrenHavingDictArgIterableMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
         self.subnode_iterable.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionDictOperationUpdate2Mixin = ChildrenHavingDictArgIterableMixin
 
 
 class ChildrenHavingDictArgIterablePairsTupleMixin(object):
@@ -4898,11 +4732,6 @@ class ChildrenHavingDictArgIterablePairsTupleMixin(object):
             element.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionDictOperationUpdate3Mixin = (
-    ChildrenHavingDictArgIterablePairsTupleMixin
-)
-
-
 class ChildrenHavingDictArgKeyMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -5006,13 +4835,7 @@ class ChildrenHavingDictArgKeyMixin(object):
         self.subnode_key.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionDictOperationGet2Mixin = ChildrenHavingDictArgKeyMixin
-ChildrenExpressionDictOperationHaskeyMixin = ChildrenHavingDictArgKeyMixin
 ChildrenExpressionDictOperationItemMixin = ChildrenHavingDictArgKeyMixin
-ChildrenExpressionDictOperationPop2Mixin = ChildrenHavingDictArgKeyMixin
-ChildrenExpressionDictOperationSetdefault2Mixin = ChildrenHavingDictArgKeyMixin
-ChildrenExpressionSysModulesGet2Mixin = ChildrenHavingDictArgKeyMixin
-ChildrenExpressionSysModulesPop2Mixin = ChildrenHavingDictArgKeyMixin
 
 
 class ChildrenHavingDictArgKeyDefaultMixin(object):
@@ -5135,13 +4958,6 @@ class ChildrenHavingDictArgKeyDefaultMixin(object):
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
         self.subnode_key.collectVariableAccesses(emit_variable)
         self.subnode_default.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionDictOperationGet3Mixin = ChildrenHavingDictArgKeyDefaultMixin
-ChildrenExpressionDictOperationPop3Mixin = ChildrenHavingDictArgKeyDefaultMixin
-ChildrenExpressionDictOperationSetdefault3Mixin = ChildrenHavingDictArgKeyDefaultMixin
-ChildrenExpressionSysModulesGet3Mixin = ChildrenHavingDictArgKeyDefaultMixin
-ChildrenExpressionSysModulesPop3Mixin = ChildrenHavingDictArgKeyDefaultMixin
 
 
 class ChildrenHavingDictArgPairsTupleMixin(object):
@@ -5328,9 +5144,6 @@ class ChildHavingDistMixin(object):
         self.subnode_dist.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionPkgResourcesGetDistributionCallMixin = ChildHavingDistMixin
-
-
 class ChildHavingDistributionNameMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -5400,24 +5213,6 @@ class ChildHavingDistributionNameMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_distribution_name.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibMetadataBackportDistributionCallMixin = (
-    ChildHavingDistributionNameMixin
-)
-ChildrenExpressionImportlibMetadataBackportMetadataCallBaseMixin = (
-    ChildHavingDistributionNameMixin
-)
-ChildrenExpressionImportlibMetadataBackportVersionCallMixin = (
-    ChildHavingDistributionNameMixin
-)
-ChildrenExpressionImportlibMetadataDistributionCallMixin = (
-    ChildHavingDistributionNameMixin
-)
-ChildrenExpressionImportlibMetadataMetadataCallBaseMixin = (
-    ChildHavingDistributionNameMixin
-)
-ChildrenExpressionImportlibMetadataVersionCallMixin = ChildHavingDistributionNameMixin
 
 
 class ChildHavingElementsTupleMixin(object):
@@ -5512,12 +5307,6 @@ class ChildHavingElementsTupleMixin(object):
     def collectVariableAccesses(self, emit_variable):
         for element in self.subnode_elements:
             element.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionMakeListMixin = ChildHavingElementsTupleMixin
-ChildrenExpressionMakeSetMixin = ChildHavingElementsTupleMixin
-ChildrenExpressionMakeSetLiteralMixin = ChildHavingElementsTupleMixin
-ChildrenExpressionMakeTupleMixin = ChildHavingElementsTupleMixin
 
 
 class ChildrenHavingExceptionMatchTypeMixin(object):
@@ -5893,9 +5682,6 @@ class ChildHavingExitCodeOptionalMixin(object):
             self.subnode_exit_code.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionSysExitCallBaseMixin = ChildHavingExitCodeOptionalMixin
-
-
 class ChildHavingExpressionMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -5968,195 +5754,7 @@ class ChildHavingExpressionMixin(object):
 
 
 ChildrenExpressionAsyncWaitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAsyncWaitEnterMixin = ChildHavingExpressionMixin
-ChildrenExpressionAsyncWaitExitMixin = ChildHavingExpressionMixin
 ChildrenExpressionAttributeCheckMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesCapitalizeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesCenterMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesCountMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesDecodeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesEndswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesExpandtabsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesFindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIndexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIsalnumMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIsalphaMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIsdigitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIslowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIsspaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIstitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesIsupperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesJoinMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesLjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesLowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesLstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesPartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesReplaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRfindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRindexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRpartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRsplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesRstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesSplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesSplitlinesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesStartswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesStripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesSwapcaseMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesTitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesTranslateMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesUpperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupBytesZfillMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictClearMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictCopyMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictFromkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictGetMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictHaskeyMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictItemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictIteritemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictIterkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictItervaluesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictKeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictPopMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictPopitemMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictSetdefaultMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictUpdateMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictValuesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictViewitemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictViewkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupDictViewvaluesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedAppendMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedCapitalizeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedCasefoldMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedCenterMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedClearMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedCopyMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedCountMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedDecodeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedEncodeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedEndswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedExpandtabsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedExtendMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedFindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedFormatMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedFormatmapMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedFromkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedGetMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedHaskeyMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIndexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedInsertMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsalnumMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsalphaMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsasciiMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsdecimalMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsdigitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsidentifierMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIslowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsnumericMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsprintableMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsspaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIstitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIsupperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedItemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIteritemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedIterkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedItervaluesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedJoinMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedKeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedLjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedLowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedLstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedMaketransMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedPartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedPopMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedPopitemMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedPrepareMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRemoveMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedReplaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedReverseMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRfindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRindexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRpartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRsplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedRstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedSetdefaultMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedSortMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedSplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedSplitlinesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedStartswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedStripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedSwapcaseMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedTitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedTranslateMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedUpdateMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedUpperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedValuesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedViewitemsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedViewkeysMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedViewvaluesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupFixedZfillMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListAppendMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListClearMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListCopyMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListCountMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListExtendMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListIndexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListInsertMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListPopMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListRemoveMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListReverseMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupListSortMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrCapitalizeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrCasefoldMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrCenterMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrCountMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrDecodeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrEncodeMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrEndswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrExpandtabsMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrFindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrFormatMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrFormatmapMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIndexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsalnumMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsalphaMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsasciiMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsdecimalMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsdigitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsidentifierMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIslowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsnumericMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsprintableMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsspaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIstitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrIsupperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrJoinMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrLjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrLowerMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrLstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrMaketransMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrPartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrReplaceMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRfindMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRindexMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRjustMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRpartitionMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRsplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrRstripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrSplitMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrSplitlinesMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrStartswithMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrStripMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrSwapcaseMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrTitleMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrTranslateMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrUpperMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupStrZfillMixin = ChildHavingExpressionMixin
-ChildrenExpressionAttributeLookupTypePrepareMixin = ChildHavingExpressionMixin
-ChildrenExpressionYieldMixin = ChildHavingExpressionMixin
-ChildrenExpressionYieldFromMixin = ChildHavingExpressionMixin
-ChildrenExpressionYieldFromAwaitableMixin = ChildHavingExpressionMixin
 
 
 class ChildrenHavingExpressionLowerAutoNoneUpperAutoNoneMixin(object):
@@ -6524,8 +6122,6 @@ class ChildrenHavingExpressionSubscriptMixin(object):
 
 ChildrenExpressionMatchSubscriptCheckMixin = ChildrenHavingExpressionSubscriptMixin
 ChildrenExpressionSubscriptLookupMixin = ChildrenHavingExpressionSubscriptMixin
-ChildrenExpressionSubscriptLookupForUnpackMixin = ChildrenHavingExpressionSubscriptMixin
-ChildrenExpressionSysModulesLookupMixin = ChildrenHavingExpressionSubscriptMixin
 
 
 class ChildHavingFallbackMixin(object):
@@ -6599,7 +6195,6 @@ class ChildHavingFallbackMixin(object):
         self.subnode_fallback.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionLocalsMappingVariableRefOrFallbackMixin = ChildHavingFallbackMixin
 ChildrenExpressionLocalsVariableRefOrFallbackMixin = ChildHavingFallbackMixin
 
 
@@ -6896,9 +6491,6 @@ class ChildrenHavingFileModeOptionalBufferingOptionalEncodingOptionalErrorsOptio
 
         if subnode_opener is not None:
             self.subnode_opener.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinsOpenSince3CallMixin = ChildrenHavingFileModeOptionalBufferingOptionalEncodingOptionalErrorsOptionalNewlineOptionalClosefdOptionalOpenerOptionalMixin
 
 
 class ChildrenHavingFuncOptionalInputSignatureOptionalAutographOptionalJitCompileOptionalReduceRetracingOptionalExperimentalImplementsOptionalExperimentalAutographOptionsOptionalExperimentalAttributesOptionalExperimentalRelaxShapesOptionalExperimentalCompileOptionalExperimentalFollowTypeHintsOptionalMixin(
@@ -7312,9 +6904,6 @@ class ChildrenHavingFuncOptionalInputSignatureOptionalAutographOptionalJitCompil
             )
 
 
-ChildrenExpressionTensorflowFunctionCallMixin = ChildrenHavingFuncOptionalInputSignatureOptionalAutographOptionalJitCompileOptionalReduceRetracingOptionalExperimentalImplementsOptionalExperimentalAutographOptionsOptionalExperimentalAttributesOptionalExperimentalRelaxShapesOptionalExperimentalCompileOptionalExperimentalFollowTypeHintsOptionalMixin
-
-
 class ChildrenHavingFunctionValuesTupleMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -7616,11 +7205,6 @@ class ChildrenHavingGroupNameOptionalMixin(object):
             self.subnode_name.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionPkgResourcesIterEntryPointsCallMixin = (
-    ChildrenHavingGroupNameOptionalMixin
-)
-
-
 class ChildrenHavingInstanceClassesMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -7798,9 +7382,6 @@ class ChildHavingIterableMixin(object):
         self.subnode_iterable.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionDictOperationFromkeys2Mixin = ChildHavingIterableMixin
-
-
 class ChildHavingIterableOptionalMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -7886,9 +7467,6 @@ class ChildHavingIterableOptionalMixin(object):
 
         if subnode_iterable is not None:
             self.subnode_iterable.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinsSortedSince3Call1Mixin = ChildHavingIterableOptionalMixin
 
 
 class ChildrenHavingIterableCmpOptionalKeyOptionalReverseOptionalMixin(object):
@@ -8062,11 +7640,6 @@ class ChildrenHavingIterableCmpOptionalKeyOptionalReverseOptionalMixin(object):
             self.subnode_reverse.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinsSortedBefore3CallMixin = (
-    ChildrenHavingIterableCmpOptionalKeyOptionalReverseOptionalMixin
-)
-
-
 class ChildrenHavingIterableOptionalKeyOptionalReverseOptionalMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -8220,11 +7793,6 @@ class ChildrenHavingIterableOptionalKeyOptionalReverseOptionalMixin(object):
             self.subnode_reverse.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinsSortedSince3CallMixin = (
-    ChildrenHavingIterableOptionalKeyOptionalReverseOptionalMixin
-)
-
-
 class ChildrenHavingIterableValueMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -8326,9 +7894,6 @@ class ChildrenHavingIterableValueMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_iterable.collectVariableAccesses(emit_variable)
         self.subnode_value.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionDictOperationFromkeys3Mixin = ChildrenHavingIterableValueMixin
 
 
 class ChildrenHavingIteratorDefaultMixin(object):
@@ -8540,10 +8105,6 @@ class ChildrenHavingKeyDictArgMixin(object):
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionDictOperationInMixin = ChildrenHavingKeyDictArgMixin
-ChildrenExpressionDictOperationNotInMixin = ChildrenHavingKeyDictArgMixin
-
-
 class ChildrenHavingKeyValueMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -8751,49 +8312,6 @@ class ChildrenHavingLeftRightMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_left.collectVariableAccesses(emit_variable)
         self.subnode_right.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionComparisonEqMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonExceptionMatchMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonExceptionMismatchMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonGtMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonGteMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonInMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonIsMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonIsNotMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonLtMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonLteMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonNeqMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionComparisonNotInMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionConditionalAndMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionConditionalOrMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryAddMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryBitAndMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryBitOrMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryBitXorMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryDivmodMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryFloorDivMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryLshiftMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryMatMultMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryModMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryMultMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryPowMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryRshiftMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinarySubMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationBinaryTrueDivMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceAddMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceBitAndMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceBitOrMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceBitXorMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceFloorDivMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceLshiftMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceMatMultMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceModMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceMultMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplacePowMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceRshiftMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceSubMixin = ChildrenHavingLeftRightMixin
-ChildrenExpressionOperationInplaceTrueDivMixin = ChildrenHavingLeftRightMixin
 
 
 class ChildHavingListArgMixin(object):
@@ -9453,7 +8971,6 @@ class ChildrenHavingListArgValueMixin(object):
 
 ChildrenExpressionListOperationCountMixin = ChildrenHavingListArgValueMixin
 ChildrenExpressionListOperationExtendMixin = ChildrenHavingListArgValueMixin
-ChildrenExpressionListOperationExtendForUnpackMixin = ChildrenHavingListArgValueMixin
 ChildrenExpressionListOperationIndex2Mixin = ChildrenHavingListArgValueMixin
 ChildrenExpressionListOperationRemoveMixin = ChildrenHavingListArgValueMixin
 
@@ -10582,11 +10099,6 @@ class ChildrenHavingNameOptionalModeOptionalBufferingOptionalMixin(object):
             self.subnode_buffering.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinsOpenBefore3CallMixin = (
-    ChildrenHavingNameOptionalModeOptionalBufferingOptionalMixin
-)
-
-
 class ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOptionalMixin(
     object
 ):
@@ -10790,9 +10302,6 @@ class ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOp
 
         if subnode_use_last_error is not None:
             self.subnode_use_last_error.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionCtypesCdllBefore38CallMixin = ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOptionalMixin
 
 
 class ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOptionalWinmodeOptionalMixin(
@@ -11028,9 +10537,6 @@ class ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOp
 
         if subnode_winmode is not None:
             self.subnode_winmode.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionCtypesCdllSince38CallMixin = ChildrenHavingNameModeOptionalHandleOptionalUseErrnoOptionalUseLastErrorOptionalWinmodeOptionalMixin
 
 
 class ChildrenHavingNamePackageOptionalMixin(object):
@@ -11361,10 +10867,6 @@ class ChildHavingObjectMixin(object):
         self.subnode_object.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinsMemoryviewCallMixin = ChildHavingObjectMixin
-ChildrenExpressionBuiltinsReversedCallMixin = ChildHavingObjectMixin
-
-
 class ChildHavingObjectsTupleMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -11457,9 +10959,6 @@ class ChildHavingObjectsTupleMixin(object):
     def collectVariableAccesses(self, emit_variable):
         for element in self.subnode_objects:
             element.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinsPrintSince3Call1Mixin = ChildHavingObjectsTupleMixin
 
 
 class ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalMixin(object):
@@ -11640,11 +11139,6 @@ class ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalMixin(object):
 
         if subnode_file is not None:
             self.subnode_file.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinsPrintBefore3CallMixin = (
-    ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalMixin
-)
 
 
 class ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalFlushOptionalMixin(
@@ -11859,11 +11353,6 @@ class ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalFlushOptionalM
             self.subnode_flush.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinsPrintSince3CallMixin = (
-    ChildrenHavingObjectsTupleSepOptionalEndOptionalFileOptionalFlushOptionalMixin
-)
-
-
 class ChildHavingOperandMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -11933,14 +11422,6 @@ class ChildHavingOperandMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_operand.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOperationNotMixin = ChildHavingOperandMixin
-ChildrenExpressionOperationUnaryAbsMixin = ChildHavingOperandMixin
-ChildrenExpressionOperationUnaryAddMixin = ChildHavingOperandMixin
-ChildrenExpressionOperationUnaryInvertMixin = ChildHavingOperandMixin
-ChildrenExpressionOperationUnaryReprMixin = ChildHavingOperandMixin
-ChildrenExpressionOperationUnarySubMixin = ChildHavingOperandMixin
 
 
 class ChildHavingPMixin(object):
@@ -12014,10 +11495,6 @@ class ChildHavingPMixin(object):
         self.subnode_p.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionOsPathBasenameCallMixin = ChildHavingPMixin
-ChildrenExpressionOsPathDirnameCallMixin = ChildHavingPMixin
-
-
 class ChildHavingPackageMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -12087,10 +11564,6 @@ class ChildHavingPackageMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_package.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibResourcesBackportFilesCallMixin = ChildHavingPackageMixin
-ChildrenExpressionImportlibResourcesFilesCallMixin = ChildHavingPackageMixin
 
 
 class ChildrenHavingPackageResourceMixin(object):
@@ -12194,21 +11667,6 @@ class ChildrenHavingPackageResourceMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_package.collectVariableAccesses(emit_variable)
         self.subnode_resource.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibResourcesBackportOpenBinaryCallMixin = (
-    ChildrenHavingPackageResourceMixin
-)
-ChildrenExpressionImportlibResourcesBackportReadBinaryCallMixin = (
-    ChildrenHavingPackageResourceMixin
-)
-ChildrenExpressionImportlibResourcesOpenBinaryCallMixin = (
-    ChildrenHavingPackageResourceMixin
-)
-ChildrenExpressionImportlibResourcesReadBinaryCallMixin = (
-    ChildrenHavingPackageResourceMixin
-)
-ChildrenExpressionPkgutilGetDataCallMixin = ChildrenHavingPackageResourceMixin
 
 
 class ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin(object):
@@ -12373,20 +11831,6 @@ class ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin(object):
 
         if subnode_errors is not None:
             self.subnode_errors.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionImportlibResourcesBackportOpenTextCallMixin = (
-    ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin
-)
-ChildrenExpressionImportlibResourcesBackportReadTextCallMixin = (
-    ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin
-)
-ChildrenExpressionImportlibResourcesOpenTextCallMixin = (
-    ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin
-)
-ChildrenExpressionImportlibResourcesReadTextBefore313CallMixin = (
-    ChildrenHavingPackageResourceEncodingOptionalErrorsOptionalMixin
-)
 
 
 class ChildrenHavingPackageOptionalResourcesTupleEncodingOptionalErrorsOptionalMixin(
@@ -12577,11 +12021,6 @@ class ChildrenHavingPackageOptionalResourcesTupleEncodingOptionalErrorsOptionalM
             self.subnode_errors.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionImportlibResourcesReadTextSince313CallMixin = (
-    ChildrenHavingPackageOptionalResourcesTupleEncodingOptionalErrorsOptionalMixin
-)
-
-
 class ChildrenHavingPackageOrRequirementResourceNameMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -12683,14 +12122,6 @@ class ChildrenHavingPackageOrRequirementResourceNameMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_package_or_requirement.collectVariableAccesses(emit_variable)
         self.subnode_resource_name.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionPkgResourcesResourceStreamCallMixin = (
-    ChildrenHavingPackageOrRequirementResourceNameMixin
-)
-ChildrenExpressionPkgResourcesResourceStringCallMixin = (
-    ChildrenHavingPackageOrRequirementResourceNameMixin
-)
 
 
 class ChildHavingPairsTupleMixin(object):
@@ -12880,14 +12311,6 @@ class ChildHavingParamsTupleMixin(object):
             element.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionImportlibMetadataBackportEntryPointsCallMixin = (
-    ChildHavingParamsTupleMixin
-)
-ChildrenExpressionImportlibMetadataEntryPointsSince310CallMixin = (
-    ChildHavingParamsTupleMixin
-)
-
-
 class ChildHavingPathMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -12957,13 +12380,6 @@ class ChildHavingPathMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_path.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOsFspathCallMixin = ChildHavingPathMixin
-ChildrenExpressionOsPathAbspathCallMixin = ChildHavingPathMixin
-ChildrenExpressionOsPathExistsCallMixin = ChildHavingPathMixin
-ChildrenExpressionOsPathIsfileCallMixin = ChildHavingPathMixin
-ChildrenExpressionOsPathNormpathCallMixin = ChildHavingPathMixin
 
 
 class ChildHavingPathOptionalMixin(object):
@@ -13049,9 +12465,6 @@ class ChildHavingPathOptionalMixin(object):
 
         if subnode_path is not None:
             self.subnode_path.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOsListdirCallMixin = ChildHavingPathOptionalMixin
 
 
 class ChildrenHavingPathOptionalDirFdOptionalMixin(object):
@@ -13175,9 +12588,6 @@ class ChildrenHavingPathOptionalDirFdOptionalMixin(object):
 
         if subnode_dir_fd is not None:
             self.subnode_dir_fd.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOsLstatCallMixin = ChildrenHavingPathOptionalDirFdOptionalMixin
 
 
 class ChildrenHavingPathOptionalDirFdOptionalFollowSymlinksOptionalMixin(object):
@@ -13333,11 +12743,6 @@ class ChildrenHavingPathOptionalDirFdOptionalFollowSymlinksOptionalMixin(object)
             self.subnode_follow_symlinks.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionOsStatCallMixin = (
-    ChildrenHavingPathOptionalDirFdOptionalFollowSymlinksOptionalMixin
-)
-
-
 class ChildrenHavingPathOptionalPrefixOptionalMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -13461,11 +12866,6 @@ class ChildrenHavingPathOptionalPrefixOptionalMixin(object):
             self.subnode_prefix.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionPkgutilIterModulesCallMixin = (
-    ChildrenHavingPathOptionalPrefixOptionalMixin
-)
-
-
 class ChildHavingPathsTupleMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -13556,9 +12956,6 @@ class ChildHavingPathsTupleMixin(object):
     def collectVariableAccesses(self, emit_variable):
         for element in self.subnode_paths:
             element.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOsPathJoinCallMixin = ChildHavingPathsTupleMixin
 
 
 class ChildrenHavingPosArgOptionalPairsTupleMixin(object):
@@ -13900,9 +13297,6 @@ class ChildHavingRequirementsTupleMixin(object):
             element.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionPkgResourcesRequireCallMixin = ChildHavingRequirementsTupleMixin
-
-
 class ChildHavingSMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -13972,10 +13366,6 @@ class ChildHavingSMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_s.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionOsPathIsabsCallMixin = ChildHavingSMixin
-ChildrenExpressionOsPathIsdirCallMixin = ChildHavingSMixin
 
 
 class ChildHavingSequenceMixin(object):
@@ -15541,37 +14931,6 @@ class ChildHavingStrArgMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationCapitalizeMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationCasefoldMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationDecode1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationEncode1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationExpandtabs1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationFormatmapBaseMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsalnumMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsalphaMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsasciiMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsdecimalMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsdigitMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsidentifierMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIslowerMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsnumericMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsprintableMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsspaceMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIstitleMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationIsupperMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationLowerMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationLstrip1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationMaketransBaseMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationRsplit1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationRstrip1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationSplit1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationSplitlines1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationStrip1Mixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationSwapcaseMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationTitleMixin = ChildHavingStrArgMixin
-ChildrenExpressionStrOperationUpperMixin = ChildHavingStrArgMixin
-
-
 class ChildrenHavingStrArgArgsTuplePairsTupleMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -15710,9 +15069,6 @@ class ChildrenHavingStrArgArgsTuplePairsTupleMixin(object):
             element.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationFormatMixin = ChildrenHavingStrArgArgsTuplePairsTupleMixin
-
-
 class ChildrenHavingStrArgCharsMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -15816,11 +15172,6 @@ class ChildrenHavingStrArgCharsMixin(object):
         self.subnode_chars.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationLstrip2Mixin = ChildrenHavingStrArgCharsMixin
-ChildrenExpressionStrOperationRstrip2Mixin = ChildrenHavingStrArgCharsMixin
-ChildrenExpressionStrOperationStrip2Mixin = ChildrenHavingStrArgCharsMixin
-
-
 class ChildrenHavingStrArgEncodingMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -15922,10 +15273,6 @@ class ChildrenHavingStrArgEncodingMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_encoding.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationDecode2Mixin = ChildrenHavingStrArgEncodingMixin
-ChildrenExpressionStrOperationEncode2Mixin = ChildrenHavingStrArgEncodingMixin
 
 
 class ChildrenHavingStrArgEncodingErrorsMixin(object):
@@ -16050,10 +15397,6 @@ class ChildrenHavingStrArgEncodingErrorsMixin(object):
         self.subnode_errors.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationDecode3Mixin = ChildrenHavingStrArgEncodingErrorsMixin
-ChildrenExpressionStrOperationEncode3Mixin = ChildrenHavingStrArgEncodingErrorsMixin
-
-
 class ChildrenHavingStrArgIterableMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -16157,9 +15500,6 @@ class ChildrenHavingStrArgIterableMixin(object):
         self.subnode_iterable.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationJoinMixin = ChildrenHavingStrArgIterableMixin
-
-
 class ChildrenHavingStrArgKeependsMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -16261,9 +15601,6 @@ class ChildrenHavingStrArgKeependsMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_keepends.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationSplitlines2Mixin = ChildrenHavingStrArgKeependsMixin
 
 
 class ChildrenHavingStrArgOldNewMixin(object):
@@ -16386,9 +15723,6 @@ class ChildrenHavingStrArgOldNewMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_old.collectVariableAccesses(emit_variable)
         self.subnode_new.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationReplace3Mixin = ChildrenHavingStrArgOldNewMixin
 
 
 class ChildrenHavingStrArgOldNewCountMixin(object):
@@ -16532,9 +15866,6 @@ class ChildrenHavingStrArgOldNewCountMixin(object):
         self.subnode_count.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationReplace4Mixin = ChildrenHavingStrArgOldNewCountMixin
-
-
 class ChildrenHavingStrArgPrefixMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -16636,9 +15967,6 @@ class ChildrenHavingStrArgPrefixMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_prefix.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationStartswith2Mixin = ChildrenHavingStrArgPrefixMixin
 
 
 class ChildrenHavingStrArgPrefixStartMixin(object):
@@ -16761,9 +16089,6 @@ class ChildrenHavingStrArgPrefixStartMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_prefix.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationStartswith3Mixin = ChildrenHavingStrArgPrefixStartMixin
 
 
 class ChildrenHavingStrArgPrefixStartEndMixin(object):
@@ -16907,9 +16232,6 @@ class ChildrenHavingStrArgPrefixStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationStartswith4Mixin = ChildrenHavingStrArgPrefixStartEndMixin
-
-
 class ChildrenHavingStrArgSepMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -17011,12 +16333,6 @@ class ChildrenHavingStrArgSepMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_sep.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationPartitionMixin = ChildrenHavingStrArgSepMixin
-ChildrenExpressionStrOperationRpartitionMixin = ChildrenHavingStrArgSepMixin
-ChildrenExpressionStrOperationRsplit2Mixin = ChildrenHavingStrArgSepMixin
-ChildrenExpressionStrOperationSplit2Mixin = ChildrenHavingStrArgSepMixin
 
 
 class ChildrenHavingStrArgSepMaxsplitMixin(object):
@@ -17141,10 +16457,6 @@ class ChildrenHavingStrArgSepMaxsplitMixin(object):
         self.subnode_maxsplit.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationRsplit3Mixin = ChildrenHavingStrArgSepMaxsplitMixin
-ChildrenExpressionStrOperationSplit3Mixin = ChildrenHavingStrArgSepMaxsplitMixin
-
-
 class ChildrenHavingStrArgSubMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -17246,13 +16558,6 @@ class ChildrenHavingStrArgSubMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_sub.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationCount2Mixin = ChildrenHavingStrArgSubMixin
-ChildrenExpressionStrOperationFind2Mixin = ChildrenHavingStrArgSubMixin
-ChildrenExpressionStrOperationIndex2Mixin = ChildrenHavingStrArgSubMixin
-ChildrenExpressionStrOperationRfind2Mixin = ChildrenHavingStrArgSubMixin
-ChildrenExpressionStrOperationRindex2Mixin = ChildrenHavingStrArgSubMixin
 
 
 class ChildrenHavingStrArgSubStartMixin(object):
@@ -17375,13 +16680,6 @@ class ChildrenHavingStrArgSubStartMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_sub.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationCount3Mixin = ChildrenHavingStrArgSubStartMixin
-ChildrenExpressionStrOperationFind3Mixin = ChildrenHavingStrArgSubStartMixin
-ChildrenExpressionStrOperationIndex3Mixin = ChildrenHavingStrArgSubStartMixin
-ChildrenExpressionStrOperationRfind3Mixin = ChildrenHavingStrArgSubStartMixin
-ChildrenExpressionStrOperationRindex3Mixin = ChildrenHavingStrArgSubStartMixin
 
 
 class ChildrenHavingStrArgSubStartEndMixin(object):
@@ -17525,13 +16823,6 @@ class ChildrenHavingStrArgSubStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationCount4Mixin = ChildrenHavingStrArgSubStartEndMixin
-ChildrenExpressionStrOperationFind4Mixin = ChildrenHavingStrArgSubStartEndMixin
-ChildrenExpressionStrOperationIndex4Mixin = ChildrenHavingStrArgSubStartEndMixin
-ChildrenExpressionStrOperationRfind4Mixin = ChildrenHavingStrArgSubStartEndMixin
-ChildrenExpressionStrOperationRindex4Mixin = ChildrenHavingStrArgSubStartEndMixin
-
-
 class ChildrenHavingStrArgSuffixMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -17633,9 +16924,6 @@ class ChildrenHavingStrArgSuffixMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_suffix.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationEndswith2Mixin = ChildrenHavingStrArgSuffixMixin
 
 
 class ChildrenHavingStrArgSuffixStartMixin(object):
@@ -17758,9 +17046,6 @@ class ChildrenHavingStrArgSuffixStartMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_suffix.collectVariableAccesses(emit_variable)
         self.subnode_start.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationEndswith3Mixin = ChildrenHavingStrArgSuffixStartMixin
 
 
 class ChildrenHavingStrArgSuffixStartEndMixin(object):
@@ -17904,9 +17189,6 @@ class ChildrenHavingStrArgSuffixStartEndMixin(object):
         self.subnode_end.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationEndswith4Mixin = ChildrenHavingStrArgSuffixStartEndMixin
-
-
 class ChildrenHavingStrArgTableMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -18008,9 +17290,6 @@ class ChildrenHavingStrArgTableMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_table.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationTranslate2Mixin = ChildrenHavingStrArgTableMixin
 
 
 class ChildrenHavingStrArgTableDeleteMixin(object):
@@ -18135,9 +17414,6 @@ class ChildrenHavingStrArgTableDeleteMixin(object):
         self.subnode_delete.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationTranslate3Mixin = ChildrenHavingStrArgTableDeleteMixin
-
-
 class ChildrenHavingStrArgTabsizeMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -18241,9 +17517,6 @@ class ChildrenHavingStrArgTabsizeMixin(object):
         self.subnode_tabsize.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionStrOperationExpandtabs2Mixin = ChildrenHavingStrArgTabsizeMixin
-
-
 class ChildrenHavingStrArgWidthMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -18345,12 +17618,6 @@ class ChildrenHavingStrArgWidthMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_width.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationCenter2Mixin = ChildrenHavingStrArgWidthMixin
-ChildrenExpressionStrOperationLjust2Mixin = ChildrenHavingStrArgWidthMixin
-ChildrenExpressionStrOperationRjust2Mixin = ChildrenHavingStrArgWidthMixin
-ChildrenExpressionStrOperationZfillMixin = ChildrenHavingStrArgWidthMixin
 
 
 class ChildrenHavingStrArgWidthFillcharMixin(object):
@@ -18473,11 +17740,6 @@ class ChildrenHavingStrArgWidthFillcharMixin(object):
         self.subnode_str_arg.collectVariableAccesses(emit_variable)
         self.subnode_width.collectVariableAccesses(emit_variable)
         self.subnode_fillchar.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionStrOperationCenter3Mixin = ChildrenHavingStrArgWidthFillcharMixin
-ChildrenExpressionStrOperationLjust3Mixin = ChildrenHavingStrArgWidthFillcharMixin
-ChildrenExpressionStrOperationRjust3Mixin = ChildrenHavingStrArgWidthFillcharMixin
 
 
 class ChildrenHavingStrictOptionalValuesTupleMixin(object):
@@ -19356,42 +18618,15 @@ class ChildHavingValueMixin(object):
         self.subnode_value.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionAsyncIterMixin = ChildHavingValueMixin
-ChildrenExpressionAsyncNextMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinAllMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinAnyMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinAsciiMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinBinMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinBoolMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinBytearray1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinBytes1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinChrMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinComplex1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinDir1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinFloatMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinFrozensetMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinHashMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinHexMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinIdMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinInt1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinIter1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinIterForUnpackMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinLenMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinListMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinLong1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinNext1Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinOctMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinOrdMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinSetMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinStrP2Mixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinTupleMixin = ChildHavingValueMixin
-ChildrenExpressionBuiltinType1Mixin = ChildHavingValueMixin
 ChildrenExpressionFunctionErrorStrMixin = ChildHavingValueMixin
 ChildrenExpressionIsIterableMixin = ChildHavingValueMixin
 ChildrenExpressionKeyValuePairConstantKeyMixin = ChildHavingValueMixin
-ChildrenExpressionMatchTypeCheckMappingMixin = ChildHavingValueMixin
-ChildrenExpressionMatchTypeCheckSequenceMixin = ChildHavingValueMixin
-ChildrenExpressionSpecialUnpackMixin = ChildHavingValueMixin
 
 
 class ChildrenHavingValueOptionalBaseMixin(object):
@@ -19508,10 +18743,6 @@ class ChildrenHavingValueOptionalBaseMixin(object):
         if subnode_value is not None:
             self.subnode_value.collectVariableAccesses(emit_variable)
         self.subnode_base.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinInt2Mixin = ChildrenHavingValueOptionalBaseMixin
-ChildrenExpressionBuiltinLong2Mixin = ChildrenHavingValueOptionalBaseMixin
 
 
 class ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin(object):
@@ -19667,17 +18898,6 @@ class ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin(object):
 
         if subnode_errors is not None:
             self.subnode_errors.collectVariableAccesses(emit_variable)
-
-
-ChildrenExpressionBuiltinBytes3Mixin = (
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin
-)
-ChildrenExpressionBuiltinStrP3Mixin = (
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin
-)
-ChildrenExpressionBuiltinUnicodeP2Mixin = (
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin
-)
 
 
 class ChildrenHavingValueFormatSpecOptionalAutoNoneEmptyStrMixin(object):

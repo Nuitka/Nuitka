@@ -743,9 +743,6 @@ class _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin(
 ExpressionBuiltinMakeExceptionImportErrorBase = (
     _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin
 )
-ExpressionBuiltinMakeExceptionModuleNotFoundErrorBase = (
-    _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin
-)
 
 
 class _ChildrenHavingBoundOptionalConstraintsOptionalFinalNoRaiseNameMixin(
@@ -1273,15 +1270,6 @@ class _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin(ExpressionBase):
 
 
 ExpressionCallClassPrepareBase = _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-ExpressionCallClassPrepareKnownStartValueDictAssertedBase = (
-    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-)
-ExpressionCallClassPrepareKnownStartValueDictExceptionBase = (
-    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-)
-ExpressionCallClassPrepareKnownStartValueDictIgnoredBase = (
-    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-)
 
 
 class _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin(ExpressionBase):
@@ -1660,7 +1648,6 @@ class _ChildHavingExpressionAttributeNameMixin(ExpressionBase):
 
 
 ExpressionAttributeLookupBase = _ChildHavingExpressionAttributeNameMixin
-ExpressionAttributeLookupSpecialBase = _ChildHavingExpressionAttributeNameMixin
 
 
 class _ChildrenHavingExpressionNameRaiseWaitConstantNameMixin(ExpressionBase):
