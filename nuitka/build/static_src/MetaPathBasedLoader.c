@@ -1621,12 +1621,14 @@ static PyObject *callIntoExtensionModule(PyThreadState *tstate, char const *full
         goto error;
     }
 
+    // In the Python 3.15 path, the module is executed already in "create_module",
+    Nuitka_SetModule(tstate, full_name_obj, module);
+
     if (unlikely(PyModule_Exec(module) != 0)) {
+        Nuitka_DelModule(tstate, full_name_obj);
         Py_DECREF(module);
         goto error;
     }
-
-    Nuitka_SetModule(tstate, full_name_obj, module);
 
     Py_DECREF(spec_value);
     Py_DECREF(full_name_obj);
