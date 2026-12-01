@@ -3556,6 +3556,7 @@ _expression_source_dispatch = {
     "EXPRESSION_BUILTIN_ANONYMOUS_REF": _generateBuiltinAnonymousRefSource,
     "EXPRESSION_BUILTIN_PATCHABLE_TYPE_REF": _generateBuiltinPatchableTypeRefSource,
     "EXPRESSION_BUILTIN_EXCEPTION_REF": _generateBuiltinRefSource,
+    "EXPRESSION_BUILTIN_EXCEPTION_NOT_IMPLEMENTED_REF": _generateBuiltinRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_DUNDER_COMPILED_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_FILE_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_NAME_REF": _generateModuleAttributeRefSource,

@@ -11,6 +11,7 @@ from nuitka.Builtins import (
     builtin_type_names,
 )
 from nuitka.plugins.Hooks import decideAssertions
+from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ConstantRefNodes import makeConstantRefNode
@@ -22,6 +23,7 @@ from .ExpressionBases import (
 )
 from .HardImportNodes import getBuiltinRefNode
 from .shapes.BuiltinTypeShapes import tshape_exception_class
+from .shapes.StandardShapes import tshape_unknown
 
 
 class ExpressionBuiltinRefBase(CompileTimeConstantExpressionBase):
@@ -305,6 +307,47 @@ class ExpressionBuiltinExceptionRef(ExpressionBuiltinRefBase):
             call_kw=call_kw,
             trace_collection=trace_collection,
         )
+
+
+class ExpressionBuiltinExceptionNotImplementedRef(ExpressionBuiltinExceptionRef):
+    """Reference to 'NotImplemented', which has no truth value since Python 3.14."""
+
+    kind = "EXPRESSION_BUILTIN_EXCEPTION_NOT_IMPLEMENTED_REF"
+
+    __slots__ = ()
+
+    def __init__(self, source_ref):
+        assert python_version >= 0x3E0, python_version
+
+        ExpressionBuiltinExceptionRef.__init__(
+            self, exception_name="NotImplemented", source_ref=source_ref
+        )
+
+    def getDetails(self):
+        return {}
+
+    def getTypeShape(self):
+        return tshape_unknown
+
+    def getTruthValue(self):
+        return None
+
+    def mayRaiseExceptionBool(self, exception_type):
+        return issubclass(TypeError, exception_type)
+
+    def computeExpressionBool(self, trace_collection):
+        trace_collection.onExceptionRaiseExit(TypeError)
+
+        return None, None, None
+
+
+def makeExpressionBuiltinExceptionRef(exception_name, source_ref):
+    if exception_name == "NotImplemented" and python_version >= 0x3E0:
+        return ExpressionBuiltinExceptionNotImplementedRef(source_ref=source_ref)
+
+    return ExpressionBuiltinExceptionRef(
+        exception_name=exception_name, source_ref=source_ref
+    )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

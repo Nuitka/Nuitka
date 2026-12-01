@@ -452,9 +452,11 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
 
             if variable_name in builtin_exception_names:
                 if not self.variable.getOwner().getLocalsScope().isEscaped():
-                    from .BuiltinRefNodes import ExpressionBuiltinExceptionRef
+                    from .BuiltinRefNodes import (
+                        makeExpressionBuiltinExceptionRef,
+                    )
 
-                    new_node = ExpressionBuiltinExceptionRef(
+                    new_node = makeExpressionBuiltinExceptionRef(
                         exception_name=self.variable.getName(),
                         source_ref=self.source_ref,
                     )
@@ -612,11 +614,14 @@ Replaced read-only module attribute '__spec__' with module attribute reference."
                     attribute_node.isCompileTimeConstant()
                     and not attribute_node.isMutable()
                 ):
-                    return (
-                        bool(attribute_node.getCompileTimeConstant()),
-                        attribute_node.makeClone(),
-                        "Using trusted constant's truth value.",
-                    )
+                    truth_value = attribute_node.getTruthValue()
+
+                    if truth_value is not None:
+                        return (
+                            truth_value,
+                            attribute_node.makeClone(),
+                            "Using trusted constant's truth value.",
+                        )
 
         # TODO: This is probably only default stuff here, that could be compressed.
         if not self.mayRaiseException(BaseException) and self.mayRaiseExceptionBool(

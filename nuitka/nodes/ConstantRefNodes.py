@@ -1847,14 +1847,14 @@ def makeConstantRefNode(constant, source_ref, user_provided=False):
 
         return ExpressionBuiltinRef(builtin_name=builtin_name, source_ref=source_ref)
     elif constant in builtin_exception_values_list:
-        from .BuiltinRefNodes import ExpressionBuiltinExceptionRef
+        from .BuiltinRefNodes import makeExpressionBuiltinExceptionRef
 
         if constant is NotImplemented:
             exception_name = "NotImplemented"
         else:
             exception_name = constant.__name__
 
-        return ExpressionBuiltinExceptionRef(
+        return makeExpressionBuiltinExceptionRef(
             exception_name=exception_name, source_ref=source_ref
         )
     else:
