@@ -8,7 +8,7 @@ from abc import abstractmethod
 
 from nuitka.PythonVersions import needsSetLiteralReverseInsertion
 
-from .ChildrenHavingMixins import ChildHavingElementsTupleMixin
+from .ChildrenHavingMixins import ChildrenExpressionMakeSequenceBaseMixin
 from .ConstantRefNodes import (
     ExpressionConstantListEmptyRef,
     ExpressionConstantSetEmptyRef,
@@ -91,7 +91,7 @@ Removed %s creation for unused sequence.""" % self.getSequenceName(),
 class ExpressionMakeSequenceBase(
     SideEffectsFromChildrenMixin,
     ExpressionMakeSequenceMixin,
-    ChildHavingElementsTupleMixin,
+    ChildrenExpressionMakeSequenceBaseMixin,
     ExpressionBase,
 ):
     named_children = ("elements|tuple",)
@@ -99,7 +99,7 @@ class ExpressionMakeSequenceBase(
     def __init__(self, elements, source_ref):
         assert elements
 
-        ChildHavingElementsTupleMixin.__init__(
+        ChildrenExpressionMakeSequenceBaseMixin.__init__(
             self,
             elements=elements,
         )

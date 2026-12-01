@@ -11,7 +11,7 @@ from nuitka.PythonOperators import (
 )
 from nuitka.PythonVersions import python_version
 
-from .ChildrenHavingMixins import ChildrenHavingLeftRightMixin
+from .ChildrenHavingMixins import ChildrenExpressionComparisonBaseMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionBoolShapeExactMixin
 from .NodeMakingHelpers import (
@@ -23,11 +23,11 @@ from .shapes.BuiltinTypeShapes import tshape_bool, tshape_exception_class
 from .shapes.StandardShapes import tshape_unknown
 
 
-class ExpressionComparisonBase(ChildrenHavingLeftRightMixin, ExpressionBase):
+class ExpressionComparisonBase(ChildrenExpressionComparisonBaseMixin, ExpressionBase):
     named_children = ("left", "right")
 
     def __init__(self, left, right, source_ref):
-        ChildrenHavingLeftRightMixin.__init__(
+        ChildrenExpressionComparisonBaseMixin.__init__(
             self,
             left=left,
             right=right,

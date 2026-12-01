@@ -21,7 +21,7 @@ from .CodeObjectSpecs import (
     CodeObjectSpecModule,
 )
 from .FutureSpecs import fromFlags
-from .StatementBasesGenerated import StatementsSequenceBase
+from .StatementBasesGenerated import StatementsFrameBaseGeneratedBase
 from .StatementNodes import StatementsSequenceMixin
 
 
@@ -32,7 +32,7 @@ def checkFrameStatements(value):
     return tuple(value)
 
 
-class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
+class StatementsFrameBase(StatementsSequenceMixin, StatementsFrameBaseGeneratedBase):
     checkers = {"statements": checkFrameStatements}
 
     code_object_class = CodeObjectSpec
@@ -56,7 +56,7 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
         needs_frame_locals,
         source_ref,
     ):
-        StatementsSequenceBase.__init__(
+        StatementsFrameBaseGeneratedBase.__init__(
             self, statements=statements, source_ref=source_ref
         )
 
@@ -83,15 +83,11 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
         return True
 
     def getDetails(self):
-        result = {
+        return {
             "code_object": self.code_object,
             "owner_code_name": self.owner_code_name,
             "needs_frame_locals": self.needs_frame_locals,
         }
-
-        result.update(StatementsSequenceBase.getDetails(self))
-
-        return result
 
     def getDetailsForDisplay(self):
         result = self.getDetails()

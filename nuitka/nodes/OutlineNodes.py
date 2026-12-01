@@ -16,7 +16,7 @@ from nuitka.tree.Extractions import (
     withClonedProvider,
 )
 
-from .ChildrenHavingMixins import ChildHavingBodyOptionalMixin
+from .ChildrenHavingMixins import ChildrenExpressionOutlineBodyMixin
 from .ConstantRefNodes import makeConstantRefNode
 from .ExceptionNodes import ExpressionRaiseException
 from .ExpressionBases import ExpressionBase
@@ -207,7 +207,7 @@ class ExpressionOutlineMixin(object):
 
 
 class ExpressionOutlineBody(
-    ExpressionOutlineMixin, ChildHavingBodyOptionalMixin, ExpressionBase
+    ExpressionOutlineMixin, ChildrenExpressionOutlineBodyMixin, ExpressionBase
 ):
     """Outlined expression code.
 
@@ -228,7 +228,7 @@ class ExpressionOutlineBody(
     def __init__(self, provider, name, source_ref, body=None):
         assert name != ""
 
-        ChildHavingBodyOptionalMixin.__init__(self, body=body)
+        ChildrenExpressionOutlineBodyMixin.__init__(self, body=body)
 
         ExpressionBase.__init__(self, source_ref)
 

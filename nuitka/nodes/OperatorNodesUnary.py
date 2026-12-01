@@ -9,7 +9,7 @@ Some of these come from built-ins, e.g. abs, some from syntax, and repr from bot
 from nuitka.Errors import NuitkaAssumptionError
 from nuitka.PythonOperators import unary_operator_functions
 
-from .ChildrenHavingMixins import ChildHavingOperandMixin
+from .ChildrenHavingMixins import ChildrenExpressionOperationUnaryBaseMixin
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import (
@@ -25,13 +25,15 @@ from .NodeMakingHelpers import (
 from .shapes.StandardShapes import tshape_unknown
 
 
-class ExpressionOperationUnaryBase(ChildHavingOperandMixin, ExpressionBase):
+class ExpressionOperationUnaryBase(
+    ChildrenExpressionOperationUnaryBaseMixin, ExpressionBase
+):
     named_children = ("operand",)
 
     __slots__ = ()
 
     def __init__(self, operand, source_ref):
-        ChildHavingOperandMixin.__init__(self, operand=operand)
+        ChildrenExpressionOperationUnaryBaseMixin.__init__(self, operand=operand)
 
         ExpressionBase.__init__(self, source_ref)
 

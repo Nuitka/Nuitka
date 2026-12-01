@@ -6,8 +6,8 @@
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingValueMixin,
-    ChildrenHavingRealOptionalImagMixin,
+    ChildrenExpressionBuiltinComplex1Mixin,
+    ChildrenExpressionBuiltinComplex2Mixin,
 )
 from .ExpressionBases import (
     ExpressionBase,
@@ -17,7 +17,9 @@ from .ExpressionShapeMixins import ExpressionComplexShapeExactMixin
 
 
 class ExpressionBuiltinComplex1(
-    ExpressionComplexShapeExactMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionComplexShapeExactMixin,
+    ChildrenExpressionBuiltinComplex1Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_COMPLEX1"
 
@@ -28,7 +30,7 @@ class ExpressionBuiltinComplex1(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinComplex1Mixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -47,7 +49,7 @@ class ExpressionBuiltinComplex1(
 class ExpressionBuiltinComplex2(
     ExpressionSpecBasedComputationMixin,
     ExpressionComplexShapeExactMixin,
-    ChildrenHavingRealOptionalImagMixin,
+    ChildrenExpressionBuiltinComplex2Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_COMPLEX2"
@@ -61,7 +63,7 @@ class ExpressionBuiltinComplex2(
     builtin_spec = BuiltinParameterSpecs.builtin_complex_spec
 
     def __init__(self, real, imag, source_ref):
-        ChildrenHavingRealOptionalImagMixin.__init__(
+        ChildrenExpressionBuiltinComplex2Mixin.__init__(
             self,
             real=real,
             imag=imag,

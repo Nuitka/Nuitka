@@ -36,10 +36,10 @@ from nuitka.utils.CStrings import decodePythonIdentifierFromC
 from nuitka.Variables import updateVariablesFromCollection
 
 from .ChildrenHavingMixins import (
-    ChildHavingBodyOptionalMixin,
+    ChildrenExpressionFunctionBodyBaseMixin,
+    ChildrenExpressionFunctionCallMixin,
     ChildrenExpressionFunctionCreationMixin,
-    ChildrenHavingDefaultsTupleFunctionRefMixin,
-    ChildrenHavingFunctionValuesTupleMixin,
+    ChildrenExpressionFunctionCreationOldMixin,
 )
 from .CodeObjectSpecs import CodeObjectSpec
 from .ContainerMakingNodes import makeExpressionMakeTupleOrConstant
@@ -69,7 +69,7 @@ class MaybeLocalVariableUsage(Exception):
 class ExpressionFunctionBodyBase(
     ClosureTakerMixin,
     ClosureGiverNodeMixin,
-    ChildHavingBodyOptionalMixin,
+    ChildrenExpressionFunctionBodyBaseMixin,
     ExpressionBase,
 ):
     # TODO: The code_prefix should be a class attribute instead.
@@ -96,7 +96,7 @@ class ExpressionFunctionBodyBase(
         while provider.isExpressionOutlineBody():
             provider = provider.getParentVariableProvider()
 
-        ChildHavingBodyOptionalMixin.__init__(
+        ChildrenExpressionFunctionBodyBaseMixin.__init__(
             self,
             body=body,
         )
@@ -129,7 +129,7 @@ class ExpressionFunctionBodyBase(
             self.non_local_declarations = None
 
     def getCloneArgs(self):
-        result = ChildHavingBodyOptionalMixin.getCloneArgs(self)
+        result = ChildrenExpressionFunctionBodyBaseMixin.getCloneArgs(self)
         result["name"] += "_clone"
 
         return result
@@ -1449,7 +1449,7 @@ error""" % self.getName(),
 
 class ExpressionFunctionCreationOld(
     ExpressionFunctionCreationMixin,
-    ChildrenHavingDefaultsTupleFunctionRefMixin,
+    ChildrenExpressionFunctionCreationOldMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_FUNCTION_CREATION_OLD"
@@ -1469,7 +1469,7 @@ class ExpressionFunctionCreationOld(
     __slots__ = ("variable_closure_traces",)
 
     def __init__(self, defaults, function_ref, source_ref):
-        ChildrenHavingDefaultsTupleFunctionRefMixin.__init__(
+        ChildrenExpressionFunctionCreationOldMixin.__init__(
             self,
             defaults=defaults,
             function_ref=function_ref,
@@ -1634,7 +1634,7 @@ def _describeInlinedFunctionOutline(new_node):
     return "changed_variable_usage", "in-lined function"
 
 
-class ExpressionFunctionCall(ChildrenHavingFunctionValuesTupleMixin, ExpressionBase):
+class ExpressionFunctionCall(ChildrenExpressionFunctionCallMixin, ExpressionBase):
     """Direct call to a created function body."""
 
     kind = "EXPRESSION_FUNCTION_CALL"
@@ -1644,7 +1644,7 @@ class ExpressionFunctionCall(ChildrenHavingFunctionValuesTupleMixin, ExpressionB
     named_children = ("function", "values|tuple")
 
     def __init__(self, function, values, source_ref):
-        ChildrenHavingFunctionValuesTupleMixin.__init__(
+        ChildrenExpressionFunctionCallMixin.__init__(
             self,
             function=function,
             values=values,

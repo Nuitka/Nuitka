@@ -6,10 +6,12 @@
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingValueMixin,
     ChildrenExpressionBuiltinBytearray3Mixin,
+    ChildrenExpressionBuiltinBytes1Mixin,
+    ChildrenExpressionBuiltinContainerBaseMixin,
+    ChildrenExpressionBuiltinFloatMixin,
+    ChildrenExpressionBuiltinUnicodeBaseMixin,
     ChildrenExpressionTypeOperationPrepareMixin,
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin,
 )
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import (
@@ -47,7 +49,9 @@ class ExpressionBuiltinTypeBase(ExpressionBuiltinSingleArgBase):
 
 
 class ExpressionBuiltinContainerBase(
-    ExpressionSpecBasedComputationMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionSpecBasedComputationMixin,
+    ChildrenExpressionBuiltinContainerBaseMixin,
+    ExpressionBase,
 ):
     builtin_spec = None
 
@@ -58,7 +62,7 @@ class ExpressionBuiltinContainerBase(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinContainerBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -118,7 +122,7 @@ class ExpressionBuiltinFrozenset(
     builtin_spec = BuiltinParameterSpecs.builtin_frozenset_spec
 
 
-class ExpressionBuiltinFloat(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinFloat(ChildrenExpressionBuiltinFloatMixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_FLOAT"
 
     named_children = ("value",)
@@ -128,7 +132,7 @@ class ExpressionBuiltinFloat(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinFloatMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -199,7 +203,7 @@ class ExpressionBuiltinBool(ExpressionBoolShapeExactMixin, ExpressionBuiltinType
 
 class ExpressionBuiltinUnicodeBase(
     ExpressionSpecBasedComputationMixin,
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin,
+    ChildrenExpressionBuiltinUnicodeBaseMixin,
     ExpressionBase,
 ):
     named_children = ("value|optional", "encoding|optional", "errors|optional")
@@ -209,7 +213,7 @@ class ExpressionBuiltinUnicodeBase(
         return True
 
     def __init__(self, value, encoding, errors, source_ref):
-        ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin.__init__(
+        ChildrenExpressionBuiltinUnicodeBaseMixin.__init__(
             self,
             value=value,
             encoding=encoding,
@@ -296,7 +300,7 @@ class ExpressionBuiltinBytes3(
     builtin_spec = BuiltinParameterSpecs.builtin_bytes_p3_spec
 
 
-class ExpressionBuiltinBytes1(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinBytes1(ChildrenExpressionBuiltinBytes1Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_BYTES1"
 
     named_children = ("value",)
@@ -306,7 +310,7 @@ class ExpressionBuiltinBytes1(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinBytes1Mixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

@@ -19,14 +19,14 @@ from .BuiltinRefNodes import (
     makeExpressionBuiltinRef,
 )
 from .ChildrenHavingMixins import (
-    ChildHavingClsMixin,
+    ChildrenExpressionBuiltinIsinstanceMixin,
     ChildrenExpressionBuiltinIssubclassMixin,
     ChildrenExpressionBuiltinSuper0Mixin,
     ChildrenExpressionBuiltinSuper1Mixin,
     ChildrenExpressionBuiltinSuper2Mixin,
     ChildrenExpressionTypeAliasMixin,
+    ChildrenExpressionTypeCheckMixin,
     ChildrenExpressionTypeMakeGenericMixin,
-    ChildrenHavingInstanceClassesMixin,
 )
 from .ExpressionBases import (
     ExpressionBase,
@@ -237,7 +237,9 @@ class ExpressionBuiltinSuper0(ChildrenExpressionBuiltinSuper0Mixin, ExpressionBa
         return True
 
 
-class ExpressionBuiltinIsinstance(ChildrenHavingInstanceClassesMixin, ExpressionBase):
+class ExpressionBuiltinIsinstance(
+    ChildrenExpressionBuiltinIsinstanceMixin, ExpressionBase
+):
     kind = "EXPRESSION_BUILTIN_ISINSTANCE"
 
     named_children = ("instance", "classes")
@@ -247,7 +249,7 @@ class ExpressionBuiltinIsinstance(ChildrenHavingInstanceClassesMixin, Expression
         return True
 
     def __init__(self, instance, classes, source_ref):
-        ChildrenHavingInstanceClassesMixin.__init__(
+        ChildrenExpressionBuiltinIsinstanceMixin.__init__(
             self,
             instance=instance,
             classes=classes,
@@ -342,7 +344,7 @@ class ExpressionBuiltinIssubclass(
 class ExpressionTypeCheck(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingClsMixin,
+    ChildrenExpressionTypeCheckMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_TYPE_CHECK"
@@ -350,7 +352,7 @@ class ExpressionTypeCheck(
     named_children = ("cls",)
 
     def __init__(self, cls, source_ref):
-        ChildHavingClsMixin.__init__(self, cls=cls)
+        ChildrenExpressionTypeCheckMixin.__init__(self, cls=cls)
 
         ExpressionBase.__init__(self, source_ref)
 

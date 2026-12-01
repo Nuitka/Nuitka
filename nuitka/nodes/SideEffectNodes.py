@@ -7,20 +7,18 @@ Sometimes, the effect of an expression needs to be had, but the value itself
 does not matter at all.
 """
 
-from .ChildrenHavingMixins import ChildrenHavingSideEffectsTupleExpressionMixin
+from .ChildrenHavingMixins import ChildrenExpressionSideEffectsMixin
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import makeStatementOnlyNodesFromExpressions
 
 
-class ExpressionSideEffects(
-    ChildrenHavingSideEffectsTupleExpressionMixin, ExpressionBase
-):
+class ExpressionSideEffects(ChildrenExpressionSideEffectsMixin, ExpressionBase):
     kind = "EXPRESSION_SIDE_EFFECTS"
 
     named_children = ("side_effects|tuple+setter", "expression|setter")
 
     def __init__(self, side_effects, expression, source_ref):
-        ChildrenHavingSideEffectsTupleExpressionMixin.__init__(
+        ChildrenExpressionSideEffectsMixin.__init__(
             self, side_effects=side_effects, expression=expression
         )
 

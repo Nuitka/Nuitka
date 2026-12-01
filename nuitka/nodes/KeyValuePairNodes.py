@@ -9,9 +9,9 @@ from nuitka.PythonVersions import python_version
 
 from .BuiltinHashNodes import ExpressionBuiltinHash
 from .ChildrenHavingMixins import (
-    ChildHavingValueMixin,
-    ChildrenHavingKeyValueMixin,
-    ChildrenHavingValueKeyMixin,
+    ChildrenExpressionKeyValuePairConstantKeyMixin,
+    ChildrenExpressionKeyValuePairNewMixin,
+    ChildrenExpressionKeyValuePairOldMixin,
 )
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
@@ -145,7 +145,7 @@ class ExpressionKeyValuePairNonConstantMixin(ExpressionKeyValuePairMixin):
 class ExpressionKeyValuePairOld(
     ExpressionKeyValuePairNonConstantMixin,
     SideEffectsFromChildrenMixin,
-    ChildrenHavingValueKeyMixin,
+    ChildrenExpressionKeyValuePairOldMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_KEY_VALUE_PAIR_OLD"
@@ -156,7 +156,7 @@ class ExpressionKeyValuePairOld(
     named_children = ("value", "key")
 
     def __init__(self, value, key, source_ref):
-        ChildrenHavingValueKeyMixin.__init__(
+        ChildrenExpressionKeyValuePairOldMixin.__init__(
             self,
             value=value,
             key=key,
@@ -168,7 +168,7 @@ class ExpressionKeyValuePairOld(
 class ExpressionKeyValuePairNew(
     ExpressionKeyValuePairNonConstantMixin,
     SideEffectsFromChildrenMixin,
-    ChildrenHavingKeyValueMixin,
+    ChildrenExpressionKeyValuePairNewMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_KEY_VALUE_PAIR_NEW"
@@ -178,7 +178,7 @@ class ExpressionKeyValuePairNew(
     named_children = ("key", "value")
 
     def __init__(self, key, value, source_ref):
-        ChildrenHavingKeyValueMixin.__init__(
+        ChildrenExpressionKeyValuePairNewMixin.__init__(
             self,
             key=key,
             value=value,
@@ -196,7 +196,7 @@ else:
 class ExpressionKeyValuePairConstantKey(
     ExpressionKeyValuePairMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingValueMixin,
+    ChildrenExpressionKeyValuePairConstantKeyMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_KEY_VALUE_PAIR_CONSTANT_KEY"
@@ -206,7 +206,7 @@ class ExpressionKeyValuePairConstantKey(
     __slots__ = ("key",)
 
     def __init__(self, key, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionKeyValuePairConstantKeyMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

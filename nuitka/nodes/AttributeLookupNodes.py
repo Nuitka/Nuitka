@@ -6,7 +6,9 @@
 See AttributeNodes otherwise.
 """
 
-from .ChildrenHavingMixins import ChildHavingExpressionMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionAttributeLookupFixedBaseMixin,
+)
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import ExpressionAttributeLookupBase
 
@@ -72,7 +74,9 @@ class ExpressionAttributeLookupSpecial(ExpressionAttributeLookup):
         )
 
 
-class ExpressionAttributeLookupFixedBase(ChildHavingExpressionMixin, ExpressionBase):
+class ExpressionAttributeLookupFixedBase(
+    ChildrenExpressionAttributeLookupFixedBaseMixin, ExpressionBase
+):
     """Base class for fixed-name attribute lookups ('expression.attribute_name')."""
 
     attribute_name = None
@@ -80,7 +84,9 @@ class ExpressionAttributeLookupFixedBase(ChildHavingExpressionMixin, ExpressionB
     named_children = ("expression",)
 
     def __init__(self, expression, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionAttributeLookupFixedBaseMixin.__init__(
+            self, expression=expression
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

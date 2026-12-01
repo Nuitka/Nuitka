@@ -60,10 +60,11 @@ from nuitka.utils.Utils import withNoDeprecationWarning, withWarningRemoved
 
 from .BuiltinOpenNodes import makeBuiltinOpenRefNode
 from .ChildrenHavingMixins import (
-    ChildHavingModuleMixin,
     ChildrenExpressionBuiltinImportMixin,
     ChildrenExpressionImportlibImportModuleCallMixin,
-    ChildrenHavingNamePackageOptionalMixin,
+    ChildrenExpressionImportlibReloadCallMixin,
+    ChildrenExpressionImportlibUtilFindSpecCallMixin,
+    ChildrenExpressionImportNameMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .ImportHardNodes import (
@@ -853,13 +854,15 @@ class ExpressionImportlibReloadRef(ExpressionImportModuleNameHardExistsSpecificB
         return result, "new_expression", "Call of 'importlib.reload' recognized."
 
 
-class ExpressionImportlibReloadCall(ChildHavingModuleMixin, ExpressionBase):
+class ExpressionImportlibReloadCall(
+    ChildrenExpressionImportlibReloadCallMixin, ExpressionBase
+):
     kind = "EXPRESSION_IMPORTLIB_RELOAD_CALL"
 
     named_children = ("module",)
 
     def __init__(self, module, source_ref):
-        ChildHavingModuleMixin.__init__(self, module=module)
+        ChildrenExpressionImportlibReloadCallMixin.__init__(self, module=module)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -985,7 +988,7 @@ class ExpressionImportlibUtilFindSpecRef(
 
 
 class ExpressionImportlibUtilFindSpecCall(
-    ChildrenHavingNamePackageOptionalMixin, ExpressionBase
+    ChildrenExpressionImportlibUtilFindSpecCallMixin, ExpressionBase
 ):
     kind = "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL"
 
@@ -994,7 +997,7 @@ class ExpressionImportlibUtilFindSpecCall(
     __slots__ = ("module_name",)
 
     def __init__(self, name, package, source_ref):
-        ChildrenHavingNamePackageOptionalMixin.__init__(
+        ChildrenExpressionImportlibUtilFindSpecCallMixin.__init__(
             self,
             name=name,
             package=package,
@@ -1631,7 +1634,7 @@ class StatementImportStar(StatementImportStarBase):
         return "star import statement"
 
 
-class ExpressionImportName(ChildHavingModuleMixin, ExpressionBase):
+class ExpressionImportName(ChildrenExpressionImportNameMixin, ExpressionBase):
     kind = "EXPRESSION_IMPORT_NAME"
 
     named_children = ("module",)
@@ -1639,7 +1642,7 @@ class ExpressionImportName(ChildHavingModuleMixin, ExpressionBase):
     __slots__ = ("import_name",)
 
     def __init__(self, module, import_name, source_ref):
-        ChildHavingModuleMixin.__init__(self, module=module)
+        ChildrenExpressionImportNameMixin.__init__(self, module=module)
 
         ExpressionBase.__init__(self, source_ref)
 

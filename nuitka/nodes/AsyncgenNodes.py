@@ -3,14 +3,14 @@
 
 """Nodes for async generator objects and their creation."""
 
-from .ChildrenHavingMixins import ChildHavingAsyncgenRefMixin
+from .ChildrenHavingMixins import ChildrenExpressionMakeAsyncgenObjectMixin
 from .ExpressionBases import ExpressionBase
 from .FunctionNodes import ExpressionFunctionEntryPointBase
 from .GeneratorNodes import MakeGeneratorLikeMixin
 
 
 class ExpressionMakeAsyncgenObject(
-    MakeGeneratorLikeMixin, ChildHavingAsyncgenRefMixin, ExpressionBase
+    MakeGeneratorLikeMixin, ChildrenExpressionMakeAsyncgenObjectMixin, ExpressionBase
 ):
     kind = "EXPRESSION_MAKE_ASYNCGEN_OBJECT"
 
@@ -21,7 +21,9 @@ class ExpressionMakeAsyncgenObject(
     def __init__(self, asyncgen_ref, source_ref):
         assert asyncgen_ref.getFunctionBody().isExpressionAsyncgenObjectBody()
 
-        ChildHavingAsyncgenRefMixin.__init__(self, asyncgen_ref=asyncgen_ref)
+        ChildrenExpressionMakeAsyncgenObjectMixin.__init__(
+            self, asyncgen_ref=asyncgen_ref
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

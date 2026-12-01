@@ -3,14 +3,14 @@
 
 """Nodes for match statement for Python3.10+"""
 
-from .ChildrenHavingMixins import ChildrenHavingExpressionMatchTypeMixin
+from .ChildrenHavingMixins import ChildrenExpressionMatchArgsMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionTupleShapeExactMixin
 
 
 class ExpressionMatchArgs(
     ExpressionTupleShapeExactMixin,
-    ChildrenHavingExpressionMatchTypeMixin,
+    ChildrenExpressionMatchArgsMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_MATCH_ARGS"
@@ -20,7 +20,7 @@ class ExpressionMatchArgs(
     __slots__ = ("positional_count", "keywords")
 
     def __init__(self, expression, match_type, max_allowed, keywords, source_ref):
-        ChildrenHavingExpressionMatchTypeMixin.__init__(
+        ChildrenExpressionMatchArgsMixin.__init__(
             self, expression=expression, match_type=match_type
         )
 

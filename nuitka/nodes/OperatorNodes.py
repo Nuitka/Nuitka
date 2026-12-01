@@ -14,7 +14,7 @@ from nuitka.PythonOperators import (
 )
 from nuitka.PythonVersions import python_version
 
-from .ChildrenHavingMixins import ChildrenHavingLeftRightMixin
+from .ChildrenHavingMixins import ChildrenExpressionOperationBinaryBaseMixin
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import (
     makeConstantReplacementNode,
@@ -148,7 +148,9 @@ class ExpressionPropertiesFromTypeShapeMixin(object):
 
 
 class ExpressionOperationBinaryBase(
-    ExpressionPropertiesFromTypeShapeMixin, ChildrenHavingLeftRightMixin, ExpressionBase
+    ExpressionPropertiesFromTypeShapeMixin,
+    ChildrenExpressionOperationBinaryBaseMixin,
+    ExpressionBase,
 ):
     __slots__ = ("type_shape", "escape_desc", "inplace_suspect", "shape")
 
@@ -156,7 +158,9 @@ class ExpressionOperationBinaryBase(
     nice_children = tuple(child_name + " operand" for child_name in named_children)
 
     def __init__(self, left, right, source_ref):
-        ChildrenHavingLeftRightMixin.__init__(self, left=left, right=right)
+        ChildrenExpressionOperationBinaryBaseMixin.__init__(
+            self, left=left, right=right
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

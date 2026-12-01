@@ -12,7 +12,7 @@ attribute names and dynamic 'getattr'/'setattr'/'delattr'/'hasattr' calls.
 from nuitka.PythonVersions import python_version
 
 from .AttributeLookupNodes import ExpressionAttributeLookup
-from .ChildrenHavingMixins import ChildHavingExpressionMixin
+from .ChildrenHavingMixins import ChildrenExpressionAttributeCheckMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import (
     ExpressionBuiltinDelattrBase,
@@ -425,7 +425,7 @@ class ExpressionBuiltinHasattr(ExpressionBuiltinHasattrBase):
 
 
 class ExpressionAttributeCheck(
-    ExpressionBoolShapeExactMixin, ChildHavingExpressionMixin, ExpressionBase
+    ExpressionBoolShapeExactMixin, ChildrenExpressionAttributeCheckMixin, ExpressionBase
 ):
     kind = "EXPRESSION_ATTRIBUTE_CHECK"
 
@@ -434,7 +434,7 @@ class ExpressionAttributeCheck(
     __slots__ = ("attribute_name",)
 
     def __init__(self, expression, attribute_name, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionAttributeCheckMixin.__init__(self, expression=expression)
 
         ExpressionBase.__init__(self, source_ref)
 

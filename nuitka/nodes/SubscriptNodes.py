@@ -5,7 +5,10 @@
 
 from nuitka.PythonVersions import python_version
 
-from .ChildrenHavingMixins import ChildrenHavingExpressionSubscriptMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionMatchSubscriptCheckMixin,
+    ChildrenExpressionSubscriptLookupMixin,
+)
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionBoolShapeExactMixin
@@ -57,13 +60,13 @@ class StatementDelSubscript(StatementDelSubscriptBase):
         return "subscript del statement"
 
 
-class ExpressionSubscriptLookup(ChildrenHavingExpressionSubscriptMixin, ExpressionBase):
+class ExpressionSubscriptLookup(ChildrenExpressionSubscriptLookupMixin, ExpressionBase):
     kind = "EXPRESSION_SUBSCRIPT_LOOKUP"
 
     named_children = ("expression", "subscript")
 
     def __init__(self, expression, subscript, source_ref):
-        ChildrenHavingExpressionSubscriptMixin.__init__(
+        ChildrenExpressionSubscriptLookupMixin.__init__(
             self,
             expression=expression,
             subscript=subscript,
@@ -116,7 +119,7 @@ def hasSubscript(value, subscript):
 class ExpressionMatchSubscriptCheck(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildrenHavingExpressionSubscriptMixin,
+    ChildrenExpressionMatchSubscriptCheckMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_MATCH_SUBSCRIPT_CHECK"
@@ -124,7 +127,7 @@ class ExpressionMatchSubscriptCheck(
     named_children = ("expression", "subscript")
 
     def __init__(self, expression, subscript, source_ref):
-        ChildrenHavingExpressionSubscriptMixin.__init__(
+        ChildrenExpressionMatchSubscriptCheckMixin.__init__(
             self,
             expression=expression,
             subscript=subscript,

@@ -18,6 +18,7 @@ from .ContainerMakingNodes import (
 from .DictionaryNodes import ExpressionMakeDictMixin, makeExpressionMakeDict
 from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
 from .ExpressionBasesGenerated import (
+    ExpressionImportlibMetadataBackportDistributionFailedCallBase,
     ExpressionImportlibMetadataBackportEntryPointsValueRefBase,
     ExpressionImportlibMetadataBackportEntryPointValueRefBase,
     ExpressionImportlibMetadataBackportSelectableGroupsValueRefBase,
@@ -582,7 +583,7 @@ class ExpressionImportlibMetadataDistributionFailedCall(
 
 class ExpressionImportlibMetadataBackportDistributionFailedCall(
     ExpressionImportlibMetadataDistributionFailedCallMixin,
-    ExpressionImportlibMetadataDistributionFailedCallBase,
+    ExpressionImportlibMetadataBackportDistributionFailedCallBase,
 ):
     kind = "EXPRESSION_IMPORTLIB_METADATA_BACKPORT_DISTRIBUTION_FAILED_CALL"
 

@@ -7,9 +7,12 @@ from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingLowMixin,
-    ChildrenHavingLowHighMixin,
-    ChildrenHavingLowHighStepMixin,
+    ChildrenExpressionBuiltinRange1Mixin,
+    ChildrenExpressionBuiltinRange2Mixin,
+    ChildrenExpressionBuiltinRange3Mixin,
+    ChildrenExpressionBuiltinXrange1Mixin,
+    ChildrenExpressionBuiltinXrange2Mixin,
+    ChildrenExpressionBuiltinXrange3Mixin,
 )
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionListShapeExactMixin
@@ -119,7 +122,7 @@ class ExpressionBuiltinRangeMixin(ExpressionListShapeExactMixin):
 
 
 class ExpressionBuiltinRange1(
-    ExpressionBuiltinRangeMixin, ChildHavingLowMixin, ExpressionBase
+    ExpressionBuiltinRangeMixin, ChildrenExpressionBuiltinRange1Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_RANGE1"
 
@@ -131,7 +134,7 @@ class ExpressionBuiltinRange1(
     subnode_step = None
 
     def __init__(self, low, source_ref):
-        ChildHavingLowMixin.__init__(self, low=low)
+        ChildrenExpressionBuiltinRange1Mixin.__init__(self, low=low)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -177,7 +180,7 @@ class ExpressionBuiltinRange1(
 
 
 class ExpressionBuiltinRange2(
-    ExpressionBuiltinRangeMixin, ChildrenHavingLowHighMixin, ExpressionBase
+    ExpressionBuiltinRangeMixin, ChildrenExpressionBuiltinRange2Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_RANGE2"
 
@@ -188,7 +191,7 @@ class ExpressionBuiltinRange2(
     subnode_step = None
 
     def __init__(self, low, high, source_ref):
-        ChildrenHavingLowHighMixin.__init__(
+        ChildrenExpressionBuiltinRange2Mixin.__init__(
             self,
             low=low,
             high=high,
@@ -263,7 +266,7 @@ class ExpressionBuiltinRange2(
 
 
 class ExpressionBuiltinRange3(
-    ExpressionBuiltinRangeMixin, ChildrenHavingLowHighStepMixin, ExpressionBase
+    ExpressionBuiltinRangeMixin, ChildrenExpressionBuiltinRange3Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_RANGE3"
 
@@ -272,7 +275,7 @@ class ExpressionBuiltinRange3(
     named_children = ("low", "high", "step")
 
     def __init__(self, low, high, step, source_ref):
-        ChildrenHavingLowHighStepMixin.__init__(
+        ChildrenExpressionBuiltinRange3Mixin.__init__(
             self,
             low=low,
             high=high,
@@ -456,7 +459,7 @@ class ExpressionBuiltinXrangeMixin(object):
 
 
 class ExpressionBuiltinXrange1(
-    ExpressionBuiltinXrangeMixin, ChildHavingLowMixin, ExpressionBase
+    ExpressionBuiltinXrangeMixin, ChildrenExpressionBuiltinXrange1Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_XRANGE1"
 
@@ -466,7 +469,7 @@ class ExpressionBuiltinXrange1(
     subnode_step = None
 
     def __init__(self, low, source_ref):
-        ChildHavingLowMixin.__init__(self, low=low)
+        ChildrenExpressionBuiltinXrange1Mixin.__init__(self, low=low)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -503,7 +506,7 @@ class ExpressionBuiltinXrange1(
 
 
 class ExpressionBuiltinXrange2(
-    ExpressionBuiltinXrangeMixin, ChildrenHavingLowHighMixin, ExpressionBase
+    ExpressionBuiltinXrangeMixin, ChildrenExpressionBuiltinXrange2Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_XRANGE2"
 
@@ -512,7 +515,7 @@ class ExpressionBuiltinXrange2(
     subnode_step = None
 
     def __init__(self, low, high, source_ref):
-        ChildrenHavingLowHighMixin.__init__(
+        ChildrenExpressionBuiltinXrange2Mixin.__init__(
             self,
             low=low,
             high=high,
@@ -569,14 +572,14 @@ class ExpressionBuiltinXrange2(
 
 
 class ExpressionBuiltinXrange3(
-    ExpressionBuiltinXrangeMixin, ChildrenHavingLowHighStepMixin, ExpressionBase
+    ExpressionBuiltinXrangeMixin, ChildrenExpressionBuiltinXrange3Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_XRANGE3"
 
     named_children = ("low", "high", "step")
 
     def __init__(self, low, high, step, source_ref):
-        ChildrenHavingLowHighStepMixin.__init__(
+        ChildrenExpressionBuiltinXrange3Mixin.__init__(
             self,
             low=low,
             high=high,

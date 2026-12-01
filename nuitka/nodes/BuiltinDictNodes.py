@@ -9,7 +9,10 @@ from nuitka.specs.BuiltinParameterSpecs import (
 )
 
 from .BuiltinIteratorNodes import ExpressionBuiltinIter1
-from .ChildrenHavingMixins import ChildrenHavingPosArgOptionalPairsTupleMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionBuiltinDictMixin,
+    ChildrenExpressionBuiltinFrozendictMixin,
+)
 from .DictionaryNodes import makeExpressionMakeDict
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import (
@@ -21,7 +24,7 @@ from .NodeMakingHelpers import wrapExpressionWithNodeSideEffects
 
 class ExpressionBuiltinDict(
     ExpressionDictShapeExactMixin,
-    ChildrenHavingPosArgOptionalPairsTupleMixin,
+    ChildrenExpressionBuiltinDictMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_DICT"
@@ -33,7 +36,7 @@ class ExpressionBuiltinDict(
         return True
 
     def __init__(self, pos_arg, pairs, source_ref):
-        ChildrenHavingPosArgOptionalPairsTupleMixin.__init__(
+        ChildrenExpressionBuiltinDictMixin.__init__(
             self,
             pos_arg=pos_arg,
             pairs=pairs,
@@ -143,7 +146,7 @@ class ExpressionBuiltinDict(
 
 class ExpressionBuiltinFrozendict(
     ExpressionFrozendictShapeExactMixin,
-    ChildrenHavingPosArgOptionalPairsTupleMixin,
+    ChildrenExpressionBuiltinFrozendictMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_FROZENDICT"
@@ -155,7 +158,7 @@ class ExpressionBuiltinFrozendict(
         return True
 
     def __init__(self, pos_arg, pairs, source_ref):
-        ChildrenHavingPosArgOptionalPairsTupleMixin.__init__(
+        ChildrenExpressionBuiltinFrozendictMixin.__init__(
             self,
             pos_arg=pos_arg,
             pairs=pairs,
