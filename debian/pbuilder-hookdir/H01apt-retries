@@ -1,0 +1,21 @@
+#!/bin/bash
+
+# Make sure we error exit if something goes wrong.
+set -e
+
+# apt before 2.1.6 has no delay between retries, which would hammer the
+# mirror, so leave those retries to the release tool, which waits before
+# repeating the download phase.
+apt_version=$(apt-get --version | head -n 1 | cut -d' ' -f2)
+
+if dpkg --compare-versions "$apt_version" ge "2.1.6"; then
+    cat > /etc/apt/apt.conf.d/80nuitka-retries <<EOF
+Acquire::Retries "5";
+Acquire::Retries::Delay "true";
+Acquire::Retries::Delay::Maximum "30";
+EOF
+else
+    cat > /etc/apt/apt.conf.d/80nuitka-retries <<EOF
+Acquire::Retries "0";
+EOF
+fi
