@@ -4,6 +4,7 @@
 """Release tools related to Debian packaging."""
 
 import os
+import shutil
 import sys
 
 from nuitka.Tracing import tools_logger
@@ -17,6 +18,7 @@ from nuitka.utils.FileOperations import (
     getFileList,
     listDir,
     openTextFile,
+    removeDirectory,
     removeFileExecutablePermission,
     resetDirectory,
     resolveShellPatternToFilenames,
@@ -138,7 +140,7 @@ def fixupPermissionsInplace(
     dir_perm,
     ignore_filenames=(),
 ):
-    """Set permissions for all files and directories below a path.
+    """Set permissions for a path and all files and directories below it.
 
     Args:
         dest_path: Root directory to fix up.
@@ -147,9 +149,47 @@ def fixupPermissionsInplace(
         ignore_filenames: Filenames that shall keep their permissions.
     """
 
-    for filename in getFileList(dest_path, ignore_filenames=ignore_filenames):
-        os.chmod(filename, file_perm)
-        os.chmod(os.path.dirname(filename), dir_perm)
+    ignore_filenames = set(
+        os.path.normcase(ignore_filename) for ignore_filename in ignore_filenames
+    )
+
+    for root, _dirnames, filenames in os.walk(dest_path):
+        os.chmod(root, dir_perm)
+
+        for filename in filenames:
+            if os.path.normcase(filename) in ignore_filenames:
+                continue
+
+            os.chmod(os.path.join(root, filename), file_perm)
+
+
+def fixupPermissionsCopy(source_path, dest_path):
+    """Copy a tree and restrict its permissions to owner-only access.
+
+    Notes:
+        Files starting with 'S.' in a gnupg home are agent sockets or redirect
+        files pointing to them, which cannot be used in the copy, so they are
+        skipped.
+    """
+
+    removeDirectory(
+        path=dest_path,
+        logger=tools_logger,
+        ignore_errors=False,
+        extra_recommendation=None,
+    )
+
+    shutil.copytree(
+        source_path,
+        dest_path,
+        ignore=shutil.ignore_patterns("S.*"),
+    )
+
+    fixupPermissionsInplace(
+        dest_path=dest_path,
+        file_perm=int("600", 8),
+        dir_perm=int("700", 8),
+    )
 
 
 def copySourceForDebianBuild(source_path):
@@ -178,6 +218,11 @@ def copySourceForDebianBuild(source_path):
         "debian", int("644", 8), int("755", 8), ignore_filenames=("rules",)
     )
     fixupPermissionsInplace("nuitka", int("644", 8), int("755", 8))
+
+    # Hooks are only run by pbuilder directly from the copy, so they need
+    # their executable permission, unlike the debhelper config files.
+    for filename in getFileList("debian/pbuilder-hookdir"):
+        os.chmod(filename, int("755", 8))
 
 
 def _fixupPy2dscDebianPermissions(debian_dir):
