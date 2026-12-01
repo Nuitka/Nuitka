@@ -82,6 +82,7 @@ from nuitka.utils.Utils import (
     isWin32OrPosixWindows,
     isWin32Windows,
 )
+from nuitka.utils.WindowsPEFiles import updateWindowsPECheckSum
 from nuitka.utils.WindowsResources import (
     RT_GROUP_ICON,
     RT_ICON,
@@ -425,6 +426,8 @@ def executePostProcessingResources(result_filename, manifest, onefile):
 
     onPostProcessingResources(result_filename=result_filename, onefile=onefile)
 
+    updateWindowsPECheckSum(filename=result_filename, logger=postprocessing_logger)
+
 
 def _createModulePyiFile():
     if shallCreatePyiFileContainStubs():
@@ -510,18 +513,25 @@ def executePostProcessing(result_filename):
     # Lots of cases to deal with,
     # pylint: disable=too-many-branches
 
-    if isWin32Windows() and not shallMakeModule():
-        if python_version < 0x300:
-            # Copy the Windows manifest from the CPython binary to the created
-            # executable, so it finds "MSCRT.DLL". This is needed for Python2
-            # only, for Python3 newer MSVC doesn't hide the C runtime.
-            manifest = getWindowsExecutableManifest(sys.executable)
-        else:
-            manifest = None
+    if isWin32Windows():
+        if not shallMakeModule():
+            if python_version < 0x300:
+                # Copy the Windows manifest from the CPython binary to the created
+                # executable, so it finds "MSCRT.DLL". This is needed for Python2
+                # only, for Python3 newer MSVC doesn't hide the C runtime.
+                manifest = getWindowsExecutableManifest(sys.executable)
+            else:
+                manifest = None
 
-        executePostProcessingResources(
-            result_filename=result_filename, manifest=manifest, onefile=False
-        )
+            executePostProcessingResources(
+                result_filename=result_filename,
+                manifest=manifest,
+                onefile=False,
+            )
+        else:
+            updateWindowsPECheckSum(
+                filename=result_filename, logger=postprocessing_logger
+            )
 
     # On macOS, we update the executable path for searching the "libpython"
     # library.
