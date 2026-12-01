@@ -1522,6 +1522,29 @@ native_command_line_argument_t const *getOriginalArgv0(void) {
 }
 #endif
 
+#if defined(_WIN32)
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
+static void restrictOnefileBootstrapDllSearchOrder(void) {
+    // Windows 7 requires KB2533623 for SetDefaultDllDirectories, so resolve it
+    // dynamically from kernel32.dll.
+    HMODULE kernel32_handle = GetModuleHandleW(L"kernel32.dll");
+    if (kernel32_handle != NULL) {
+        union {
+            FARPROC as_proc;
+            BOOL(WINAPI *as_function)(DWORD);
+        } set_default_dll_directories;
+
+        set_default_dll_directories.as_proc = GetProcAddress(kernel32_handle, "SetDefaultDllDirectories");
+        if (set_default_dll_directories.as_function != NULL) {
+            set_default_dll_directories.as_function(LOAD_LIBRARY_SEARCH_SYSTEM32);
+        }
+    }
+}
+#endif
+
 #ifdef _NUITKA_WINMAIN_ENTRY_POINT
 int __stdcall wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, wchar_t *lpCmdLine, int nCmdShow) {
     int argc = __argc;
@@ -1628,6 +1651,11 @@ int main(int argc, char **argv) {
         unsetEnvironmentVariable("NUITKA_ONEFILE_RANDOM");
 
 #if defined(_WIN32)
+        // Lock down DLL search order for the bootstrap parent process before
+        // SHGetFolderPathW or splash-screen APIs delay-load system DLLs such
+        // as profapi.dll.
+        restrictOnefileBootstrapDllSearchOrder();
+
         setEnvironmentVariableFromLong("NUITKA_ONEFILE_PARENT", GetCurrentProcessId());
 #else
         setEnvironmentVariableFromLong("NUITKA_ONEFILE_PARENT", (long)getpid());
