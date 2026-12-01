@@ -1439,8 +1439,7 @@ class ExpressionDictOperationFromkeys3(ExpressionDictOperationFromkeys3Base):
     kind = "EXPRESSION_DICT_OPERATION_FROMKEYS3"
 
     def onContentEscapes(self, trace_collection):
-        if self.subnode_value is not None:
-            self.subnode_value.onContentEscapes(trace_collection)
+        self.subnode_value.onContentEscapes(trace_collection)
 
     def computeExpression(self, trace_collection):
         self.onContentEscapes(trace_collection)

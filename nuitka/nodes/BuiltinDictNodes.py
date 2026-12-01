@@ -54,6 +54,9 @@ class ExpressionBuiltinDict(
         return True
 
     def onContentEscapes(self, trace_collection):
+        if self.subnode_pos_arg is not None:
+            self.subnode_pos_arg.onContentEscapes(trace_collection)
+
         for pair in self.subnode_pairs:
             pair.onContentEscapes(trace_collection)
 
@@ -170,6 +173,9 @@ class ExpressionBuiltinFrozendict(
         return True
 
     def onContentEscapes(self, trace_collection):
+        if self.subnode_pos_arg is not None:
+            self.subnode_pos_arg.onContentEscapes(trace_collection)
+
         for pair in self.subnode_pairs:
             pair.onContentEscapes(trace_collection)
 
