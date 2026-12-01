@@ -56,7 +56,7 @@ extern PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module
 // Import a name from a module, importing a submodule if necessary.
 #if PYTHON_VERSION >= 0x350
 extern PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals,
-                                       PyObject *import_name, PyObject *level);
+                                       PyObject *import_name);
 #endif
 
 #if PYTHON_VERSION >= 0x300
