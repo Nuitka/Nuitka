@@ -2,7 +2,7 @@
 
 {% macro make_bytes_class(class_name, arg_names) %}
 {% set bytes_operation_arg_types = {} %}
-{% set bytes_operation_mixin_name = addChildrenMixin(True, False, class_name, ("bytes_arg",) + arg_names, bytes_operation_arg_types, {}) %}
+{% set bytes_operation_mixin_name = addChildrenMixin(True, False, None, ("bytes_arg",) + arg_names, bytes_operation_arg_types, {}) %}
 from .ChildrenHavingMixins import {{bytes_operation_mixin_name}}
 
 class {{class_name}}(
@@ -85,7 +85,7 @@ class {{class_name}}(
 {% else %}
 {% set str_operation_arg_types = {} %}
 {% endif %}
-{% set str_operation_mixin_name = addChildrenMixin(True, False, class_name, ("str_arg",) + arg_names, str_operation_arg_types, {}) %}
+{% set str_operation_mixin_name = addChildrenMixin(True, False, None, ("str_arg",) + arg_names, str_operation_arg_types, {}) %}
 from .ChildrenHavingMixins import {{str_operation_mixin_name}}
 
 class {{class_name}}(
@@ -175,7 +175,7 @@ class {{class_name}}(
 {% set dict_operation_arg_names = ("dict_arg",) + arg_names %}
 {% endif %}
 
-{% set dict_operation_mixin_name = addChildrenMixin(True, False, class_name, dict_operation_arg_names, dict_operation_arg_types, {}) %}
+{% set dict_operation_mixin_name = addChildrenMixin(True, False, None, dict_operation_arg_names, dict_operation_arg_types, {}) %}
 from .ChildrenHavingMixins import {{dict_operation_mixin_name}}
 
 class {{class_name}}(
