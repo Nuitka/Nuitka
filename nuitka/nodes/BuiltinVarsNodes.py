@@ -3,11 +3,11 @@
 
 """Node for calls to the 'vars' built-in."""
 
-from .ChildrenHavingMixins import ChildHavingSourceMixin
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinVarsMixin
 from .ExpressionBases import ExpressionBase
 
 
-class ExpressionBuiltinVars(ChildHavingSourceMixin, ExpressionBase):
+class ExpressionBuiltinVars(ChildrenExpressionBuiltinVarsMixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_VARS"
 
     named_children = ("source",)
@@ -17,7 +17,7 @@ class ExpressionBuiltinVars(ChildHavingSourceMixin, ExpressionBase):
         return True
 
     def __init__(self, source, source_ref):
-        ChildHavingSourceMixin.__init__(self, source=source)
+        ChildrenExpressionBuiltinVarsMixin.__init__(self, source=source)
 
         ExpressionBase.__init__(self, source_ref)
 

@@ -6,7 +6,7 @@
 Not usable with older Python as it depends on type flags not present.
 """
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionMatchTypeCheckBaseMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionBoolShapeExactMixin
 from .NodeBases import SideEffectsFromChildrenMixin
@@ -15,13 +15,13 @@ from .NodeBases import SideEffectsFromChildrenMixin
 class ExpressionMatchTypeCheckBase(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingValueMixin,
+    ChildrenExpressionMatchTypeCheckBaseMixin,
     ExpressionBase,
 ):
     named_children = ("value",)
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionMatchTypeCheckBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

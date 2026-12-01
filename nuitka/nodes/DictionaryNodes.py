@@ -35,10 +35,10 @@ from .BuiltinOperationNodeBasesGenerated import (
     ExpressionDictOperationViewvaluesBase,
 )
 from .ChildrenHavingMixins import (
+    ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ChildrenExpressionDictOperationItemMixin,
     ChildrenExpressionDictOperationUpdatePairsMixin,
     ChildrenExpressionMakeDictMixin,
-    ChildrenHavingKeyDictArgMixin,
 )
 from .ConstantRefNodes import (
     ExpressionConstantDictEmptyRef,
@@ -1482,7 +1482,7 @@ class ExpressionDictOperationInNotInUncertainMixin(object):
 class ExpressionDictOperationInNotInUncertainBase(
     ExpressionDictOperationInNotInUncertainMixin,
     ExpressionBoolShapeExactMixin,
-    ChildrenHavingKeyDictArgMixin,
+    ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ExpressionBase,
 ):
     # Follows the reversed nature of "in", with the dictionary on the right
@@ -1492,7 +1492,7 @@ class ExpressionDictOperationInNotInUncertainBase(
     __slots__ = ("known_hashable_key",)
 
     def __init__(self, key, dict_arg, source_ref):
-        ChildrenHavingKeyDictArgMixin.__init__(
+        ChildrenExpressionDictOperationInNotInUncertainBaseMixin.__init__(
             self,
             key=key,
             dict_arg=dict_arg,

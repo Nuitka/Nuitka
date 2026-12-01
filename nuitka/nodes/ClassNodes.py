@@ -8,14 +8,14 @@ from nuitka.PythonVersions import python_version
 from nuitka.tree.Extractions import getClonedProvider
 
 from .ChildrenHavingMixins import (
-    ChildHavingBodyOptionalMixin,
     ChildrenExpressionBuiltinType3Mixin,
-    ChildrenHavingMetaclassBasesMixin,
+    ChildrenExpressionFunctionBodyBaseMixin,
+    ChildrenExpressionSelectMetaclassMixin,
 )
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import (
-    ExpressionCallClassPrepareBase,
+    ExpressionCallClassPrepareCommonBaseGeneratedBase,
     ExpressionCallMetaclassBase,
 )
 from .ExpressionShapeMixins import ExpressionDictShapeExactMixin
@@ -120,7 +120,7 @@ class ExpressionClassBodyBase(ExpressionOutlineFunctionBase):
 
     def getCloneArgs(self):
         # Preserve the Python class name instead of appending "_clone".
-        return ChildHavingBodyOptionalMixin.getCloneArgs(self)
+        return ChildrenExpressionFunctionBodyBaseMixin.getCloneArgs(self)
 
     def getDetailsForDisplay(self):
         result = {
@@ -386,13 +386,13 @@ class ExpressionClassDictFromClass(ExpressionBase):
         return False
 
 
-class ExpressionSelectMetaclass(ChildrenHavingMetaclassBasesMixin, ExpressionBase):
+class ExpressionSelectMetaclass(ChildrenExpressionSelectMetaclassMixin, ExpressionBase):
     kind = "EXPRESSION_SELECT_METACLASS"
 
     named_children = ("metaclass", "bases")
 
     def __init__(self, metaclass, bases, source_ref):
-        ChildrenHavingMetaclassBasesMixin.__init__(
+        ChildrenExpressionSelectMetaclassMixin.__init__(
             self,
             metaclass=metaclass,
             bases=bases,
@@ -512,7 +512,16 @@ class ExpressionCallMetaclass(ExpressionCallMetaclassBase):
         return True
 
 
-class ExpressionCallClassPrepareCommonBase(ExpressionCallClassPrepareBase):
+class ExpressionCallClassPrepareCommonBase(
+    ExpressionCallClassPrepareCommonBaseGeneratedBase
+):
+    named_children = ("called",)
+    node_attributes = (
+        "type_shape",
+        "code_name",
+        "expected_value",
+    )
+
     def computeExpression(self, trace_collection):
         if self.subnode_called.isCompileTimeConstant():
             return (
@@ -533,13 +542,6 @@ class ExpressionCallClassPrepareCommonBase(ExpressionCallClassPrepareBase):
 
 class ExpressionCallClassPrepare(ExpressionCallClassPrepareCommonBase):
     kind = "EXPRESSION_CALL_CLASS_PREPARE"
-
-    named_children = ("called",)
-    node_attributes = (
-        "type_shape",
-        "code_name",
-        "expected_value",
-    )
 
     # Without a start value, there is no PGO data to check.
     pgo_policy = None
@@ -598,13 +600,6 @@ class ExpressionCallClassPrepare(ExpressionCallClassPrepareCommonBase):
 class ExpressionCallClassPrepareKnownStartValueDictBase(
     ExpressionDictShapeExactMixin, ExpressionCallClassPrepareCommonBase
 ):
-    named_children = ("called",)
-    node_attributes = (
-        "type_shape",
-        "code_name",
-        "expected_value",
-    )
-
     __slots__ = ("constant",)
 
     def __init__(

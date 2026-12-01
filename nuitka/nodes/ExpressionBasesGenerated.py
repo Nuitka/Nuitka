@@ -41,6 +41,45 @@ from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import wrapExpressionWithSideEffects
 
 
+class _NoChildHavingFinalNoRaiseMixin(ExpressionBase):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def finalize(self):
+        del self.parent
+
+    def computeExpressionRaw(self, trace_collection):
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
+    @staticmethod
+    def mayRaiseException(exception_type):
+        return False
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        pass
+
+
+ExpressionImportlibMetadataBackportEntryPointValueRefBase = (
+    _NoChildHavingFinalNoRaiseMixin
+)
+ExpressionImportlibMetadataEntryPointValueRefBase = _NoChildHavingFinalNoRaiseMixin
+
+
 class _NoChildHavingFinalNoRaiseRelativePathMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -101,45 +140,6 @@ class _NoChildHavingFinalNoRaiseRelativePathMixin(ExpressionBase):
 
 
 ExpressionRuntimePathBase = _NoChildHavingFinalNoRaiseRelativePathMixin
-
-
-class _NoChildHavingFinalNoRaiseMixin(ExpressionBase):
-    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
-    __slots__ = ()
-
-    def finalize(self):
-        del self.parent
-
-    def computeExpressionRaw(self, trace_collection):
-
-        return self, None, None
-
-    @staticmethod
-    def mayRaiseExceptionOperation():
-        return False
-
-    @staticmethod
-    def mayRaiseException(exception_type):
-        return False
-
-    def undoVariableTracingRaw(self, trace_collection):
-        for child in reversed(self.getVisitableNodes()):
-            child.undoVariableTracingRaw(trace_collection)
-
-        self.undoVariableTracing()
-
-    @staticmethod
-    def undoVariableTracing():
-        pass
-
-    def collectVariableAccesses(self, emit_variable):
-        pass
-
-
-ExpressionImportlibMetadataBackportEntryPointValueRefBase = (
-    _NoChildHavingFinalNoRaiseMixin
-)
-ExpressionImportlibMetadataEntryPointValueRefBase = _NoChildHavingFinalNoRaiseMixin
 
 
 class _ChildHavingArgsTupleFinalNoRaiseMixin(ExpressionBase):
@@ -1269,7 +1269,9 @@ class _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin(ExpressionBase):
         self.subnode_called.collectVariableAccesses(emit_variable)
 
 
-ExpressionCallClassPrepareBase = _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
+ExpressionCallClassPrepareCommonBaseGeneratedBase = (
+    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
+)
 
 
 class _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin(ExpressionBase):
@@ -2784,15 +2786,11 @@ ExpressionCallMetaclassBase = (
 )
 
 
-class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
+class _ChildrenHavingNameReprValueAutoNoneOperationMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
 
-    def __init__(
-        self,
-        name,
-        repr_value,
-    ):
+    def __init__(self, name, repr_value, source_ref):
         name.parent = self
 
         self.subnode_name = name
@@ -2802,6 +2800,8 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
             repr_value.parent = self
 
         self.subnode_repr_value = repr_value
+
+        ExpressionBase.__init__(self, source_ref)
 
     def getVisitableNodes(self):
         if self.subnode_repr_value is None:
@@ -2898,6 +2898,10 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
     def mayRaiseExceptionOperation(self):
         pass
 
+    @abstractmethod
+    def computeExpression(self, trace_collection):
+        pass
+
     def undoVariableTracingRaw(self, trace_collection):
         for child in reversed(self.getVisitableNodes()):
             child.undoVariableTracingRaw(trace_collection)
@@ -2916,9 +2920,7 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
             self.subnode_repr_value.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinSentinelCallMixin = (
-    ChildrenHavingNameReprValueAutoNoneOperationMixin
-)
+ExpressionBuiltinSentinelCallBase = _ChildrenHavingNameReprValueAutoNoneOperationMixin
 
 
 class _ChildHavingPairsTupleFinalNoRaiseMixin(ExpressionBase):

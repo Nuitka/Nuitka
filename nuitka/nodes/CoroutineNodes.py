@@ -4,8 +4,8 @@
 """Nodes for coroutine objects, their creation, and 'await' expressions."""
 
 from .ChildrenHavingMixins import (
-    ChildHavingCoroutineRefMixin,
-    ChildHavingExpressionMixin,
+    ChildrenExpressionAsyncWaitMixin,
+    ChildrenExpressionMakeCoroutineObjectMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .FunctionNodes import ExpressionFunctionEntryPointBase
@@ -13,7 +13,7 @@ from .GeneratorNodes import MakeGeneratorLikeMixin
 
 
 class ExpressionMakeCoroutineObject(
-    MakeGeneratorLikeMixin, ChildHavingCoroutineRefMixin, ExpressionBase
+    MakeGeneratorLikeMixin, ChildrenExpressionMakeCoroutineObjectMixin, ExpressionBase
 ):
     kind = "EXPRESSION_MAKE_COROUTINE_OBJECT"
 
@@ -24,7 +24,9 @@ class ExpressionMakeCoroutineObject(
     def __init__(self, coroutine_ref, source_ref):
         assert coroutine_ref.getFunctionBody().isExpressionCoroutineObjectBody()
 
-        ChildHavingCoroutineRefMixin.__init__(self, coroutine_ref=coroutine_ref)
+        ChildrenExpressionMakeCoroutineObjectMixin.__init__(
+            self, coroutine_ref=coroutine_ref
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -68,7 +70,7 @@ class ExpressionCoroutineObjectBody(ExpressionFunctionEntryPointBase):
         return False
 
 
-class ExpressionAsyncWait(ChildHavingExpressionMixin, ExpressionBase):
+class ExpressionAsyncWait(ChildrenExpressionAsyncWaitMixin, ExpressionBase):
     kind = "EXPRESSION_ASYNC_WAIT"
 
     named_children = ("expression",)
@@ -76,7 +78,7 @@ class ExpressionAsyncWait(ChildHavingExpressionMixin, ExpressionBase):
     __slots__ = ("exception_preserving",)
 
     def __init__(self, expression, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionAsyncWaitMixin.__init__(self, expression=expression)
 
         ExpressionBase.__init__(self, source_ref)
 

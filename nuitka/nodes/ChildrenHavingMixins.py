@@ -543,6 +543,7 @@ class ChildHavingBodyOptionalMixin(object):
             self.subnode_body.collectVariableAccesses(emit_variable)
 
 
+ChildrenExpressionFunctionBodyBaseMixin = ChildHavingBodyOptionalMixin
 ChildrenExpressionOutlineBodyMixin = ChildHavingBodyOptionalMixin
 
 
@@ -5309,6 +5310,9 @@ class ChildHavingElementsTupleMixin(object):
             element.collectVariableAccesses(emit_variable)
 
 
+ChildrenExpressionMakeSequenceBaseMixin = ChildHavingElementsTupleMixin
+
+
 class ChildrenHavingExceptionMatchTypeMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -5755,6 +5759,8 @@ class ChildHavingExpressionMixin(object):
 
 ChildrenExpressionAsyncWaitMixin = ChildHavingExpressionMixin
 ChildrenExpressionAttributeCheckMixin = ChildHavingExpressionMixin
+ChildrenExpressionAttributeLookupFixedBaseMixin = ChildHavingExpressionMixin
+ChildrenExpressionYieldBaseMixin = ChildHavingExpressionMixin
 
 
 class ChildrenHavingExpressionLowerAutoNoneUpperAutoNoneMixin(object):
@@ -8105,6 +8111,9 @@ class ChildrenHavingKeyDictArgMixin(object):
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
 
 
+ChildrenExpressionDictOperationInNotInUncertainBaseMixin = ChildrenHavingKeyDictArgMixin
+
+
 class ChildrenHavingKeyValueMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -8312,6 +8321,11 @@ class ChildrenHavingLeftRightMixin(object):
     def collectVariableAccesses(self, emit_variable):
         self.subnode_left.collectVariableAccesses(emit_variable)
         self.subnode_right.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionComparisonBaseMixin = ChildrenHavingLeftRightMixin
+ChildrenExpressionConditionalBoolBaseMixin = ChildrenHavingLeftRightMixin
+ChildrenExpressionOperationBinaryBaseMixin = ChildrenHavingLeftRightMixin
 
 
 class ChildHavingListArgMixin(object):
@@ -11422,6 +11436,9 @@ class ChildHavingOperandMixin(object):
 
     def collectVariableAccesses(self, emit_variable):
         self.subnode_operand.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionOperationUnaryBaseMixin = ChildHavingOperandMixin
 
 
 class ChildHavingPMixin(object):
@@ -18620,13 +18637,16 @@ class ChildHavingValueMixin(object):
 
 ChildrenExpressionBuiltinBytes1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinComplex1Mixin = ChildHavingValueMixin
+ChildrenExpressionBuiltinContainerBaseMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinFloatMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinHashMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinInt1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinLong1Mixin = ChildHavingValueMixin
+ChildrenExpressionBuiltinSingleArgBaseMixin = ChildHavingValueMixin
 ChildrenExpressionFunctionErrorStrMixin = ChildHavingValueMixin
 ChildrenExpressionIsIterableMixin = ChildHavingValueMixin
 ChildrenExpressionKeyValuePairConstantKeyMixin = ChildHavingValueMixin
+ChildrenExpressionMatchTypeCheckBaseMixin = ChildHavingValueMixin
 
 
 class ChildrenHavingValueOptionalBaseMixin(object):
@@ -18743,6 +18763,9 @@ class ChildrenHavingValueOptionalBaseMixin(object):
         if subnode_value is not None:
             self.subnode_value.collectVariableAccesses(emit_variable)
         self.subnode_base.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionBuiltinIntLong2BaseMixin = ChildrenHavingValueOptionalBaseMixin
 
 
 class ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin(object):
@@ -18898,6 +18921,11 @@ class ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin(object):
 
         if subnode_errors is not None:
             self.subnode_errors.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionBuiltinUnicodeBaseMixin = (
+    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin
+)
 
 
 class ChildrenHavingValueFormatSpecOptionalAutoNoneEmptyStrMixin(object):

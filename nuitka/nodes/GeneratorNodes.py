@@ -7,7 +7,7 @@ from abc import abstractmethod
 
 from nuitka.PythonVersions import python_version
 
-from .ChildrenHavingMixins import ChildHavingGeneratorRefMixin
+from .ChildrenHavingMixins import ChildrenExpressionMakeGeneratorObjectMixin
 from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
 from .FunctionNodes import ExpressionFunctionEntryPointBase
 from .IndicatorMixins import MarkUnoptimizedFunctionIndicatorMixin
@@ -59,7 +59,7 @@ class MakeGeneratorLikeMixin(ExpressionNoSideEffectsMixin):
 
 
 class ExpressionMakeGeneratorObject(
-    MakeGeneratorLikeMixin, ChildHavingGeneratorRefMixin, ExpressionBase
+    MakeGeneratorLikeMixin, ChildrenExpressionMakeGeneratorObjectMixin, ExpressionBase
 ):
     kind = "EXPRESSION_MAKE_GENERATOR_OBJECT"
 
@@ -72,7 +72,9 @@ class ExpressionMakeGeneratorObject(
             generator_ref.getFunctionBody().isExpressionGeneratorObjectBody()
         ), generator_ref
 
-        ChildHavingGeneratorRefMixin.__init__(self, generator_ref=generator_ref)
+        ChildrenExpressionMakeGeneratorObjectMixin.__init__(
+            self, generator_ref=generator_ref
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

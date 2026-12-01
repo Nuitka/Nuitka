@@ -6,9 +6,9 @@
 from nuitka.PythonVersions import python_version
 
 from .ChildrenHavingMixins import (
-    ChildHavingExceptionTypeMixin,
-    ChildrenHavingExceptionMatchTypeMixin,
-    ChildrenHavingExceptionRaisedMixin,
+    ChildrenExpressionExceptionGroupMatchMixin,
+    ChildrenExpressionExceptionGroupPrepareReraiseMixin,
+    ChildrenExpressionRaiseExceptionMixin,
 )
 from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
 from .ExpressionBasesGenerated import (
@@ -143,7 +143,7 @@ class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
         return "publish exception value statement"
 
 
-class ExpressionRaiseException(ChildHavingExceptionTypeMixin, ExpressionBase):
+class ExpressionRaiseException(ChildrenExpressionRaiseExceptionMixin, ExpressionBase):
     """Expression that raises an exception.
 
     CPython only knows exception raising as a statement, whereas Nuitka uses
@@ -155,7 +155,7 @@ class ExpressionRaiseException(ChildHavingExceptionTypeMixin, ExpressionBase):
     named_children = ("exception_type",)
 
     def __init__(self, exception_type, source_ref):
-        ChildHavingExceptionTypeMixin.__init__(
+        ChildrenExpressionRaiseExceptionMixin.__init__(
             self,
             exception_type=exception_type,
         )
@@ -399,7 +399,7 @@ class ExpressionCaughtExceptionTracebackRef(ExpressionCaughtMixin, ExpressionBas
 
 
 class ExpressionExceptionGroupMatch(
-    ChildrenHavingExceptionMatchTypeMixin, ExpressionBase
+    ChildrenExpressionExceptionGroupMatchMixin, ExpressionBase
 ):
 
     kind = "EXPRESSION_EXCEPTION_GROUP_MATCH"
@@ -407,7 +407,7 @@ class ExpressionExceptionGroupMatch(
     named_children = ("exception", "match_type")
 
     def __init__(self, exception, match_type, source_ref):
-        ChildrenHavingExceptionMatchTypeMixin.__init__(self, exception, match_type)
+        ChildrenExpressionExceptionGroupMatchMixin.__init__(self, exception, match_type)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -422,7 +422,7 @@ class ExpressionExceptionGroupMatch(
 
 
 class ExpressionExceptionGroupPrepareReraise(
-    ChildrenHavingExceptionRaisedMixin, ExpressionBase
+    ChildrenExpressionExceptionGroupPrepareReraiseMixin, ExpressionBase
 ):
 
     kind = "EXPRESSION_EXCEPTION_GROUP_PREPARE_RERAISE"
@@ -430,7 +430,9 @@ class ExpressionExceptionGroupPrepareReraise(
     named_children = ("exception", "raised")
 
     def __init__(self, exception, raised, source_ref):
-        ChildrenHavingExceptionRaisedMixin.__init__(self, exception, raised)
+        ChildrenExpressionExceptionGroupPrepareReraiseMixin.__init__(
+            self, exception, raised
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

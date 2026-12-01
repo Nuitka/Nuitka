@@ -33,9 +33,7 @@ from nuitka.utils.Importing import (
 from nuitka.utils.ModuleNames import ModuleName
 from nuitka.Variables import makeModuleVariable, updateVariablesFromCollection
 
-from .ChildrenHavingMixins import (
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin,
-)
+from .ChildrenHavingMixins import ChildrenCompiledPythonModuleMixin
 from .FutureSpecs import fromFlags
 from .IndicatorMixins import EntryPointMixin, MarkNeedsAnnotationsMixin
 from .LocalsDictNodes import LocalsScopePropagationVisitor
@@ -227,7 +225,7 @@ class PythonModuleBase(NodeBase):
 
 
 class CompiledPythonModule(
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin,
+    ChildrenCompiledPythonModuleMixin,
     ClosureGiverNodeMixin,
     MarkNeedsAnnotationsMixin,
     EntryPointMixin,
@@ -279,7 +277,7 @@ class CompiledPythonModule(
             code_prefix="module",
         )
 
-        ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin.__init__(
+        ChildrenCompiledPythonModuleMixin.__init__(
             self,
             body=None,
             functions=(),

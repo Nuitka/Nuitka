@@ -809,6 +809,67 @@ class _StatementChildrenHavingExceptionTypeExceptionValueOptionalExceptionTraceO
 StatementRaiseExceptionBase = _StatementChildrenHavingExceptionTypeExceptionValueOptionalExceptionTraceOptionalExceptionCauseOptionalOperationPostInitMixin
 
 
+class _StatementChildHavingExpressionMixin(StatementBase):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, expression, source_ref):
+        expression.parent = self
+
+        self.subnode_expression = expression
+
+        StatementBase.__init__(self, source_ref)
+
+    def getVisitableNodes(self):
+        return (self.subnode_expression,)
+
+    def getVisitableNodesNamed(self):
+        return (("expression", self.subnode_expression),)
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_expression
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_expression = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "expression": self.subnode_expression.makeClone(),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_expression.finalize()
+        del self.subnode_expression
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_expression.collectVariableAccesses(emit_variable)
+
+
+StatementExpressionOnlyBase = _StatementChildHavingExpressionMixin
+StatementReturnBase = _StatementChildHavingExpressionMixin
+
+
 class _StatementChildHavingExpressionOperationAttributeNameMixin(StatementBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -888,67 +949,6 @@ class _StatementChildHavingExpressionOperationAttributeNameMixin(StatementBase):
 
 
 StatementDelAttributeBase = _StatementChildHavingExpressionOperationAttributeNameMixin
-
-
-class _StatementChildHavingExpressionMixin(StatementBase):
-    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
-    __slots__ = ()
-
-    def __init__(self, expression, source_ref):
-        expression.parent = self
-
-        self.subnode_expression = expression
-
-        StatementBase.__init__(self, source_ref)
-
-    def getVisitableNodes(self):
-        return (self.subnode_expression,)
-
-    def getVisitableNodesNamed(self):
-        return (("expression", self.subnode_expression),)
-
-    def replaceChild(self, old_node, new_node):
-        value = self.subnode_expression
-        if old_node is value:
-            new_node.parent = self
-
-            self.subnode_expression = new_node
-
-            return
-
-        raise AssertionError("Didn't find child", old_node, "in", self)
-
-    def getCloneArgs(self):
-        values = {
-            "expression": self.subnode_expression.makeClone(),
-        }
-
-        values.update(self.getDetails())
-
-        return values
-
-    def finalize(self):
-        del self.parent
-
-        self.subnode_expression.finalize()
-        del self.subnode_expression
-
-    def undoVariableTracingRaw(self, trace_collection):
-        for child in reversed(self.getVisitableNodes()):
-            child.undoVariableTracingRaw(trace_collection)
-
-        self.undoVariableTracing()
-
-    @staticmethod
-    def undoVariableTracing():
-        pass
-
-    def collectVariableAccesses(self, emit_variable):
-        self.subnode_expression.collectVariableAccesses(emit_variable)
-
-
-StatementExpressionOnlyBase = _StatementChildHavingExpressionMixin
-StatementReturnBase = _StatementChildHavingExpressionMixin
 
 
 class _StatementChildrenHavingExpressionLowerOptionalUpperOptionalMixin(StatementBase):
@@ -1783,108 +1783,6 @@ class _StatementChildrenHavingSetArgValueOperationMixin(StatementBase):
 StatementSetOperationAddBase = _StatementChildrenHavingSetArgValueOperationMixin
 
 
-class _StatementChildHavingSourcePostInitVariableVariableVersionMixin(StatementBase):
-    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
-    __slots__ = ()
-
-    def __init__(self, source, variable, variable_version, source_ref):
-        source.parent = self
-
-        self.subnode_source = source
-
-        self.variable = variable
-        self.variable_version = variable_version
-
-        StatementBase.__init__(self, source_ref)
-
-        self.postInitNode()
-
-    @abstractmethod
-    def postInitNode(self):
-        pass
-
-    def getDetails(self):
-        return {
-            "variable": self.variable,
-            "variable_version": self.variable_version,
-        }
-
-    def setChildSource(self, value):
-        value.parent = self
-
-        self.subnode_source = value
-
-    def getVisitableNodes(self):
-        return (self.subnode_source,)
-
-    def getVisitableNodesNamed(self):
-        return (("source", self.subnode_source),)
-
-    def replaceChild(self, old_node, new_node):
-        value = self.subnode_source
-        if old_node is value:
-            new_node.parent = self
-
-            self.subnode_source = new_node
-
-            return
-
-        raise AssertionError("Didn't find child", old_node, "in", self)
-
-    def getCloneArgs(self):
-        values = {
-            "source": self.subnode_source.makeClone(),
-        }
-
-        values.update(self.getDetails())
-
-        return values
-
-    def finalize(self):
-        del self.parent
-
-        self.subnode_source.finalize()
-        del self.subnode_source
-
-        del self.variable
-
-    def undoVariableTracingRaw(self, trace_collection):
-        for child in reversed(self.getVisitableNodes()):
-            child.undoVariableTracingRaw(trace_collection)
-
-        self.undoVariableTracing()
-
-    @staticmethod
-    def undoVariableTracing():
-        pass
-
-    def collectVariableAccesses(self, emit_variable):
-        self.subnode_source.collectVariableAccesses(emit_variable)
-
-
-StatementAssignmentVariableConstantImmutableBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableConstantMutableBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableFromTempVariableBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableFromVariableBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableGenericBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableHardValueBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-StatementAssignmentVariableIteratorBase = (
-    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
-)
-
-
 class _StatementChildHavingSourceOperationPostInitLocalsScopeVariableNameMixin(
     StatementBase
 ):
@@ -2054,6 +1952,108 @@ class _StatementChildHavingSourcePostInitProviderVariableNameMixin(StatementBase
 
 StatementAssignmentVariableNameBase = (
     _StatementChildHavingSourcePostInitProviderVariableNameMixin
+)
+
+
+class _StatementChildHavingSourcePostInitVariableVariableVersionMixin(StatementBase):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, source, variable, variable_version, source_ref):
+        source.parent = self
+
+        self.subnode_source = source
+
+        self.variable = variable
+        self.variable_version = variable_version
+
+        StatementBase.__init__(self, source_ref)
+
+        self.postInitNode()
+
+    @abstractmethod
+    def postInitNode(self):
+        pass
+
+    def getDetails(self):
+        return {
+            "variable": self.variable,
+            "variable_version": self.variable_version,
+        }
+
+    def setChildSource(self, value):
+        value.parent = self
+
+        self.subnode_source = value
+
+    def getVisitableNodes(self):
+        return (self.subnode_source,)
+
+    def getVisitableNodesNamed(self):
+        return (("source", self.subnode_source),)
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_source
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_source = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "source": self.subnode_source.makeClone(),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_source.finalize()
+        del self.subnode_source
+
+        del self.variable
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_source.collectVariableAccesses(emit_variable)
+
+
+StatementAssignmentVariableConstantImmutableBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableConstantMutableBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableFromTempVariableBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableFromVariableBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableGenericBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableHardValueBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
+)
+StatementAssignmentVariableIteratorBase = (
+    _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
 
 
@@ -2647,6 +2647,7 @@ class _StatementChildHavingStatementsTupleMixin(StatementBase):
             element.collectVariableAccesses(emit_variable)
 
 
+StatementsFrameBaseGeneratedBase = _StatementChildHavingStatementsTupleMixin
 StatementsSequenceBase = _StatementChildHavingStatementsTupleMixin
 
 

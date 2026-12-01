@@ -18,7 +18,7 @@ from nuitka.Constants import isCompileTimeConstantValue
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinSingleArgBaseMixin
 from .NodeBases import NodeBase
 from .NodeMakingHelpers import (
     makeConstantReplacementNode,
@@ -1090,7 +1090,9 @@ class ExpressionSpecBasedComputationNoRaiseMixin(object):
 
 
 class ExpressionBuiltinSingleArgBase(
-    ExpressionSpecBasedComputationMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionSpecBasedComputationMixin,
+    ChildrenExpressionBuiltinSingleArgBaseMixin,
+    ExpressionBase,
 ):
     named_children = ("value",)
 
@@ -1099,7 +1101,7 @@ class ExpressionBuiltinSingleArgBase(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinSingleArgBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

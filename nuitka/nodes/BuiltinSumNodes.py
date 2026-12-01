@@ -6,8 +6,8 @@
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingSequenceMixin,
-    ChildrenHavingSequenceStartMixin,
+    ChildrenExpressionBuiltinSum1Mixin,
+    ChildrenExpressionBuiltinSum2Mixin,
 )
 from .ExpressionBases import ExpressionBase
 
@@ -42,14 +42,14 @@ class ExpressionBuiltinSumMixin(object):
 
 
 class ExpressionBuiltinSum1(
-    ExpressionBuiltinSumMixin, ChildHavingSequenceMixin, ExpressionBase
+    ExpressionBuiltinSumMixin, ChildrenExpressionBuiltinSum1Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_SUM1"
 
     named_children = ("sequence",)
 
     def __init__(self, sequence, source_ref):
-        ChildHavingSequenceMixin.__init__(self, sequence=sequence)
+        ChildrenExpressionBuiltinSum1Mixin.__init__(self, sequence=sequence)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -63,14 +63,14 @@ class ExpressionBuiltinSum1(
 
 
 class ExpressionBuiltinSum2(
-    ExpressionBuiltinSumMixin, ChildrenHavingSequenceStartMixin, ExpressionBase
+    ExpressionBuiltinSumMixin, ChildrenExpressionBuiltinSum2Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_SUM2"
 
     named_children = ("sequence", "start")
 
     def __init__(self, sequence, start, source_ref):
-        ChildrenHavingSequenceStartMixin.__init__(
+        ChildrenExpressionBuiltinSum2Mixin.__init__(
             self,
             sequence=sequence,
             start=start,

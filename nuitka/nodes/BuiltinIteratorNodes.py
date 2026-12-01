@@ -7,11 +7,11 @@ from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingSequenceMixin,
-    ChildHavingValueMixin,
-    ChildHavingValuesTupleMixin,
-    ChildrenHavingSequenceStartMixin,
-    ChildrenHavingStrictOptionalValuesTupleMixin,
+    ChildrenExpressionBuiltinEnumerate1Mixin,
+    ChildrenExpressionBuiltinEnumerate2Mixin,
+    ChildrenExpressionBuiltinZip310Mixin,
+    ChildrenExpressionBuiltinZipMixin,
+    ChildrenExpressionIsIterableMixin,
 )
 from .ExpressionBases import ExpressionBase, ExpressionBuiltinSingleArgBase
 from .ExpressionBasesGenerated import ExpressionBuiltinIter2Base
@@ -248,7 +248,9 @@ class ExpressionBuiltinEnumerateMixin(object):
 
 
 class ExpressionBuiltinEnumerate1(
-    ExpressionBuiltinEnumerateMixin, ChildHavingSequenceMixin, ExpressionBase
+    ExpressionBuiltinEnumerateMixin,
+    ChildrenExpressionBuiltinEnumerate1Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ENUMERATE1"
 
@@ -259,13 +261,15 @@ class ExpressionBuiltinEnumerate1(
         return True
 
     def __init__(self, sequence, source_ref):
-        ChildHavingSequenceMixin.__init__(self, sequence=sequence)
+        ChildrenExpressionBuiltinEnumerate1Mixin.__init__(self, sequence=sequence)
 
         ExpressionBase.__init__(self, source_ref)
 
 
 class ExpressionBuiltinEnumerate2(
-    ExpressionBuiltinEnumerateMixin, ChildrenHavingSequenceStartMixin, ExpressionBase
+    ExpressionBuiltinEnumerateMixin,
+    ChildrenExpressionBuiltinEnumerate2Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ENUMERATE2"
 
@@ -276,7 +280,7 @@ class ExpressionBuiltinEnumerate2(
         return True
 
     def __init__(self, sequence, start, source_ref):
-        ChildrenHavingSequenceStartMixin.__init__(
+        ChildrenExpressionBuiltinEnumerate2Mixin.__init__(
             self,
             sequence=sequence,
             start=start,
@@ -402,7 +406,7 @@ class ExpressionBuiltinZipMixin(object):
 
 
 class ExpressionBuiltinZip(
-    ExpressionBuiltinZipMixin, ChildHavingValuesTupleMixin, ExpressionBase
+    ExpressionBuiltinZipMixin, ChildrenExpressionBuiltinZipMixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_ZIP"
 
@@ -415,14 +419,14 @@ class ExpressionBuiltinZip(
     builtin_spec = BuiltinParameterSpecs.builtin_zip_spec
 
     def __init__(self, values, source_ref):
-        ChildHavingValuesTupleMixin.__init__(self, values=values)
+        ChildrenExpressionBuiltinZipMixin.__init__(self, values=values)
 
         ExpressionBase.__init__(self, source_ref)
 
 
 class ExpressionBuiltinZip310(
     ExpressionBuiltinZipMixin,
-    ChildrenHavingStrictOptionalValuesTupleMixin,
+    ChildrenExpressionBuiltinZip310Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ZIP310"
@@ -438,7 +442,7 @@ class ExpressionBuiltinZip310(
     builtin_spec = BuiltinParameterSpecs.builtin_zip310_spec
 
     def __init__(self, strict, values, source_ref):
-        ChildrenHavingStrictOptionalValuesTupleMixin.__init__(
+        ChildrenExpressionBuiltinZip310Mixin.__init__(
             self,
             strict=strict,
             values=values,
@@ -504,7 +508,7 @@ class ExpressionBuiltinIterForUnpack(ExpressionBuiltinIter1):
 class ExpressionIsIterable(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingValueMixin,
+    ChildrenExpressionIsIterableMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_IS_ITERABLE"
@@ -512,7 +516,7 @@ class ExpressionIsIterable(
     named_children = ("value",)
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionIsIterableMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

@@ -4,15 +4,19 @@
 """Nodes that build and operate on lists."""
 
 from .ChildrenHavingMixins import (
-    ChildHavingListArgMixin,
+    ChildrenExpressionListOperationCopyMixin,
+    ChildrenExpressionListOperationCountMixin,
     ChildrenExpressionListOperationExtendMixin,
-    ChildrenHavingListArgIndexItemMixin,
-    ChildrenHavingListArgIndexMixin,
-    ChildrenHavingListArgKeyMixin,
-    ChildrenHavingListArgKeyOptionalReverseMixin,
-    ChildrenHavingListArgValueMixin,
-    ChildrenHavingListArgValueStartMixin,
-    ChildrenHavingListArgValueStartStopMixin,
+    ChildrenExpressionListOperationIndex2Mixin,
+    ChildrenExpressionListOperationIndex3Mixin,
+    ChildrenExpressionListOperationIndex4Mixin,
+    ChildrenExpressionListOperationInsertMixin,
+    ChildrenExpressionListOperationPop1Mixin,
+    ChildrenExpressionListOperationPop2Mixin,
+    ChildrenExpressionListOperationRemoveMixin,
+    ChildrenExpressionListOperationSort1Mixin,
+    ChildrenExpressionListOperationSort2Mixin,
+    ChildrenExpressionListOperationSort3Mixin,
 )
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import (
@@ -53,14 +57,16 @@ class ExpressionListOperationClear(ExpressionListOperationClearBase):
 
 
 class ExpressionListOperationCopy(
-    SideEffectsFromChildrenMixin, ChildHavingListArgMixin, ExpressionBase
+    SideEffectsFromChildrenMixin,
+    ChildrenExpressionListOperationCopyMixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_LIST_OPERATION_COPY"
 
     named_children = ("list_arg",)
 
     def __init__(self, list_arg, source_ref):
-        ChildHavingListArgMixin.__init__(
+        ChildrenExpressionListOperationCopyMixin.__init__(
             self,
             list_arg=list_arg,
         )
@@ -89,7 +95,9 @@ class ExpressionListOperationCopy(
 
 # TODO: The generator doesn't handle int or long yet.
 class ExpressionListOperationCount(
-    ExpressionIntOrLongExactMixin, ChildrenHavingListArgValueMixin, ExpressionBase
+    ExpressionIntOrLongExactMixin,
+    ChildrenExpressionListOperationCountMixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_LIST_OPERATION_COUNT"
 
@@ -99,7 +107,9 @@ class ExpressionListOperationCount(
     )
 
     def __init__(self, list_arg, value, source_ref):
-        ChildrenHavingListArgValueMixin.__init__(self, list_arg=list_arg, value=value)
+        ChildrenExpressionListOperationCountMixin.__init__(
+            self, list_arg=list_arg, value=value
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -152,13 +162,17 @@ class ExpressionListOperationExtendForUnpack(ExpressionListOperationExtend):
 
 # TODO: The generator doesn't handle int or long yet.
 class ExpressionListOperationIndex2(
-    ExpressionIntOrLongExactMixin, ChildrenHavingListArgValueMixin, ExpressionBase
+    ExpressionIntOrLongExactMixin,
+    ChildrenExpressionListOperationIndex2Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_LIST_OPERATION_INDEX2"
     named_children = ("list_arg", "value")
 
     def __init__(self, list_arg, value, source_ref):
-        ChildrenHavingListArgValueMixin.__init__(self, list_arg=list_arg, value=value)
+        ChildrenExpressionListOperationIndex2Mixin.__init__(
+            self, list_arg=list_arg, value=value
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -177,13 +191,15 @@ class ExpressionListOperationIndex2(
 
 # TODO: The generator doesn't handle int or long yet.
 class ExpressionListOperationIndex3(
-    ExpressionIntOrLongExactMixin, ChildrenHavingListArgValueStartMixin, ExpressionBase
+    ExpressionIntOrLongExactMixin,
+    ChildrenExpressionListOperationIndex3Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_LIST_OPERATION_INDEX3"
     named_children = ("list_arg", "value", "start")
 
     def __init__(self, list_arg, value, start, source_ref):
-        ChildrenHavingListArgValueStartMixin.__init__(
+        ChildrenExpressionListOperationIndex3Mixin.__init__(
             self, list_arg=list_arg, value=value, start=start
         )
 
@@ -205,14 +221,14 @@ class ExpressionListOperationIndex3(
 # TODO: The generator doesn't handle int or long yet.
 class ExpressionListOperationIndex4(
     ExpressionIntOrLongExactMixin,
-    ChildrenHavingListArgValueStartStopMixin,
+    ChildrenExpressionListOperationIndex4Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_LIST_OPERATION_INDEX4"
     named_children = ("list_arg", "value", "start", "stop")
 
     def __init__(self, list_arg, value, start, stop, source_ref):
-        ChildrenHavingListArgValueStartStopMixin.__init__(
+        ChildrenExpressionListOperationIndex4Mixin.__init__(
             self,
             list_arg=list_arg,
             value=value,
@@ -236,13 +252,13 @@ class ExpressionListOperationIndex4(
 
 
 class ExpressionListOperationInsert(
-    ChildrenHavingListArgIndexItemMixin, ExpressionBase
+    ChildrenExpressionListOperationInsertMixin, ExpressionBase
 ):
     kind = "EXPRESSION_LIST_OPERATION_INSERT"
     named_children = ("list_arg", "index", "item")
 
     def __init__(self, list_arg, index, item, source_ref):
-        ChildrenHavingListArgIndexItemMixin.__init__(
+        ChildrenExpressionListOperationInsertMixin.__init__(
             self,
             list_arg=list_arg,
             index=index,
@@ -274,14 +290,16 @@ class ExpressionListOperationInsert(
         return not self.subnode_index.isExpressionIntegerSubscript()
 
 
-class ExpressionListOperationPop1(ChildHavingListArgMixin, ExpressionBase):
+class ExpressionListOperationPop1(
+    ChildrenExpressionListOperationPop1Mixin, ExpressionBase
+):
     kind = "EXPRESSION_LIST_OPERATION_POP1"
     named_children = ("list_arg",)
 
     __slots__ = ("known_non_empty",)
 
     def __init__(self, list_arg, source_ref):
-        ChildHavingListArgMixin.__init__(
+        ChildrenExpressionListOperationPop1Mixin.__init__(
             self,
             list_arg=list_arg,
         )
@@ -310,12 +328,14 @@ class ExpressionListOperationPop1(ChildHavingListArgMixin, ExpressionBase):
         return not self.known_non_empty
 
 
-class ExpressionListOperationPop2(ChildrenHavingListArgIndexMixin, ExpressionBase):
+class ExpressionListOperationPop2(
+    ChildrenExpressionListOperationPop2Mixin, ExpressionBase
+):
     kind = "EXPRESSION_LIST_OPERATION_POP2"
     named_children = ("list_arg", "index")
 
     def __init__(self, list_arg, index, source_ref):
-        ChildrenHavingListArgIndexMixin.__init__(
+        ChildrenExpressionListOperationPop2Mixin.__init__(
             self,
             list_arg=list_arg,
             index=index,
@@ -335,12 +355,16 @@ class ExpressionListOperationPop2(ChildrenHavingListArgIndexMixin, ExpressionBas
         return True
 
 
-class ExpressionListOperationRemove(ChildrenHavingListArgValueMixin, ExpressionBase):
+class ExpressionListOperationRemove(
+    ChildrenExpressionListOperationRemoveMixin, ExpressionBase
+):
     kind = "EXPRESSION_LIST_OPERATION_REMOVE"
     named_children = ("list_arg", "value")
 
     def __init__(self, list_arg, value, source_ref):
-        ChildrenHavingListArgValueMixin.__init__(self, list_arg=list_arg, value=value)
+        ChildrenExpressionListOperationRemoveMixin.__init__(
+            self, list_arg=list_arg, value=value
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -374,13 +398,15 @@ class ExpressionListOperationReverse(ExpressionListOperationReverseBase):
 # and keyword only arguments for generation of list.sort calls.
 
 
-class ExpressionListOperationSort1(ChildHavingListArgMixin, ExpressionBase):
+class ExpressionListOperationSort1(
+    ChildrenExpressionListOperationSort1Mixin, ExpressionBase
+):
     kind = "EXPRESSION_LIST_OPERATION_SORT1"
 
     named_children = ("list_arg",)
 
     def __init__(self, list_arg, source_ref):
-        ChildHavingListArgMixin.__init__(
+        ChildrenExpressionListOperationSort1Mixin.__init__(
             self,
             list_arg=list_arg,
         )
@@ -400,13 +426,15 @@ class ExpressionListOperationSort1(ChildHavingListArgMixin, ExpressionBase):
         return True
 
 
-class ExpressionListOperationSort2(ChildrenHavingListArgKeyMixin, ExpressionBase):
+class ExpressionListOperationSort2(
+    ChildrenExpressionListOperationSort2Mixin, ExpressionBase
+):
     kind = "EXPRESSION_LIST_OPERATION_SORT2"
 
     named_children = ("list_arg", "key")
 
     def __init__(self, list_arg, key, source_ref):
-        ChildrenHavingListArgKeyMixin.__init__(
+        ChildrenExpressionListOperationSort2Mixin.__init__(
             self,
             list_arg=list_arg,
             key=key,
@@ -428,14 +456,14 @@ class ExpressionListOperationSort2(ChildrenHavingListArgKeyMixin, ExpressionBase
 
 
 class ExpressionListOperationSort3(
-    ChildrenHavingListArgKeyOptionalReverseMixin, ExpressionBase
+    ChildrenExpressionListOperationSort3Mixin, ExpressionBase
 ):
     kind = "EXPRESSION_LIST_OPERATION_SORT3"
 
     named_children = ("list_arg", "key|optional", "reverse")
 
     def __init__(self, list_arg, key, reverse, source_ref):
-        ChildrenHavingListArgKeyOptionalReverseMixin.__init__(
+        ChildrenExpressionListOperationSort3Mixin.__init__(
             self,
             list_arg=list_arg,
             key=key,

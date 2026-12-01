@@ -7,7 +7,7 @@ The unpacking variant differs only in raising a context-specific unpack
 exception message.
 """
 
-from .ChildrenHavingMixins import ChildrenHavingIteratorDefaultMixin
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinNext2Mixin
 from .ExpressionBases import ExpressionBase, ExpressionBuiltinSingleArgBase
 
 
@@ -68,7 +68,7 @@ class ExpressionSpecialUnpack(ExpressionBuiltinNext1):
         return self.starred
 
 
-class ExpressionBuiltinNext2(ChildrenHavingIteratorDefaultMixin, ExpressionBase):
+class ExpressionBuiltinNext2(ChildrenExpressionBuiltinNext2Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_NEXT2"
 
     named_children = ("iterator", "default")
@@ -78,7 +78,7 @@ class ExpressionBuiltinNext2(ChildrenHavingIteratorDefaultMixin, ExpressionBase)
         return True
 
     def __init__(self, iterator, default, source_ref):
-        ChildrenHavingIteratorDefaultMixin.__init__(
+        ChildrenExpressionBuiltinNext2Mixin.__init__(
             self,
             iterator=iterator,
             default=default,

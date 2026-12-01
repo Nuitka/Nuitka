@@ -13,8 +13,8 @@ from nuitka.optimizations.TraceCollections import TraceCollectionBranch
 from .BuiltinTypeNodes import ExpressionBuiltinBool
 from .Checkers import checkStatementsSequenceOrNone
 from .ChildrenHavingMixins import (
-    ChildrenHavingConditionExpressionYesExpressionNoMixin,
-    ChildrenHavingLeftRightMixin,
+    ChildrenExpressionConditionalBoolBaseMixin,
+    ChildrenExpressionConditionalMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import (
@@ -56,7 +56,7 @@ class ConditionalValueComputeMixin(object):
 
 class ExpressionConditional(
     ConditionalValueComputeMixin,
-    ChildrenHavingConditionExpressionYesExpressionNoMixin,
+    ChildrenExpressionConditionalMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_CONDITIONAL"
@@ -64,7 +64,7 @@ class ExpressionConditional(
     named_children = ("condition", "expression_yes", "expression_no")
 
     def __init__(self, condition, expression_yes, expression_no, source_ref):
-        ChildrenHavingConditionExpressionYesExpressionNoMixin.__init__(
+        ChildrenExpressionConditionalMixin.__init__(
             self,
             condition=condition,
             expression_yes=expression_yes,
@@ -295,7 +295,9 @@ Convert conditional expression with unused result into conditional statement."""
             return None
 
 
-class ExpressionConditionalBoolBase(ChildrenHavingLeftRightMixin, ExpressionBase):
+class ExpressionConditionalBoolBase(
+    ChildrenExpressionConditionalBoolBaseMixin, ExpressionBase
+):
     named_children = ("left", "right")
 
     @staticmethod
@@ -303,7 +305,9 @@ class ExpressionConditionalBoolBase(ChildrenHavingLeftRightMixin, ExpressionBase
         return True
 
     def __init__(self, left, right, source_ref):
-        ChildrenHavingLeftRightMixin.__init__(self, left=left, right=right)
+        ChildrenExpressionConditionalBoolBaseMixin.__init__(
+            self, left=left, right=right
+        )
 
         ExpressionBase.__init__(self, source_ref)
 

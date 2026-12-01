@@ -9,14 +9,16 @@ object, so it got a dedicated node, also to perform optimizations specific
 to this.
 """
 
-from .ChildrenHavingMixins import ChildHavingValuesTupleMixin
+from .ChildrenHavingMixins import ChildrenExpressionStringConcatenationMixin
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionStrOrUnicodeExactMixin
 
 
 class ExpressionStringConcatenation(
-    ExpressionStrOrUnicodeExactMixin, ChildHavingValuesTupleMixin, ExpressionBase
+    ExpressionStrOrUnicodeExactMixin,
+    ChildrenExpressionStringConcatenationMixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_STRING_CONCATENATION"
 
@@ -25,7 +27,7 @@ class ExpressionStringConcatenation(
     def __init__(self, values, source_ref):
         assert values
 
-        ChildHavingValuesTupleMixin.__init__(self, values=values)
+        ChildrenExpressionStringConcatenationMixin.__init__(self, values=values)
 
         ExpressionBase.__init__(self, source_ref)
 

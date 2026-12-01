@@ -14,7 +14,9 @@ from nuitka.tree.TreeHelpers import (
 )
 
 from .CallNodes import makeExpressionCall
-from .ChildrenHavingMixins import ChildHavingFallbackMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionLocalsVariableRefOrFallbackMixin,
+)
 from .ConditionalNodes import ExpressionConditional, makeStatementConditional
 from .ContainerMakingNodes import makeExpressionMakeTuple
 from .DictionaryNodes import makeExpressionMakeDict
@@ -44,7 +46,9 @@ from .VariableReleaseNodes import (
 )
 
 
-class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, ExpressionBase):
+class ExpressionLocalsVariableRefOrFallback(
+    ChildrenExpressionLocalsVariableRefOrFallbackMixin, ExpressionBase
+):
     kind = "EXPRESSION_LOCALS_VARIABLE_REF_OR_FALLBACK"
 
     named_children = ("fallback",)
@@ -54,7 +58,9 @@ class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, Expression
     def __init__(self, locals_scope, variable_name, fallback, source_ref):
         assert locals_scope is not None
 
-        ChildHavingFallbackMixin.__init__(self, fallback=fallback)
+        ChildrenExpressionLocalsVariableRefOrFallbackMixin.__init__(
+            self, fallback=fallback
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -64,7 +70,7 @@ class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, Expression
         self.variable_trace = None
 
     def finalize(self):
-        ChildHavingFallbackMixin.finalize(self)
+        ChildrenExpressionLocalsVariableRefOrFallbackMixin.finalize(self)
 
         del self.locals_scope
         del self.variable

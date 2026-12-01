@@ -3,8 +3,11 @@
 
 """This tool is generating node variants from Jinja templates."""
 
-import sys
+import ast
 import importlib
+import inspect
+import os
+import sys
 
 from nuitka.States import states
 
@@ -34,8 +37,10 @@ import nuitka.specs.HardImportSpecs
 import nuitka.tree.Building
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.containers.OrderedSets import OrderedSet
+from nuitka.nodes.ExpressionBases import ExpressionBase
 from nuitka.nodes.ImportNodes import hard_modules_non_stdlib
-from nuitka.nodes.NodeMetaClasses import NodeCheckMetaClass
+from nuitka.nodes.NodeBases import StatementBase
+from nuitka.nodes.NodeMetaClasses import NodeCheckMetaClass, NodeMetaClassBase
 from nuitka.nodes.shapes.BuiltinTypeShapes import (
     tshape_bool,
     tshape_bytes,
@@ -48,7 +53,12 @@ from nuitka.nodes.shapes.BuiltinTypeShapes import (
     tshape_str,
     tshape_tuple,
 )
-from nuitka.utils.FileOperations import getNormalizedPath
+from nuitka.Tracing import tools_logger
+from nuitka.utils.FileOperations import (
+    getFileContents,
+    getFileList,
+    getNormalizedPath,
+)
 from nuitka.utils.Jinja2 import getTemplate
 
 from .Common import (
@@ -57,6 +67,7 @@ from .Common import (
     getMethodVariations,
     getSpecVariation,
     getSpecVersions,
+    isCheckOnlyMode,
     parseOptions,
     python2_dict_methods,
     python2_list_methods,
@@ -614,6 +625,10 @@ children_mixins = []
 
 children_mixins_intentions = {}
 
+children_mixins_intention_classes = {}
+
+children_mixins_not_done = set()
+
 children_mixing_setters_needed = {}
 
 
@@ -735,10 +750,12 @@ def _addFromNode(node_class):
         setters_needed,
     ) = _parseNamedChildrenSpec(named_children)
 
+    is_expression = issubclass(node_class, ExpressionBase)
+    is_statement = issubclass(node_class, StatementBase)
+
     mixin_name = makeMixinName(
-        # TODO: Subject to dying, we now make this up on the fly.
-        node_class.kind.startswith("EXPRESSION"),
-        node_class.kind.startswith("STATEMENT"),
+        is_expression,
+        is_statement,
         tuple(new_named_children),
         named_children_types,
         named_children_checkers,
@@ -765,21 +782,37 @@ def _addFromNode(node_class):
     if not has_direct_mixin and not has_inherited_mixin:
         print("Not done", node_class.__name__, named_children, mixin_name)
 
-    has_own_spec = (
-        "named_children" in node_class.__dict__
-        or "auto_compute_handling" in node_class.__dict__
-        or "node_attributes" in node_class.__dict__
+    assert not (
+        (
+            "named_children" in node_class.__dict__
+            or "auto_compute_handling" in node_class.__dict__
+            or "node_attributes" in node_class.__dict__
+        )
+        and has_inherited_mixin
+        and not has_direct_mixin
+    ), (
+        node_class,
+        mixin_name,
     )
 
+    intended_for = (
+        node_class.__name__ if has_direct_mixin or not has_inherited_mixin else None
+    )
+
+    if intended_for is not None:
+        assert (
+            intended_for not in children_mixins_intention_classes
+            or children_mixins_intention_classes[intended_for] is node_class
+        ), (intended_for, children_mixins_intention_classes[intended_for], node_class)
+        children_mixins_intention_classes[intended_for] = node_class
+
+        if not has_direct_mixin and not has_inherited_mixin:
+            children_mixins_not_done.add(intended_for)
+
     addChildrenMixin(
-        # TODO: Subject to dying, we now make this up on the fly.
-        node_class.kind.startswith("EXPRESSION"),
-        node_class.kind.startswith("STATEMENT"),
-        (
-            node_class.__name__
-            if has_own_spec or has_direct_mixin or not has_inherited_mixin
-            else None
-        ),
+        is_expression,
+        is_statement,
+        intended_for,
         tuple(new_named_children),
         named_children_types,
         named_children_checkers,
@@ -788,13 +821,41 @@ def _addFromNode(node_class):
     )
 
 
+def _iterAbstractNodeClasses(concrete_node_classes):
+    seen = set()
+    pending = list(NodeMetaClassBase.__subclasses__())
+
+    while pending:
+        node_class = pending.pop()
+
+        if node_class in seen:
+            continue
+        seen.add(node_class)
+
+        pending.extend(node_class.__subclasses__())
+
+        if (
+            node_class not in concrete_node_classes
+            and not node_class.__module__.endswith("Generated")
+        ):
+            yield node_class
+
+
 def addFromNodes():
-    for node_class in NodeCheckMetaClass.kinds.values():
+    concrete_node_classes = OrderedSet(NodeCheckMetaClass.kinds.values())
+
+    for node_class in concrete_node_classes:
         if hasattr(sys.modules[node_class.__module__], "make" + node_class.__name__):
             node_factory_translations[node_class.__name__] = (
                 "make" + node_class.__name__
             )
 
+        _addFromNode(node_class)
+
+    for node_class in sorted(
+        _iterAbstractNodeClasses(concrete_node_classes),
+        key=lambda cls: (cls.__module__, cls.__name__),
+    ):
         _addFromNode(node_class)
 
     # Fake factories:
@@ -857,6 +918,139 @@ from .ValueTracesStatic import (
             )
 
 
+def _getGeneratedMixinBaseClass(
+    is_statement,
+    is_compute_final,
+    is_compute_final_children,
+    is_compute_expression_operation,
+    node_attributes,
+    raise_mode,
+    awaited_constant_attributes,
+):
+    if is_statement:
+        return "StatementBase"
+    elif (
+        is_compute_final
+        or is_compute_final_children
+        or is_compute_expression_operation
+        or node_attributes
+        or raise_mode in ("no_raise", "raise")
+        or awaited_constant_attributes
+    ):
+        return "ExpressionBase"
+    else:
+        return "object"
+
+
+def _makeGeneratedAliasName(node_class_name, uses_base_class):
+    if uses_base_class:
+        if node_class_name.endswith("Base"):
+            return "%sGeneratedBase" % node_class_name
+        else:
+            return "%sBase" % node_class_name
+    else:
+        return "Children%sMixin" % node_class_name
+
+
+def _parseNodeModuleAst(filename, ast_cache):
+    if filename not in ast_cache:
+        ast_cache[filename] = ast.parse(getFileContents(filename, mode="rb"), filename)
+
+    return ast_cache[filename]
+
+
+def _getClassBaseNamesFromAst(tree, node_class):
+    matches = [
+        node
+        for node in ast.walk(tree)
+        if type(node) is ast.ClassDef and node.name == node_class.__name__
+    ]
+    assert matches, node_class.__name__
+
+    if len(matches) == 1:
+        class_def = matches[0]
+    else:
+        source_lineno = inspect.getsourcelines(node_class)[1]
+        for node in matches:
+            if node.lineno == source_lineno:
+                class_def = node
+                break
+        else:
+            assert False, (node_class.__name__, source_lineno)
+
+    return tuple(base.id for base in class_def.bases if type(base) is ast.Name)
+
+
+def _findRawGeneratedMixinImports(raw_mixin_names, ast_cache):
+    generated_modules = (
+        "ChildrenHavingMixins",
+        "ExpressionBasesGenerated",
+        "StatementBasesGenerated",
+    )
+
+    problems = []
+
+    for filename in getFileList(
+        getNormalizedPath("nuitka/nodes"),
+        only_suffixes=".py",
+        ignore_filenames=("ChildrenHavingMixins.py",),
+        ignore_suffixes=("Generated.py", "Commercial.py"),
+    ):
+        tree = _parseNodeModuleAst(filename, ast_cache)
+
+        for node in ast.walk(tree):
+            if type(node) is ast.ImportFrom and node.module is not None:
+                module_tail = node.module.rsplit(".", 1)[-1]
+                if module_tail in generated_modules:
+                    for alias in node.names:
+                        if alias.name in raw_mixin_names:
+                            problems.append(
+                                "%s: Imports raw generated mixin '%s' from '%s'."
+                                % (filename, alias.name, module_tail)
+                            )
+
+    return problems
+
+
+def _checkChildrenHavingMixinUsage(expected_aliases, raw_mixin_names):
+    ast_cache = {}
+    problems = []
+
+    for node_class, expected_alias_name in expected_aliases:
+        filename = getNormalizedPath(os.path.relpath(inspect.getsourcefile(node_class)))
+        tree = _parseNodeModuleAst(filename, ast_cache)
+        base_names = _getClassBaseNamesFromAst(tree, node_class)
+
+        if expected_alias_name not in base_names:
+            if node_class.__name__ in children_mixins_not_done:
+                problems.append(
+                    "%s: Class '%s' does not yet inherit generated '%s'."
+                    % (filename, node_class.__name__, expected_alias_name)
+                )
+            else:
+                problems.append(
+                    "%s: Class '%s' inherits %s instead of its generated '%s'."
+                    % (
+                        filename,
+                        node_class.__name__,
+                        ", ".join("'%s'" % name for name in base_names),
+                        expected_alias_name,
+                    )
+                )
+
+    problems.extend(_findRawGeneratedMixinImports(raw_mixin_names, ast_cache))
+
+    if problems:
+        for problem in problems:
+            tools_logger.warning(problem)
+
+        if isCheckOnlyMode():
+            return tools_logger.sysexit(
+                "Error, generated mixin alias usage check failed with %d issue(s)."
+                % len(problems)
+            )
+
+
 def makeChildrenHavingMixinNodes():
     # Complex stuff with many details due to 2 files and modes,
     # pylint: disable=too-many-locals,too-many-statements
@@ -872,6 +1066,8 @@ def makeChildrenHavingMixinNodes():
     )
 
     mixins_done = set()
+    expected_aliases = []
+    raw_mixin_names = set()
 
     with withFileOpenedAndAutoFormattedWithClaim(
         filename_python,
@@ -939,7 +1135,15 @@ from .Checkers import (
             node_attributes,
         ) in sorted(
             children_mixins,
-            key=lambda x: (x[0], x[1], x[2], x[3].items(), x[4].items()),
+            key=lambda x: (
+                x[0],
+                x[1],
+                x[2],
+                sorted(x[3].items()),
+                sorted(x[4].items()),
+                sorted(x[5]),
+                x[6],
+            ),
         ):
             mixin_name = makeMixinName(
                 is_expression,
@@ -1020,11 +1224,36 @@ from .Checkers import (
                 optional_children[0] if len(optional_children) == 1 else None
             )
 
+            base_class = _getGeneratedMixinBaseClass(
+                is_statement=is_statement,
+                is_compute_final=is_compute_final,
+                is_compute_final_children=is_compute_final_children,
+                is_compute_expression_operation=is_compute_expression_operation,
+                node_attributes=node_attributes,
+                raise_mode=raise_mode,
+                awaited_constant_attributes=awaited_constant_attributes,
+            )
+
+            uses_base_class = base_class in ("ExpressionBase", "StatementBase")
+            mixin_class_name = "_" + mixin_name if uses_base_class else mixin_name
+            alias_names = tuple(
+                _makeGeneratedAliasName(node_class_name, uses_base_class)
+                for node_class_name in intended_for
+            )
+
+            raw_mixin_names.add(mixin_class_name)
+
+            for node_class_name, alias_name in zip(intended_for, alias_names):
+                expected_aliases.append(
+                    (children_mixins_intention_classes[node_class_name], alias_name)
+                )
+
             code = template.render(
                 name=template.name,
                 is_expression=is_expression,
                 is_statement=is_statement,
-                mixin_name=mixin_name,
+                base_class=base_class,
+                mixin_class_name=mixin_class_name,
                 init_args_spec=tuple(
                     (
                         named_child,
@@ -1040,7 +1269,7 @@ from .Checkers import (
                 children_mixing_setters_needed=sorted(
                     children_mixing_setters_needed.get(mixin_name, ())
                 ),
-                intended_for=intended_for,
+                alias_names=alias_names,
                 is_compute_final=is_compute_final,
                 is_compute_final_children=is_compute_final_children,
                 raise_mode=raise_mode,
@@ -1060,6 +1289,8 @@ from .Checkers import (
                 emit1(code)
 
             mixins_done.add(mixin_name)
+
+    _checkChildrenHavingMixinUsage(expected_aliases, raw_mixin_names)
 
 
 def makeHardImportNodes():

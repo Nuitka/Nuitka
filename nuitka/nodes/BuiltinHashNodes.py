@@ -3,13 +3,13 @@
 
 """Node for calls to the 'hash' built-in."""
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinHashMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionIntShapeExactMixin
 
 
 class ExpressionBuiltinHash(
-    ExpressionIntShapeExactMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionIntShapeExactMixin, ChildrenExpressionBuiltinHashMixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_HASH"
 
@@ -20,7 +20,7 @@ class ExpressionBuiltinHash(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinHashMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

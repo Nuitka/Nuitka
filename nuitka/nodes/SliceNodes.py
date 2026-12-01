@@ -7,10 +7,10 @@ from nuitka.Constants import isMutable
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingStopMixin,
-    ChildrenHavingExpressionLowerAutoNoneUpperAutoNoneMixin,
-    ChildrenHavingStartStopMixin,
-    ChildrenHavingStartStopStepMixin,
+    ChildrenExpressionBuiltinSlice1Mixin,
+    ChildrenExpressionBuiltinSlice2Mixin,
+    ChildrenExpressionBuiltinSlice3Mixin,
+    ChildrenExpressionSliceLookupMixin,
 )
 from .ConstantRefNodes import ExpressionConstantNoneRef, makeConstantRefNode
 from .ExpressionBases import (
@@ -159,9 +159,7 @@ Slice del raises exception in upper slice boundary value, removed del""",
         )
 
 
-class ExpressionSliceLookup(
-    ChildrenHavingExpressionLowerAutoNoneUpperAutoNoneMixin, ExpressionBase
-):
+class ExpressionSliceLookup(ChildrenExpressionSliceLookupMixin, ExpressionBase):
     kind = "EXPRESSION_SLICE_LOOKUP"
 
     python_version_spec = "< 0x300"
@@ -169,7 +167,7 @@ class ExpressionSliceLookup(
     named_children = ("expression", "lower|auto_none", "upper|auto_none")
 
     def __init__(self, expression, lower, upper, source_ref):
-        ChildrenHavingExpressionLowerAutoNoneUpperAutoNoneMixin.__init__(
+        ChildrenExpressionSliceLookupMixin.__init__(
             self,
             expression=expression,
             lower=lower,
@@ -253,7 +251,7 @@ class ExpressionBuiltinSliceMixin(
 class ExpressionBuiltinSlice3(
     ExpressionBuiltinSliceMixin,
     ExpressionSpecBasedComputationNoRaiseMixin,
-    ChildrenHavingStartStopStepMixin,
+    ChildrenExpressionBuiltinSlice3Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_SLICE3"
@@ -261,7 +259,7 @@ class ExpressionBuiltinSlice3(
     named_children = ("start", "stop", "step")
 
     def __init__(self, start, stop, step, source_ref):
-        ChildrenHavingStartStopStepMixin.__init__(
+        ChildrenExpressionBuiltinSlice3Mixin.__init__(
             self,
             start=start,
             stop=stop,
@@ -302,7 +300,7 @@ class ExpressionBuiltinSlice3(
 class ExpressionBuiltinSlice2(
     ExpressionBuiltinSliceMixin,
     ExpressionSpecBasedComputationNoRaiseMixin,
-    ChildrenHavingStartStopMixin,
+    ChildrenExpressionBuiltinSlice2Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_SLICE2"
@@ -310,7 +308,7 @@ class ExpressionBuiltinSlice2(
     named_children = ("start", "stop")
 
     def __init__(self, start, stop, source_ref):
-        ChildrenHavingStartStopMixin.__init__(
+        ChildrenExpressionBuiltinSlice2Mixin.__init__(
             self,
             start=start,
             stop=stop,
@@ -349,7 +347,7 @@ class ExpressionBuiltinSlice2(
 class ExpressionBuiltinSlice1(
     ExpressionBuiltinSliceMixin,
     ExpressionSpecBasedComputationNoRaiseMixin,
-    ChildHavingStopMixin,
+    ChildrenExpressionBuiltinSlice1Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_SLICE1"
@@ -357,7 +355,7 @@ class ExpressionBuiltinSlice1(
     named_children = ("stop",)
 
     def __init__(self, stop, source_ref):
-        ChildHavingStopMixin.__init__(self, stop=stop)
+        ChildrenExpressionBuiltinSlice1Mixin.__init__(self, stop=stop)
 
         ExpressionBase.__init__(self, source_ref)
 
