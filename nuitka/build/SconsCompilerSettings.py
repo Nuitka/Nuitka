@@ -75,10 +75,11 @@ from .WindowsObjGenerator import generateWindowsCoffObject
 
 # spell-checker: ignore -Wunused,-defsym,-feliminate,-flto,-fpartial-inlining,-fprofile
 # spell-checker: ignore -freorder-functions,-ftrack,-fvisibility,-fwrapv,-municode,CCFLAGS
-# spell-checker: ignore CCVERSION,CGTHREADS,CPPDEFINES,CPPPATH,CXXFLAGS,CXXVERSION
-# spell-checker: ignore DEPENDENTLOADFLAG,EMITTOOLVERSIONINFO,GENPROFILE,LIBPATH,LINKFLAGS
-# spell-checker: ignore LLDLTO,LTCG,NOCOFFGRPINFO,NOICF,NOVCFEATURE,PDBALTPATH,USEPROFILE
-# spell-checker: ignore bexpall,blibpath,dynamicbase,implib,noexecstack,nxcompat,tsaware
+# spell-checker: ignore CCVERSION,CETCOMPAT,CGTHREADS,CPPDEFINES,CPPPATH,CXXFLAGS
+# spell-checker: ignore CXXVERSION,DEPENDENTLOADFLAG,EMITTOOLVERSIONINFO,GENPROFILE
+# spell-checker: ignore LIBPATH,LINKFLAGS,LLDLTO,LTCG,NOCOFFGRPINFO,NOICF,NOVCFEATURE
+# spell-checker: ignore PDBALTPATH,USEPROFILE,bexpall,blibpath,dynamicbase,implib
+# spell-checker: ignore noexecstack,nxcompat,tsaware
 
 
 def _detectWindowsSDK(env):
@@ -1659,8 +1660,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
             # compilation more memory hungry, but also faster.
             env.Append(CCFLAGS="-pipe")
 
-        if env.cf_protection != "auto":
-            env.Append(CCFLAGS=["-fcf-protection=%s" % env.cf_protection])
+    _enableCfProtectionSettings(env)
 
     if env.clang_mode or env.clangcl_mode:
         env.Append(CCFLAGS=["-Wno-deprecated-declarations"])
@@ -2072,6 +2072,55 @@ def _enablePgoSettings(env):
             )
     else:
         assert False, env.pgo_mode
+
+
+def _enableMsvcCfProtectionSettings(env):
+    if env.cf_protection == "check":
+        return scons_logger.sysexit(
+            "Error, '--cf-protection=check' is not supported for MSVC/ClangCL."
+        )
+
+    if env.cf_protection in ("branch", "full"):
+        if not env.clangcl_mode and getMsvcVersion(env) < (14,):
+            return scons_logger.sysexit(
+                "Error, '--cf-protection=%s' requires MSVC 14.0 (VS 2015) or newer."
+                % env.cf_protection
+            )
+
+        env.Append(CCFLAGS=["/guard:cf"])
+        env.Append(LINKFLAGS=["/GUARD:CF"])
+
+    if env.cf_protection in ("return", "full"):
+        if env.target_arch in ("x86", "x86_64"):
+            if env.clangcl_mode or getMsvcVersion(env) >= (14, 2):
+                env.Append(LINKFLAGS=["/CETCOMPAT"])
+            elif env.cf_protection == "return":
+                return scons_logger.sysexit(
+                    "Error, '--cf-protection=return' requires MSVC 14.2 (VS 2019) or newer."
+                )
+        elif env.cf_protection == "return":
+            return scons_logger.sysexit(
+                "Error, '--cf-protection=return' is not supported for MSVC on '%s' architecture."
+                % env.target_arch
+            )
+
+
+def _enableCfProtectionSettings(env):
+    if env.cf_protection == "auto":
+        return
+
+    if env.msvc_mode:
+        _enableMsvcCfProtectionSettings(env)
+    elif env.gcc_mode:
+        target_arch = env.macos_target_arch or env.target_arch
+
+        if target_arch in ("x86", "x86_64", "amd64", "i386", "i486", "i586", "i686"):
+            env.Append(CCFLAGS=["-fcf-protection=%s" % env.cf_protection])
+        else:
+            return scons_logger.sysexit(
+                "Error, '--cf-protection=%s' is not supported with '%s' on '%s' architecture."
+                % (env.cf_protection, env.the_cc_name, target_arch)
+            )
 
 
 def _enableMsvcWindowsLinkerSettings(env):

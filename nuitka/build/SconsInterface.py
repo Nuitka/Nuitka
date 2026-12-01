@@ -18,9 +18,9 @@ from nuitka.options.Experimental import (
 )
 from nuitka.options.Options import (
     assumeYesForDownloads,
+    getCfProtectionMode,
     getDebugModeIndications,
     getDevelModeIndications,
-    getFcfProtectionMode,
     getFileVersion,
     getJobLimit,
     getLtoMode,
@@ -848,8 +848,8 @@ def getCommonSconsOptions():
     if c_target_arch is not None:
         scons_options["c_target_arch"] = c_target_arch
 
-    if getFcfProtectionMode() != "auto":
-        scons_options["cf_protection"] = getFcfProtectionMode()
+    if getCfProtectionMode() != "auto":
+        scons_options["cf_protection"] = getCfProtectionMode()
 
     env_values = OrderedDict()
 

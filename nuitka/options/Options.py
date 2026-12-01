@@ -3947,8 +3947,8 @@ def getWasiSDKPath():
     return getUserInputNormalizedPath(options.wasi_sdk_path)
 
 
-def getFcfProtectionMode():
-    """:returns: string derived from ``--fcf-protection``"""
+def getCfProtectionMode():
+    """:returns: string derived from ``--cf-protection``"""
     return options.cf_protection
 
 
