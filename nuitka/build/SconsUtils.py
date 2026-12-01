@@ -390,6 +390,9 @@ def createEnvironment(
 
         scons_details_logger.info("Overridden with Zig compiler: %r" % zig_exe_path)
 
+    env.clangcl_x64_for_x86 = False
+    env.clangcl_32bit_host = False
+
     if consider_environ_variables:
         scons_details_logger.info("Initial CC: %r" % env.get("CC"))
         scons_details_logger.info(
@@ -944,6 +947,13 @@ def getSconsObjectSizes(source_dir):
     return _scons_object_sizes.get(source_dir, {})
 
 
+def _isX64WindowsHost():
+    return (
+        os.getenv("PROCESSOR_ARCHITECTURE") == "AMD64"
+        or os.getenv("PROCESSOR_ARCHITEW6432") == "AMD64"
+    )
+
+
 def _getVisualStudioClangDirectory(clang_root_dir, compiler_arch):
     if compiler_arch == "pei-x86-64":
         return getNormalizedPathJoin(clang_root_dir, "x64", "bin")
@@ -1105,6 +1115,24 @@ def addClangClPathFromMSVC(env):
     clang_dir = _getVisualStudioClangDirectory(
         clang_root_dir=clang_root_dir, compiler_arch=compiler_arch
     )
+
+    if compiler_arch == "pei-i386":
+        # Visual Studio's 32-bit Llvm\bin\lld-link.exe is non-LAA (2 GB VA limit)
+        # and runs out of memory during parallel ThinLTO; prefer the 64-bit host
+        # toolchain with '-m32' on 64-bit Windows, mirroring MSVC's Hostx64\x86.
+        x64_clang_dir = _getVisualStudioClangDirectory(
+            clang_root_dir=clang_root_dir, compiler_arch="pei-x86-64"
+        )
+        if (
+            _isX64WindowsHost()
+            and os.path.exists(getNormalizedPathJoin(x64_clang_dir, "clang-cl.exe"))
+            and os.path.exists(getNormalizedPathJoin(x64_clang_dir, "lld-link.exe"))
+        ):
+            clang_dir = x64_clang_dir
+            env.clangcl_x64_for_x86 = True
+            env.Append(CCFLAGS=["-m32"])
+        else:
+            env.clangcl_32bit_host = True
 
     if not os.path.exists(clang_dir):
         return scons_logger.sysexit(

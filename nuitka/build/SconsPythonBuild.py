@@ -8,9 +8,9 @@ import os
 from nuitka.Tracing import scons_logger
 from nuitka.utils.Utils import isMacOS, isWin32Windows
 
-from .SconsUtils import isGccName
+from .SconsUtils import getMsvcVersion, isGccName
 
-# spell-checker: ignore cppdefines,cpppath,libpath,linkflags
+# spell-checker: ignore NOEXP,NOIMPLIB,cppdefines,cpppath,libpath,linkflags
 
 
 def _addPythonIncludePaths(env):
@@ -102,6 +102,30 @@ def _addPythonWarningSettings(env):
         env.Append(CCFLAGS=["/wd4273"])
 
 
+def _configureWindowsImportLibrary(env):
+    if env.msvc_mode and (env.module_mode or env.dll_mode):
+        env.no_import_lib = True
+
+        if env.clangcl_mode:
+            env.Append(LINKFLAGS=["/NOIMPLIB"])
+        elif getMsvcVersion(env) >= (14, 2):
+            env.Append(LINKFLAGS=["/NOIMPLIB", "/NOEXP"])
+        else:
+            # Older MSVC toolsets lack '/NOIMPLIB'/'/NOEXP'; redirect the unused
+            # import library into the build directory. spell-checker: ignore IMPLIB
+            env.Append(
+                LINKFLAGS=[
+                    "/IMPLIB:%s" % os.path.join(env.source_dir, "import.lib"),
+                ]
+            )
+    elif env.target_os == "PosixWindows" and (env.module_mode or env.dll_mode):
+        # Prevent SCons 'cyglink' from emitting a sidecar '.dll.a' import
+        # library and adding '--export-all-symbols --whole-archive'.
+        env.no_import_lib = True
+    else:
+        env.no_import_lib = False
+
+
 def applyPythonBuildSettings(env):
     _addPythonIncludePaths(env)
     _addPythonWarningSettings(env)
@@ -127,21 +151,7 @@ def applyPythonBuildSettings(env):
     if env.static_libpython:
         env.Append(CPPDEFINES=["Py_NO_ENABLE_SHARED"])
 
-    if env.msvc_mode and (env.module_mode or env.dll_mode):
-        # Make sure we handle import library on our own and put it into the
-        # build directory, spell-checker: ignore IMPLIB
-        env.no_import_lib = True
-        env.Append(
-            LINKFLAGS=[
-                "/IMPLIB:%s" % os.path.join(env.source_dir, "import.lib"),
-            ]
-        )
-    elif env.target_os == "PosixWindows" and (env.module_mode or env.dll_mode):
-        # Prevent SCons 'cyglink' from emitting a sidecar '.dll.a' import
-        # library and adding '--export-all-symbols --whole-archive'.
-        env.no_import_lib = True
-    else:
-        env.no_import_lib = False
+    _configureWindowsImportLibrary(env)
 
     if env.deployment_mode:
         env.Append(CPPDEFINES=["_NUITKA_DEPLOYMENT_MODE"])

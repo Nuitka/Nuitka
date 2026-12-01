@@ -76,8 +76,9 @@ from .WindowsObjGenerator import generateWindowsCoffObject
 # spell-checker: ignore -Wunused,-defsym,-feliminate,-flto,-fpartial-inlining,-fprofile
 # spell-checker: ignore -freorder-functions,-ftrack,-fvisibility,-fwrapv,-municode,CCFLAGS
 # spell-checker: ignore CCVERSION,CGTHREADS,CPPDEFINES,CPPPATH,CXXFLAGS,CXXVERSION
-# spell-checker: ignore GENPROFILE,LIBPATH,LINKFLAGS,LTCG,USEPROFILE,bexpall,blibpath
-# spell-checker: ignore implib,noexecstack
+# spell-checker: ignore DEPENDENTLOADFLAG,EMITTOOLVERSIONINFO,GENPROFILE,LIBPATH,LINKFLAGS
+# spell-checker: ignore LLDLTO,LTCG,NOCOFFGRPINFO,NOICF,NOVCFEATURE,PDBALTPATH,USEPROFILE
+# spell-checker: ignore bexpall,blibpath,dynamicbase,implib,noexecstack,nxcompat,tsaware
 
 
 def _detectWindowsSDK(env):
@@ -174,8 +175,12 @@ def _enableLtoSettings(
         lto_mode = True
         reason = "PGO implies LTO"
     elif env.msvc_mode and getMsvcVersion(env) >= (14,):
-        lto_mode = True
-        reason = "known to be supported"
+        if env.clangcl_32bit_host:
+            lto_mode = False
+            reason = "32-bit lld-link has a 2 GB address space limit"
+        else:
+            lto_mode = True
+            reason = "known to be supported"
     elif env.monolithpy:
         lto_mode = True
         reason = "known to be supported (MonolithPy)"
@@ -277,13 +282,19 @@ slower without it.
                 setEnvironmentVariable(env, "MAKE", "mingw32-make.exe")
 
     if env.msvc_mode and lto_mode:
-        if not env.clangcl_mode:
+        if env.clangcl_mode:
+            lto_threads = (
+                1 if (env.low_memory or env.clangcl_32bit_host) else env.job_count
+            )
+            env.Append(CCFLAGS=["-flto=thin"])
+            env.Append(LINKFLAGS=["/OPT:LLDLTO=3", "/THREADS:%d" % lto_threads])
+        else:
             env.Append(CCFLAGS=["/GL"])
 
             if getMsvcVersion(env) >= (14, 3):
                 env.Append(LINKFLAGS=["/CGTHREADS:%d" % env.job_count])
 
-        env.Append(LINKFLAGS=["/LTCG"])
+            env.Append(LINKFLAGS=["/LTCG"])
 
     if orig_lto_mode == "auto":
         scons_details_logger.info(
@@ -359,7 +370,7 @@ def checkWindowsCompilerFound(
             env["CC"] = None
 
     # Drop wrong arch compiler, most often found by scans. There might be wrong gcc or cl on the PATH.
-    if compiler_path is not None:
+    if compiler_path is not None and not env.clangcl_x64_for_x86:
         the_cc_name = os.path.basename(compiler_path)
 
         decision, linker_arch, compiler_arch = decideArchMismatch(
@@ -1353,7 +1364,6 @@ def _enableOutputSettings(env):
         # Use static compiler runtime libraries, so that e.g. the
         # 'libwinpthread-1.dll' of the compiler is not needed at runtime.
         env.Append(LINKFLAGS=["-static"])
-        env.Append(SHLINKFLAGS=["-static"])
 
 
 def _addArchCompilerPrefixes(env):
@@ -1612,6 +1622,9 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         if env.gcc_mode:
             setEnvironmentVariable(env, "SOURCE_DATE_EPOCH", "0")
 
+        if env.mingw_mode:
+            env.Append(LINKFLAGS=["-Wl,--no-insert-timestamp"])
+
         if env.clangcl_mode or env.msvc_mode:
             env.Append(LINKFLAGS=["/Brepro"])  # spell-checker: ignore Brepro
 
@@ -1629,11 +1642,13 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
 
             # Make sure we handle import library on our own and put it into the
             # build directory.
-            env.Append(
-                LINKFLAGS=[
-                    "-Wl,--out-implib,%s" % os.path.join(env.source_dir, "import.lib")
-                ]
-            )
+            if env.module_mode or env.dll_mode:
+                env.Append(
+                    LINKFLAGS=[
+                        "-Wl,--out-implib,%s"
+                        % os.path.join(env.source_dir, "import.lib")
+                    ]
+                )
 
         # Make it clear how to handle integer overflows, namely by wrapping around
         # to negative values.
@@ -1839,9 +1854,10 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         elif env.msvc_mode:
             env.Append(
                 CCFLAGS=[
-                    "/Ox",  # Enable most speed optimization
-                    "/GF",  # Eliminate duplicate strings.
-                    "/Gy",  # Function level object storage, to allow removing unused ones
+                    "/Ox",
+                    "/GF",
+                    "/Gy",
+                    "/Gw",
                 ]
             )
 
@@ -1941,11 +1957,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
 
     # Strip build-directory prefixes from debug info and '__FILE__' so outputs
     # and ccache stay build-path independent.
-    if (
-        env.gcc_mode
-        and env.source_dir != "."
-        and not getArgumentBool("full_names", False)
-    ):
+    if env.gcc_mode and env.source_dir != "." and not env.full_names:
         if env.zig_mode:
             file_prefix_map_supported = True
         elif env.clang_mode:
@@ -1984,6 +1996,8 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
             env["MSVC_InstallDirectory"] = getNormalizedPathJoin(
                 env["ENV"]["VCINSTALLDIR"], ".."
             )
+
+    _enableWindowsLinkerSettings(env)
 
     # Use compiler/linker flags provided via environment variables, these
     # are always added and consider_environment_variables does not apply
@@ -2060,6 +2074,96 @@ def _enablePgoSettings(env):
         assert False, env.pgo_mode
 
 
+def _enableMsvcWindowsLinkerSettings(env):
+    env.Append(
+        LINKFLAGS=[
+            "/MANIFEST:NO",
+            # '/DEBUG' implicitly disables COMDAT elimination on MSVC and lld-link;
+            # keep dead-code removal active while avoiding ICF when debugging symbols
+            # are kept so distinct functions retain unique addresses.
+            "/OPT:REF",
+            "/OPT:NOICF" if env.unstripped_mode else "/OPT:ICF",
+        ]
+    )
+
+    if not env.clangcl_mode:
+        msvc_version = getMsvcVersion(env)
+
+        # Suppress MSVC PE toolset fingerprints (POGO/coffgrp, VC_FEATURE, Rich header).
+        if msvc_version >= (14,):
+            env.Append(LINKFLAGS=["/NOCOFFGRPINFO"])
+
+        if msvc_version >= (14, 2):
+            env.Append(LINKFLAGS=["/NOVCFEATURE"])
+
+        if msvc_version >= (14, 3):
+            env.Append(LINKFLAGS=["/EMITTOOLVERSIONINFO:NO"])
+
+    # Restrict Windows loader static-import search paths on executables to block
+    # pre-main DLL planting; never set on DLLs where it overrides the host's
+    # LoadLibraryExW search flags.
+    if (env.clangcl_mode or getMsvcVersion(env) >= (14, 1)) and not env.link_libraries:
+        if env.onefile_compile and env.onefile_windows_static_runtime:
+            env.Append(LINKFLAGS=["/DEPENDENTLOADFLAG:0x800"])
+        elif (
+            env.standalone_mode
+            and env.exe_target
+            and not env.onefile_compile
+            and not env.onefile_mode
+        ):
+            env.Append(LINKFLAGS=["/DEPENDENTLOADFLAG:0xA00"])
+
+
+def _enableMingwWindowsLinkerSettings(env):
+    env.Append(CCFLAGS=["-fno-ident"])
+
+    # GNU ld's PE linker script KEEP()s '.pdata*', so '-ffunction-sections' cannot
+    # GC functions on x86_64 and bloats no-LTO binaries; '--gc-sections' alone still
+    # removes compiler ident banners ('.rdata$zzz') and unused CRT sections. LLVM lld
+    # (used by Clang MinGW such as MSYS2 CLANG64/CLANGARM64) lacks that restriction
+    # and rejects GNU-only '--gc-keep-exported' and '--sort-section=alignment'.
+    if env.clang_mode:
+        env.Append(CCFLAGS=["-ffunction-sections", "-fdata-sections"])
+    else:
+        env.Append(LINKFLAGS=["-Wl,--sort-section=alignment"])
+
+        if env.module_mode or env.dll_mode:
+            env.Append(LINKFLAGS=["-Wl,--gc-keep-exported"])
+
+    env.Append(
+        LINKFLAGS=[
+            "-Wl,--gc-sections",
+            "-Wl,--nxcompat",
+            "-Wl,--dynamicbase",
+            "-Wl,--major-os-version,6",
+            "-Wl,--minor-os-version,0",
+            "-Wl,--major-subsystem-version,6",
+            "-Wl,--minor-subsystem-version,0",
+            "-Wl,--sort-common",
+            "-Wl,--build-id=none",
+        ]
+    )
+
+    if env.target_arch in ("x86_64", "arm64"):
+        env.Append(LINKFLAGS=["-Wl,--high-entropy-va"])
+
+    if env.exe_target:
+        env.Append(LINKFLAGS=["-Wl,--tsaware"])
+
+
+def _enableWindowsLinkerSettings(env):
+    if env.msvc_mode:
+        _enableMsvcWindowsLinkerSettings(env)
+    elif env.mingw_mode:
+        _enableMingwWindowsLinkerSettings(env)
+    elif env.zig_mode and env.target_os == "Win32":
+        env.Append(CCFLAGS=["-ffunction-sections", "-fdata-sections"])
+        env.Append(LINKFLAGS=["-Wl,--gc-sections", "-Wl,--build-id=none"])
+
+        if env.exe_target:
+            env.Append(LINKFLAGS=["-Wl,--tsaware"])
+
+
 def _enableDebugSystemSettings(env):
     if env.unstripped_mode:
         # Use debug format, so we get good tracebacks from it.
@@ -2076,7 +2180,7 @@ def _enableDebugSystemSettings(env):
             if env.job_count > 1 and getMsvcVersion(env) >= (11,):
                 env.Append(CCFLAGS=["/FS"])
 
-            env.Append(LINKFLAGS=["/DEBUG"])
+            env.Append(LINKFLAGS=["/DEBUG", "/PDBALTPATH:%_PDB%"])
     else:
         if env.gcc_mode or env.zig_mode:
             if isMacOS():
