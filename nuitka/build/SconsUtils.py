@@ -7,6 +7,7 @@ from __future__ import print_function
 
 import os
 import pickle
+import re
 import shlex
 import sys
 
@@ -1379,6 +1380,51 @@ c) Using "--zig" forces Nuitka download and use Zig for C compilation, but
         return scons_logger.sysexit("Error, cannot locate suitable C compiler.")
 
 
+_windows_reserved_stems = (
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "com1",
+    "com2",
+    "com3",
+    "com4",
+    "com5",
+    "com6",
+    "com7",
+    "com8",
+    "com9",
+    "lpt1",
+    "lpt2",
+    "lpt3",
+    "lpt4",
+    "lpt5",
+    "lpt6",
+    "lpt7",
+    "lpt8",
+    "lpt9",
+    "import",
+)
+
+
+def _getSafeTempTargetFilename(result_exe):
+    result_extension = getFilenameExtension(result_exe)
+
+    if result_extension:
+        result_stem = os.path.basename(result_exe).split(".", 1)[0]
+
+        if (
+            result_stem
+            and not result_stem.startswith("__")
+            and len(result_stem) + len(result_extension) <= 28
+            and result_stem.lower() not in _windows_reserved_stems
+            and re.match(r"^[A-Za-z0-9_][A-Za-z0-9_-]*$", result_stem) is not None
+        ):
+            return result_stem + result_extension
+
+    return "_nuitka_temp" + result_extension
+
+
 def makeResultPathFileSystemEncodable(env, result_exe):
     """Create a target path usable for the C compiler.
 
@@ -1387,19 +1433,22 @@ def makeResultPathFileSystemEncodable(env, result_exe):
         target paths outside of its top level directory into absolute paths,
         and those can contain characters that the C compiler cannot handle,
         e.g. for Unicode output directories, at least once the command line
-        spills into a response file. The actual result is renamed into its
-        proper place after the build by 'runScons', see there.
+        spills into a response file. Using the ASCII target stem when safe
+        keeps PE export-directory DLL names and PDB references aligned with
+        the final binary name instead of embedding '_nuitka_temp'. The actual
+        result is renamed into its proper place after the build by 'runScons',
+        see there.
 
     Args:
         env: SCons environment, must have 'source_dir' set.
-        result_exe: Intended result path, used for the filename suffix.
+        result_exe: Intended result path, used for the filename stem and suffix.
 
     Returns:
         Path of the target inside the build directory.
     """
 
     result_exe = getNormalizedPathJoin(
-        env.source_dir, "_nuitka_temp" + getFilenameExtension(result_exe)
+        env.source_dir, _getSafeTempTargetFilename(result_exe)
     )
 
     deleteFile(result_exe, must_exist=False)
