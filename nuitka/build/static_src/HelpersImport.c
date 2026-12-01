@@ -160,6 +160,7 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
 #endif
         {
             SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("attribute name must be string, not '%s'", item);
+            Py_DECREF(item);
             break;
         }
 
@@ -180,6 +181,7 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
             Py_DECREF(startswith_value);
 
             if (startswith_value == Py_True) {
+                Py_DECREF(item);
                 continue;
             }
         }
