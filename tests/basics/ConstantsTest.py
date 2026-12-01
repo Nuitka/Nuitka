@@ -192,7 +192,21 @@ def aliasMutationInCheck():
     appended.append(d)
     appended[0]["f"] = 5
 
-    return "b" in d, "c" in d, "e" in d, "f" in d, displayDict(d)
+    via_dict = dict(inner=d)
+    via_dict["inner"]["g"] = 6
+
+    via_fromkeys = dict.fromkeys(["i"], d)
+    via_fromkeys["i"]["j"] = 7
+
+    return (
+        "b" in d,
+        "c" in d,
+        "e" in d,
+        "f" in d,
+        "g" in d,
+        "j" in d,
+        displayDict(d),
+    )
 
 
 print("Aliased constant dict mutation:", aliasMutationInCheck())

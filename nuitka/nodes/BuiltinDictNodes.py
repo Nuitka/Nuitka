@@ -53,7 +53,13 @@ class ExpressionBuiltinDict(
 
         return True
 
+    def onContentEscapes(self, trace_collection):
+        for pair in self.subnode_pairs:
+            pair.onContentEscapes(trace_collection)
+
     def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+
         pos_arg = self.subnode_pos_arg
         pairs = self.subnode_pairs
 
@@ -163,7 +169,13 @@ class ExpressionBuiltinFrozendict(
 
         return True
 
+    def onContentEscapes(self, trace_collection):
+        for pair in self.subnode_pairs:
+            pair.onContentEscapes(trace_collection)
+
     def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+
         pos_arg = self.subnode_pos_arg
         pairs = self.subnode_pairs
 
