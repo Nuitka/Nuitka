@@ -1714,11 +1714,10 @@ c_compiler_group.add_option(
     default="auto",
     choices=("auto", "full", "branch", "return", "none", "check"),
     help="""\
-This option is gcc specific. For the gcc compiler, select the
-"cf-protection" mode. Default "auto" is to use the gcc default
-value, but you can override it, e.g. to disable it with "none"
-value. Refer to gcc documentation for "-fcf-protection" for the
-details.""",
+Select control-flow protection mode for the backend C compiler. Default "auto"
+uses the compiler default. Refer to gcc documentation for "-fcf-protection"
+for the modes; on Windows with MSVC/ClangCL, "branch" enables Control Flow
+Guard, "return" enables CET Shadow Stack, and "full" enables both.""",
 )
 
 c_compiler_group.add_option(
