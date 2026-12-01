@@ -41,10 +41,7 @@ from nuitka.options.Options import (
     shallWarnUnusualCode,
 )
 from nuitka.plugins.Hooks import onModuleUsageLookAhead
-from nuitka.Policies import (
-    decideImportDropNotFound,
-    decideImportLoweringToFixed,
-)
+from nuitka.Policies import decideImportLoweringToFixed
 from nuitka.PythonVersions import python_version
 from nuitka.specs.BuiltinParameterSpecs import (
     BuiltinParameterSpec,
@@ -118,10 +115,9 @@ def _mergeExtraModuleUsages(module_usages, module_name, extra_module_usages):
     return module_usages + extra_module_usages
 
 
-def _getFromlistModuleNames(extra_module_usages, module_name, module):
+def _getFromlistModuleNames(extra_module_usages, module):
     # These are the fromlist submodules that have to be imported to emulate the
-    # fromlist handling of "__import__", where the decision function tells, if
-    # not found imports can be dropped, and the module allows to check for
+    # fromlist handling of "__import__", where the module allows to check for
     # attribute values that make the imports unnecessary.
     fromlist_module_usages = tuple(
         extra_module_usage
@@ -131,10 +127,6 @@ def _getFromlistModuleNames(extra_module_usages, module_name, module):
 
     if not fromlist_module_usages:
         return ()
-
-    # The decision function can be expensive, and is only needed for the not
-    # found usages, so look it up once, and only if such a one is encountered.
-    found_only = None
 
     result = []
 
@@ -146,12 +138,6 @@ def _getFromlistModuleNames(extra_module_usages, module_name, module):
             if module is not None and hasattr(
                 module, extra_module_usage.module_name.getBasename()
             ):
-                continue
-
-            if found_only is None:
-                found_only = decideImportDropNotFound(module_name)
-
-            if found_only:
                 continue
 
         result.append(extra_module_usage.module_name)
@@ -227,7 +213,6 @@ class ExpressionImportModuleFixed(ExpressionBase):
 
         self.fromlist_module_names = _getFromlistModuleNames(
             extra_module_usages=self.extra_module_usages,
-            module_name=self.module_name,
             module=None,
         )
 
@@ -326,24 +311,40 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
     __slots__ = (
         "module_name",
         "value_name",
+        "extra_module_usages",
         "module_kind",
         "builtin_module",
         "module_usages",
+        "fromlist_module_names",
     )
 
-    def __init__(self, module_name, value_name, source_ref):
+    def __init__(self, module_name, value_name, extra_module_usages, source_ref):
         ExpressionBase.__init__(self, source_ref)
 
         self.module_name = ModuleName(module_name)
         self.value_name = ModuleName(value_name)
 
+        self.extra_module_usages = tuple(extra_module_usages)
+
         # Frozen modules are Python code executed at import, e.g. "__hello__"
         # prints a message, so only ones without such side effects are imported
         # at compile time to check their names.
-        if self.module_name in frozen_modules_with_import_side_effects:
+        if self.module_name.hasOneOfNamespaces(frozen_modules_with_import_side_effects):
             self.builtin_module = None
         else:
-            self.builtin_module = __import__(module_name.asString())
+            # If a built-in module cannot be imported, e.g. an optional
+            # extension module in a broken installation, its names are unknown.
+            try:
+                __import__(self.module_name.asString())
+            except Exception:  # pylint: disable=broad-exception-caught
+                self.builtin_module = None
+            else:
+                self.builtin_module = sys.modules.get(self.value_name.asString())
+
+        self.fromlist_module_names = _getFromlistModuleNames(
+            extra_module_usages=self.extra_module_usages,
+            module=self.builtin_module,
+        )
 
         _module_name, _module_filename, module_kind, finding = locateModule(
             module_name=self.module_name,
@@ -357,16 +358,20 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
 
         self.module_kind = module_kind
 
-        self.module_usages = makeParentModuleUsagesAttempts(
-            makeModuleUsageAttempt(
-                module_name=self.module_name,
-                filename=None,
-                finding=finding,
-                module_kind=module_kind,
-                level=0,
-                source_ref=self.source_ref,
-                reason="import",
-            )
+        self.module_usages = _mergeExtraModuleUsages(
+            module_usages=makeParentModuleUsagesAttempts(
+                makeModuleUsageAttempt(
+                    module_name=self.module_name,
+                    filename=None,
+                    finding=finding,
+                    module_kind=module_kind,
+                    level=0,
+                    source_ref=self.source_ref,
+                    reason="import",
+                )
+            ),
+            module_name=self.module_name,
+            extra_module_usages=self.extra_module_usages,
         )
 
     @staticmethod
@@ -382,11 +387,14 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
         del self.parent
 
     def getDetails(self):
-        return {"module_name": self.module_name, "value_name": self.value_name}
+        return {
+            "module_name": self.module_name,
+            "value_name": self.value_name,
+            "extra_module_usages": self.extra_module_usages,
+        }
 
-    @staticmethod
-    def getFromlistModuleNames():
-        return ()
+    def getFromlistModuleNames(self):
+        return self.fromlist_module_names
 
     def getModuleName(self):
         return self.module_name
@@ -497,7 +505,6 @@ class ExpressionImportModuleHard(
 
         self.fromlist_module_names = _getFromlistModuleNames(
             extra_module_usages=self.extra_module_usages,
-            module_name=self.module_name,
             module=self.module,
         )
 
@@ -1328,6 +1335,33 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
                     )
 
                 self.used_modules = tuple(self.used_modules)
+            elif self.module_kind == "built-in" and import_list:
+                # Frozen packages can have frozen submodules, which a fromlist
+                # import has to import before looking up the value.
+                for import_item in import_list:
+                    if import_item == "*":
+                        continue
+
+                    child_name = module_name.getChildNamed(import_item)
+
+                    if not isBuiltinModuleName(child_name):
+                        continue
+
+                    self.used_modules = list(self.used_modules)
+
+                    self.used_modules.append(
+                        makeModuleUsageAttempt(
+                            module_name=child_name,
+                            filename=None,
+                            module_kind="built-in",
+                            finding="absolute",
+                            level=1,
+                            source_ref=self.source_ref,
+                            reason="import fromlist",
+                        )
+                    )
+
+                self.used_modules = tuple(self.used_modules)
 
             return module_filename
         else:
@@ -1515,6 +1549,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
                         using_module_name=self.getParentModule().getFullName(),
                         module_name=imported_module_name,
                         value_name=self._getImportedValueName(imported_module_name),
+                        extra_module_usages=self._getLoweredExtraModuleUsages(),
                         source_ref=self.source_ref,
                     )
 
@@ -1700,7 +1735,7 @@ def makeExpressionImportModuleFixed(
 
 
 def makeExpressionImportModuleBuiltin(
-    using_module_name, module_name, value_name, source_ref
+    using_module_name, module_name, value_name, extra_module_usages, source_ref
 ):
     module_name = resolveModuleName(module_name)
     value_name = resolveModuleName(value_name)
@@ -1710,13 +1745,14 @@ def makeExpressionImportModuleBuiltin(
             using_module_name=using_module_name,
             module_name=module_name,
             value_name=value_name,
-            extra_module_usages=(),
+            extra_module_usages=extra_module_usages,
             source_ref=source_ref,
         )
     else:
         return ExpressionImportModuleBuiltin(
             module_name=module_name,
             value_name=value_name,
+            extra_module_usages=extra_module_usages,
             source_ref=source_ref,
         )
 

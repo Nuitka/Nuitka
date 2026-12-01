@@ -124,7 +124,7 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
     PyObject *iter;
     bool all_case;
 
-    PyObject *all = PyObject_GetAttr(module, const_str_plain___all__);
+    PyObject *all = LOOKUP_ATTRIBUTE(tstate, module, const_str_plain___all__);
     if (all != NULL) {
         iter = MAKE_ITERATOR(tstate, all);
         Py_DECREF(all);
@@ -154,12 +154,12 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
         }
 
 #if PYTHON_VERSION < 0x300
-        if (unlikely(PyString_Check(item) == false && PyUnicode_Check(item) == false))
+        if (unlikely(Nuitka_String_Check(item) == false && PyUnicode_Check(item) == false))
 #else
-        if (unlikely(PyUnicode_Check(item) == false))
+        if (unlikely(Nuitka_String_Check(item) == false))
 #endif
         {
-            PyErr_Format(PyExc_TypeError, "attribute name must be string, not '%s'", Py_TYPE(item)->tp_name);
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("attribute name must be string, not '%s'", item);
             break;
         }
 
@@ -167,7 +167,7 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
         if (all_case == false) {
             PyObject *startswith_value;
 #if PYTHON_VERSION < 0x300
-            if (PyString_Check(item)) {
+            if (Nuitka_String_Check(item)) {
                 startswith_value = STR_STARTSWITH2(tstate, item, const_str_underscore);
             } else {
                 startswith_value = UNICODE_STARTSWITH2(tstate, item, const_str_underscore);
@@ -208,231 +208,202 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
     return !HAS_ERROR_OCCURRED(tstate);
 }
 
+#if PYTHON_VERSION < 0x370
+static void RAISE_IMPORT_ERROR(PyThreadState *tstate, PyObject *message) {
+    CHECK_OBJECT(message);
+
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_ImportError, message);
+}
+#else
+static void RAISE_IMPORT_ERROR_WITH_NAME_PATH(PyThreadState *tstate, PyObject *message, PyObject *name, PyObject *path,
+                                              PyObject *name_from) {
+    CHECK_OBJECT(message);
+
+    PyObject *args = MAKE_TUPLE1(tstate, message);
+
+    if (unlikely(args == NULL)) {
+        return;
+    }
+
+    PyImportErrorObject *exception =
+        (PyImportErrorObject *)((PyTypeObject *)PyExc_ImportError)->tp_alloc((PyTypeObject *)PyExc_ImportError, 0);
+
+    if (unlikely(exception == NULL)) {
+        Py_DECREF(args);
+        return;
+    }
+
+    exception->dict = NULL;
+    exception->args = args;
+#if PYTHON_VERSION >= 0x3b0
+    exception->notes = NULL;
+#endif
+    exception->traceback = NULL;
+    exception->context = NULL;
+    exception->cause = NULL;
+    exception->suppress_context = 0;
+
+    Py_INCREF(message);
+    exception->msg = message;
+
+    PyObject *exception_name = name != NULL ? name : Py_None;
+    Py_INCREF(exception_name);
+    exception->name = exception_name;
+
+    PyObject *exception_path = path != NULL ? path : Py_None;
+    Py_INCREF(exception_path);
+    exception->path = exception_path;
+
+#if PYTHON_VERSION >= 0x3c0
+    PyObject *exception_name_from = name_from != NULL ? name_from : Py_None;
+    Py_INCREF(exception_name_from);
+    exception->name_from = exception_name_from;
+#else
+    (void)name_from;
+#endif
+
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_ImportError, (PyObject *)exception);
+
+    Py_DECREF(exception);
+}
+#endif
+
 PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObject *import_name) {
     CHECK_OBJECT(module);
     CHECK_OBJECT(import_name);
 
-    PyObject *result = PyObject_GetAttr(module, import_name);
+    PyObject *result = LOOKUP_ATTRIBUTE(tstate, module, import_name);
 
     if (unlikely(result == NULL)) {
         if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-#if PYTHON_VERSION >= 0x370
-            PyObject *filename = Nuitka_GetFilenameObject(tstate, module);
-
-            PyObject *name = LOOKUP_ATTRIBUTE(tstate, module, const_str_plain___name__);
-            if (name == NULL) {
-                name = PyUnicode_FromString("<unknown module name>");
-            }
-
-            PyErr_Format(PyExc_ImportError, "cannot import name %R from %R (%S)", import_name, name, filename);
-
-            Py_DECREF(filename);
-            Py_DECREF(name);
-
-#elif PYTHON_VERSION >= 0x300 || !defined(_NUITKA_FULL_COMPAT)
-            PyErr_Format(PyExc_ImportError, "cannot import name '%s'", Nuitka_String_AsString(import_name));
-#else
-            PyErr_Format(PyExc_ImportError, "cannot import name %s", Nuitka_String_AsString(import_name));
-#endif
-        }
-
-        return NULL;
-    }
-
-    return result;
-}
-
 #if PYTHON_VERSION >= 0x350
+            PyObject *module_name = LOOKUP_ATTRIBUTE(tstate, module, const_str_plain___name__);
 
-static PyObject *resolveParentModuleName(PyThreadState *tstate, PyObject *module, PyObject *name) {
-    PyObject *globals = PyModule_GetDict(module);
-
-    CHECK_OBJECT(globals);
-
-    if (unlikely(!PyDict_Check(globals))) {
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "globals must be a dict");
-        return NULL;
-    }
-
-    PyObject *package = DICT_GET_ITEM0(tstate, globals, const_str_plain___package__);
-
-    if (unlikely(package == NULL && HAS_ERROR_OCCURRED(tstate))) {
-        return NULL;
-    }
-
-    if (package == Py_None) {
-        package = NULL;
-    }
-
-    PyObject *spec = DICT_GET_ITEM0(tstate, globals, const_str_plain___spec__);
-
-    if (unlikely(spec == NULL && HAS_ERROR_OCCURRED(tstate))) {
-        return NULL;
-    }
-
-    if (package != NULL) {
-        if (!PyUnicode_Check(package)) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "package must be a string");
-            return NULL;
-        }
-
-        if (spec != NULL && spec != Py_None) {
-            PyObject *parent = PyObject_GetAttr(spec, const_str_plain_parent);
-
-            if (unlikely(parent == NULL)) {
-                return NULL;
+            if (module_name == NULL) {
+                if (HAS_ERROR_OCCURRED(tstate)) {
+#if PYTHON_VERSION >= 0x3d0
+                    // Since Python 3.13, non-AttributeError from "__name__" lookups are
+                    // not swallowed for an import from failure.
+                    if (!CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
+                        return NULL;
+                    }
+#else
+                    CLEAR_ERROR_OCCURRED(tstate);
+#endif
+                }
+            } else if (!Nuitka_String_Check(module_name)) {
+                Py_CLEAR(module_name);
             }
 
-            nuitka_bool nbool_equal = RICH_COMPARE_EQ_NBOOL_OBJECT_OBJECT(package, parent);
+            if (module_name != NULL) {
+                PyObject *full_name = Nuitka_String_FromFormat("%U.%U", module_name, import_name);
 
-            Py_DECREF(parent);
-
-            if (unlikely(nbool_equal == NUITKA_BOOL_EXCEPTION)) {
-                return NULL;
-            }
-
-            if (unlikely(nbool_equal == NUITKA_BOOL_FALSE)) {
-                if (PyErr_WarnEx(PyExc_ImportWarning, "__package__ != __spec__.parent", 1) < 0) {
+                if (unlikely(full_name == NULL)) {
+                    Py_DECREF(module_name);
                     return NULL;
                 }
-            }
-        }
 
-        Py_INCREF(package);
-    } else if (spec != NULL && spec != Py_None) {
-        package = PyObject_GetAttr(spec, const_str_plain_parent);
-
-        if (unlikely(package == NULL)) {
-            return NULL;
-        }
-
-        if (unlikely(!PyUnicode_Check(package))) {
-            Py_DECREF(package);
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "__spec__.parent must be a string");
-            return NULL;
-        }
-    } else {
-        if (PyErr_WarnEx(PyExc_ImportWarning,
-                         "can't resolve package from __spec__ or __package__, "
-                         "falling back on __name__ and __path__",
-                         1) < 0) {
-            return NULL;
-        }
-
-        package = DICT_GET_ITEM0(tstate, globals, const_str_plain___name__);
-
-        if (unlikely(package == NULL)) {
-            if (!HAS_ERROR_OCCURRED(tstate)) {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_KeyError, "'__name__' not in globals");
-            }
-            return NULL;
-        }
-
-        if (!PyUnicode_Check(package)) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "__name__ must be a string");
-            return NULL;
-        }
-
-        int has_path = DICT_HAS_ITEM(tstate, globals, const_str_plain___path__);
-
-        if (unlikely(has_path == -1)) {
-            return NULL;
-        }
-
-        if (has_path == 0) {
-            Py_ssize_t dot = Nuitka_Unicode_FindChar(package, '.', 0, PY_SSIZE_T_MAX, -1);
-
-            if (unlikely(dot == -2)) {
-                return NULL;
-            }
-
-            if (unlikely(dot == -1)) {
-                // NULL without error means it just didn't work.
-                return NULL;
-            }
-
-            PyObject *substr = Nuitka_Unicode_Substring(package, 0, dot);
-            CHECK_OBJECT(substr);
-
-            package = substr;
-        } else {
-            Py_INCREF(package);
-        }
-    }
-
-#if PYTHON_VERSION < 0x3c0
-    if (unlikely(PyUnicode_READY(package) == -1)) {
-        Py_DECREF(package);
-        return NULL;
-    }
-#endif
-
-    if (unlikely(PyUnicode_GET_LENGTH(package) == 0)) {
-        Py_DECREF(package);
-
-        // NULL without error means it just didn't work.
-        return NULL;
-    }
-
-#if PYTHON_VERSION < 0x3c0
-    if (unlikely(PyUnicode_READY(name) == -1)) {
-        Py_DECREF(package);
-        return NULL;
-    }
-#endif
-
-    if (unlikely(PyUnicode_GET_LENGTH(name) == 0)) {
-        return package;
-    }
-
-    PyObject *abs_name = PyUnicode_FromFormat("%U.%U", package, name);
-    Py_DECREF(package);
-
-    return abs_name;
-}
-
-PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals, PyObject *import_name) {
-    CHECK_OBJECT(module);
-    CHECK_OBJECT(globals);
-    CHECK_OBJECT(import_name);
-
-    PyObject *result = PyObject_GetAttr(module, import_name);
-
-    if (unlikely(result == NULL)) {
-        if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-            PyObject *name = resolveParentModuleName(tstate, module, import_name);
-
-            if (name == NULL) {
-                if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
-                    return NULL;
-                }
-            } else {
-                result = IMPORT_MODULE5(tstate, name, globals, globals, const_tuple_empty, const_int_0);
+                // bpo-17636: For a circular import, the submodule can be in "sys.modules"
+                // without the attribute being set on the parent module yet.
+                result = Nuitka_GetModule(tstate, full_name);
+                Py_DECREF(full_name);
 
                 if (result != NULL) {
-                    Py_DECREF(result);
-
-                    // Look up in "sys.modules", because IMPORT_MODULE5
-                    // returns the top-level package when fromlist is empty.
-                    result = Nuitka_GetModule(tstate, name);
+                    Py_DECREF(module_name);
+                    return result;
                 }
 
-                Py_DECREF(name);
+                if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+                    Py_DECREF(module_name);
+                    return NULL;
+                }
+            }
+#else
+            PyObject *module_name = NULL;
+#endif
+
+#if PYTHON_VERSION >= 0x370
+            PyObject *error_name = module_name;
+
+            if (error_name == NULL) {
+                error_name = Nuitka_String_FromString("<unknown module name>");
+
+                if (unlikely(error_name == NULL)) {
+                    return NULL;
+                }
             }
 
-            if (result == NULL) {
+            PyObject *path = PyModule_GetFilenameObject(module);
+
+            if (path == NULL) {
                 CLEAR_ERROR_OCCURRED(tstate);
-
-                result = IMPORT_NAME_FROM_MODULE(tstate, module, import_name);
+            } else if (!Nuitka_String_Check(path)) {
+                Py_CLEAR(path);
             }
-        }
-    }
 
-    CHECK_OBJECT(import_name);
+            PyObject *filename;
+
+            if (path != NULL) {
+                filename = path;
+            } else {
+                filename = Nuitka_String_FromString("unknown location");
+
+                if (unlikely(filename == NULL)) {
+                    if (error_name != module_name) {
+                        Py_DECREF(error_name);
+                    }
+
+                    Py_XDECREF(module_name);
+
+                    return NULL;
+                }
+            }
+
+            PyObject *message =
+                Nuitka_String_FromFormat("cannot import name %R from %R (%S)", import_name, error_name, filename);
+
+            if (unlikely(message == NULL)) {
+                Py_DECREF(filename);
+
+                if (error_name != module_name) {
+                    Py_DECREF(error_name);
+                }
+
+                Py_XDECREF(module_name);
+
+                return NULL;
+            }
+
+            RAISE_IMPORT_ERROR_WITH_NAME_PATH(tstate, message, module_name, path, import_name);
+
+            Py_DECREF(message);
+            Py_DECREF(filename);
+
+            if (error_name != module_name) {
+                Py_DECREF(error_name);
+            }
+#elif PYTHON_VERSION >= 0x300 || !defined(_NUITKA_FULL_COMPAT)
+            PyObject *message =
+                Nuitka_String_FromFormat("cannot import name '%s'", Nuitka_String_AsString(import_name));
+
+            RAISE_IMPORT_ERROR(tstate, message);
+
+            Py_DECREF(message);
+#else
+            PyObject *message = Nuitka_String_FromFormat("cannot import name %s", Nuitka_String_AsString(import_name));
+
+            RAISE_IMPORT_ERROR(tstate, message);
+
+            Py_DECREF(message);
+#endif
+            Py_XDECREF(module_name);
+        }
+
+        return NULL;
+    }
 
     return result;
 }
-#endif
 
 PyObject *makeParentModuleName(PyObject *module_name) {
     char const *name = Nuitka_String_AsString(module_name);
@@ -500,8 +471,20 @@ static bool isFromlistModuleNotFoundError(PyThreadState *tstate, PyObject *modul
             if (PyUnicode_CheckExact(failed_import_name) &&
                 RICH_COMPARE_EQ_CBOOL_UNICODE_UNICODE(failed_import_name, module_name)) {
                 // Ignore blocked modules, i.e. "sys.modules[module_name] is None".
-                if (Nuitka_GetModule(tstate, module_name) != Py_None) {
+                PyObject *module = Nuitka_GetModule(tstate, module_name);
+
+                if (module == NULL) {
+                    if (HAS_ERROR_OCCURRED(tstate)) {
+                        CLEAR_ERROR_OCCURRED(tstate);
+                    }
+
                     result = true;
+                } else {
+                    if (module != Py_None) {
+                        result = true;
+                    }
+
+                    Py_DECREF(module);
                 }
             }
 
