@@ -2255,10 +2255,13 @@
     - depends:
         - 'gi._enum'
 
-- module-name: 'gi._gi' # checksum: d895d722
+- module-name: 'gi._gi' # checksum: 5f2a9c24
   implicit-imports:
     - depends:
+        - 'asyncio'
         - 'gi._error'
+        - 'gi._signature'
+        - 'gi.docstring'
 
 - module-name: 'gi._gi_cairo' # checksum: 85fe4e20
   implicit-imports:
