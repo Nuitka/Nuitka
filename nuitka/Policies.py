@@ -11,7 +11,6 @@ user control. They are kept here to avoid circular imports of "Options" and
 # TODO: Move the frame locals optimization policy and the annotations policy
 # into this module as well.
 
-from nuitka.ModuleRegistry import hasDoneModule
 from nuitka.options.Experimental import isExperimental
 from nuitka.options.Options import (
     hasNonDeploymentIndicator,
@@ -74,34 +73,6 @@ def decideImportLoweringToFixed(module_name):
         # treated the same as standalone mode.
         if isStandaloneMode() or shallMakeModule():
             return True
-
-    return False
-
-
-def decideImportDropNotFound(module_name):
-    """Decide if not found imports can be dropped from the imports.
-
-    Args:
-        module_name: Name of the imported module.
-
-    Notes:
-        This is the future point for user control of this decision.
-
-    Returns:
-        bool
-    """
-    if isStandaloneMode() and isExperimental("standalone-imports"):
-        return True
-
-    if shallMakeModule():
-        # TODO: Add Nuitka package configuration to decide if the module name is
-        # in a user namespace that is to be included. If a parent package is
-        # part of the compiled modules, the not found imports cannot be dropped,
-        # as the runtime may still provide modules for it.
-        return not any(
-            hasDoneModule(parent_package_name)
-            for parent_package_name in module_name.getParentPackageNames()
-        )
 
     return False
 

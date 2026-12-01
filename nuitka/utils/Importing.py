@@ -146,9 +146,8 @@ builtin_module_names = set(
 # attribute names.
 frozen_modules_with_import_side_effects = (
     "__hello__",
+    "__hello_only__",
     "__phello__",
-    "__phello__.spam",
-    "__phello__.foo",
 )
 
 

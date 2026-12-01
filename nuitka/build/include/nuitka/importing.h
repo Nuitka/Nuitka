@@ -53,12 +53,6 @@ extern PyObject *EXECUTE_EMBEDDED_MODULE(PyThreadState *tstate, PyObject *module
 
 extern PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObject *import_name);
 
-// Import a name from a module, importing a submodule if necessary.
-#if PYTHON_VERSION >= 0x350
-extern PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals,
-                                       PyObject *import_name);
-#endif
-
 #if PYTHON_VERSION >= 0x300
 extern PyObject *getImportLibBootstrapModule(void);
 #endif

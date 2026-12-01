@@ -803,38 +803,14 @@ def generateImportNameCode(to_name, expression, emit, context):
     with withObjectCodeTemporaryAssignment(
         to_name, "imported_value", expression, emit, context
     ) as value_name:
-        if python_version >= 0x350:
-            emit(
-                """\
-if (PyModule_Check(%(from_arg_name)s)) {
-    %(to_name)s = IMPORT_NAME_OR_MODULE(
-        tstate,
-        %(from_arg_name)s,
-        (PyObject *)moduledict_%(module_identifier)s,
-        %(import_name)s
-    );
-} else {
-    %(to_name)s = IMPORT_NAME_FROM_MODULE(tstate, %(from_arg_name)s, %(import_name)s);
-}
-"""
-                % {
-                    "to_name": value_name,
-                    "from_arg_name": from_arg_name,
-                    "import_name": context.getConstantCode(
-                        constant=expression.getImportName()
-                    ),
-                    "module_identifier": context.getModuleCodeName(),
-                }
+        emit(
+            "%s = IMPORT_NAME_FROM_MODULE(tstate, %s, %s);"
+            % (
+                value_name,
+                from_arg_name,
+                context.getConstantCode(constant=expression.getImportName()),
             )
-        else:
-            emit(
-                "%s = IMPORT_NAME_FROM_MODULE(tstate, %s, %s);"
-                % (
-                    value_name,
-                    from_arg_name,
-                    context.getConstantCode(constant=expression.getImportName()),
-                )
-            )
+        )
 
         getErrorExitCode(
             check_name=value_name,
