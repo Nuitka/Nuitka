@@ -111,6 +111,7 @@ from nuitka.utils.Utils import (
     isAndroidBasedLinux,
     isLinux,
     isMacOS,
+    isPosixWindows,
     isWin32Windows,
     withNoWarning,
 )
@@ -170,6 +171,7 @@ def _getEvaluationContext():
         _context_dict = {
             "macos": isMacOS(),
             "win32": isWin32Windows(),
+            "posix_windows": isPosixWindows(),
             "linux": isLinux(),
             "android": isAndroidBasedLinux(),
             "android32": isAndroidBasedLinux() and is32BitPython(),

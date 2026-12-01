@@ -80,6 +80,18 @@ print("dict:", dict(value), {key: value[key] for key in sorted(value)})
 print("mapping format:", "%(a)s-%(b)s" % value)
 print("unpack:", unpackFrozendict("x", "y"))
 
+
+def aliasMutationInCheck():
+    d = {"a": 1}
+
+    fd = frozendict(inner=d)
+    fd["inner"]["h"] = 8
+
+    return "h" in d, sorted(d.items())
+
+
+print("aliased mutation:", aliasMutationInCheck())
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

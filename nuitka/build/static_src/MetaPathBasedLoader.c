@@ -1621,12 +1621,14 @@ static PyObject *callIntoExtensionModule(PyThreadState *tstate, char const *full
         goto error;
     }
 
+    // In the Python 3.15 path, the module is executed already in "create_module",
+    Nuitka_SetModule(tstate, full_name_obj, module);
+
     if (unlikely(PyModule_Exec(module) != 0)) {
+        Nuitka_DelModule(tstate, full_name_obj);
         Py_DECREF(module);
         goto error;
     }
-
-    Nuitka_SetModule(tstate, full_name_obj, module);
 
     Py_DECREF(spec_value);
     Py_DECREF(full_name_obj);
@@ -2036,7 +2038,7 @@ void Nuitka_LoadTriggeredModule(PyThreadState *tstate, struct Nuitka_MetaPathBas
             abort();
         } else {
             PyObject *trigger_display_name_str = Nuitka_String_FromString(trigger_display_name);
-            Nuitka_WriteUnraisable(trigger_display_name_str);
+            Nuitka_WriteUnraisable(tstate, trigger_display_name_str);
             Py_DECREF(trigger_display_name_str);
         }
     } else {
