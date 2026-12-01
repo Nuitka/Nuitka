@@ -110,8 +110,7 @@ def executeSconsBuild(
     link_dirs = getArgumentList("link_dirs", "")
     env.Append(LIBPATH=link_dirs)
 
-    link_libraries = getArgumentList("link_libraries", "")
-    env.Append(LIBS=link_libraries)
+    env.Append(LIBS=env.link_libraries)
 
     if stable_include_paths:
         makeIncludePathsStable(env)

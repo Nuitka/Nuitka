@@ -8,7 +8,7 @@ import os
 from nuitka.Tracing import scons_logger
 from nuitka.utils.Utils import isMacOS, isWin32Windows
 
-from .SconsUtils import getArgumentDefaulted, getArgumentRequired, isGccName
+from .SconsUtils import isGccName
 
 # spell-checker: ignore cppdefines,cpppath,libpath,linkflags
 
@@ -16,20 +16,17 @@ from .SconsUtils import getArgumentDefaulted, getArgumentRequired, isGccName
 def _addPythonIncludePaths(env):
     python_include_paths = []
 
-    adapted_python_header_files_dir = getArgumentDefaulted(
-        "adapted_python_header_files_dir", ""
-    )
-    if adapted_python_header_files_dir:
-        env.Prepend(CPPPATH=[adapted_python_header_files_dir])
+    if env.adapted_python_header_files_dir:
+        env.Prepend(CPPPATH=[env.adapted_python_header_files_dir])
         env.Append(CPPDEFINES=["_NUITKA_ADAPTED_PYTHON_HEADERS"])
 
-    python_include_path = getArgumentRequired("python_include_path")
-    python_include_paths.append(python_include_path)
+    assert env.python_include_path is not None
+    python_include_paths.append(env.python_include_path)
 
     if env.python_version >= (3, 13):
         # spell-checker: ignore mimalloc
         python_include_paths.append(
-            os.path.join(python_include_path, "internal", "mimalloc")
+            os.path.join(env.python_include_path, "internal", "mimalloc")
         )
 
     if env.self_compiled_python_uninstalled:

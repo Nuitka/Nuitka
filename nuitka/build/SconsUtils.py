@@ -448,6 +448,10 @@ def createEnvironment(
         env.python_abi_version = env.python_version_str + abiflags
         env.python_prefix = getArgumentRequired("python_prefix")
         env.python_prefix_external = getExternalUsePath(env.python_prefix)
+        env.python_include_path = getArgumentRequired("python_include_path")
+        env.adapted_python_header_files_dir = getArgumentDefaulted(
+            "adapted_python_header_files_dir", ""
+        )
     else:
         env.python_version = None
         env.gil_mode = None
@@ -455,6 +459,8 @@ def createEnvironment(
         env.python_abi_version = None
         env.python_prefix = None
         env.python_prefix_external = None
+        env.python_include_path = None
+        env.adapted_python_header_files_dir = ""
 
     env.compiled_module_count = getArgumentInt("compiled_module_count", 0)
     env.wasi_sdk_path = getArgumentDefaulted("wasi_sdk_path", None)
@@ -507,6 +513,8 @@ def createEnvironment(
 
     env.forced_stdout_path = getArgumentDefaulted("forced_stdout_path", None)
     env.forced_stderr_path = getArgumentDefaulted("forced_stderr_path", None)
+    env.link_libraries = getArgumentList("link_libraries", "")
+    env.full_names = getArgumentBool("full_names", False)
 
     env.build_definitions = {}
     env.experimental_flags = experimental_flags
