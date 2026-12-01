@@ -67,6 +67,7 @@ from nuitka.utils.Utils import (
     isWin32OrPosixWindows,
     isWin32Windows,
 )
+from nuitka.utils.WindowsPEFiles import clearWindowsPECheckSum
 
 from .DllDependenciesWin32 import shallIncludeWindowsRuntimeDLLs
 from .IncludedDataFiles import getIncludedDataFiles
@@ -325,6 +326,15 @@ def packDistFolderToOnefileBootstrap(onefile_output_filename, dist_dir, start_bi
             source_path=onefile_payload_filename,
             dest_path=onefile_output_filename,
         )
+
+        # PE OptionalHeader.CheckSum covers the entire file including any
+        # appended overlay, so the pre-overlay checksum is now invalid and
+        # MapFileAndCheckSum cannot map multi-GB overlays on 32-bit Windows.
+        if isWin32Windows():
+            clearWindowsPECheckSum(
+                filename=onefile_output_filename,
+                logger=onefile_logger,
+            )
 
     if isMacOS():
         addMacOSCodeSignature(
