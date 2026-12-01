@@ -132,6 +132,7 @@ from nuitka.options.Options import (
 )
 from nuitka.pgo.Pgo import decideCompilationFromPGO
 from nuitka.plugins.Hooks import (
+    decideBytecodeLineNumbers,
     decideCompilation,
     decideDocStrings,
     onModuleDiscovered,
@@ -1140,6 +1141,7 @@ def _loadUncompiledModuleFromCache(
             filename=source_ref.getFilename(),
             is_package=is_package,
             remove_doc_strings=not decideDocStrings(result),
+            remove_line_numbers=not decideBytecodeLineNumbers(result),
         )
     )
 
@@ -1385,6 +1387,7 @@ Cannot compile module '%s' because its code is too complex, included as bytecode
             filename=module_filename,
             is_package=is_package,
             remove_doc_strings=not decideDocStrings(result),
+            remove_line_numbers=not decideBytecodeLineNumbers(result),
         )
     )
 

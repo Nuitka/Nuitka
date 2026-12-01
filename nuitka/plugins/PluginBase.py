@@ -1419,6 +1419,41 @@ Unwanted import of '%(unwanted)s' that %(problem)s '%(binding_name)s' encountere
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None
 
+    def decideBytecodeLineNumbers(self, module_name):
+        """Decide whether to keep line numbers in bytecode for a module.
+
+        Notes:
+            Returning False also removes PEP 657 column numbers on Python
+            3.11+, so 'decideBytecodeColumnNumbers' is not queried for that
+            module.
+
+        Args:
+            module_name: name of the module being compiled to bytecode
+
+        Returns:
+            True to keep line numbers, False to normalize them to line 1,
+            or None to abstain and let the default policy apply.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
+
+    def decideBytecodeColumnNumbers(self, module_name):
+        """Decide whether to keep PEP 657 column numbers in bytecode for a module.
+
+        Notes:
+            Only queried on Python 3.11+ when bytecode line numbers are kept
+            for the module.
+
+        Args:
+            module_name: name of the module being compiled to bytecode
+
+        Returns:
+            True to keep column numbers, False to omit them,
+            or None to abstain and let the default policy apply.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
+
     def decideNeedsFrameLocalsProxy(self, module_name, code_qualname):
         """Decide whether a function or class needs a frame locals proxy.
 

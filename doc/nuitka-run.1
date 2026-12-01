@@ -898,7 +898,7 @@ Disable encryption of tracebacks.
 In case the encryption fails to install, do not abort, but run normally and trace error unencrypted.
 .TP
 \fB\-\-obfuscate\-line\-numbers\fR=\fI\,MODE\/\fR
-Obfuscate source line numbers in the generated code. In 'original' mode, line numbers are kept as\-is. In 'removed' mode, all line numbers become constant '1'. In 'encrypted' mode, line numbers are replaced with deterministic encrypted values via a per\-source\-file shuffle, and a reverse mapping is written to a '<result>.secrets' directory for use in bug report analysis. Only generated code uses these values, compile time errors and reports keep the original line numbers. Module code objects use line number '1' in both modes since obfuscating them provides no protection.
+Obfuscate source line numbers in compiled and bytecode modules. In 'original' mode, compiled code keeps original line numbers and bytecode modules follow Nuitka's default stripping policy. In 'removed' mode, all line numbers in both compiled and bytecode modules become constant '1' (and PEP 657 column spans are removed on Python 3.11+). In 'encrypted' mode, line numbers in both compiled and bytecode modules are replaced with deterministic encrypted values via a per\-source\-file mapping (with PEP 657 column spans removed on Python 3.11+), and a reverse mapping is written to a '<result>.secrets' directory for use in bug report analysis. Compile time errors and reports keep the original line numbers.
 .TP
 \fB\-\-private\-import\-patterns\fR=\fI\,PATTERN\/\fR
 Shell pattern of module names to treat as private hard imports. Matching modules are compiled as dynamic hard imports and hidden from sys.modules. Can be given multiple times.

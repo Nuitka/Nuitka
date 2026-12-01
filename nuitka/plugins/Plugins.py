@@ -85,6 +85,8 @@ active_plugins_with_decide_compilation = []
 active_plugins_with_decide_annotations = []
 active_plugins_with_decide_doc_strings = []
 active_plugins_with_decide_assertions = []
+active_plugins_with_decide_bytecode_line_numbers = []
+active_plugins_with_decide_bytecode_column_numbers = []
 active_plugins_with_decide_needs_frame_locals_proxy = []
 active_plugins_with_function_body_parsing = []
 active_plugins_with_class_body_parsing = []
@@ -163,6 +165,14 @@ def _addActivePlugin(plugin_class, args, force=False):
         ("decideAnnotations", active_plugins_with_decide_annotations),
         ("decideDocStrings", active_plugins_with_decide_doc_strings),
         ("decideAssertions", active_plugins_with_decide_assertions),
+        (
+            "decideBytecodeLineNumbers",
+            active_plugins_with_decide_bytecode_line_numbers,
+        ),
+        (
+            "decideBytecodeColumnNumbers",
+            active_plugins_with_decide_bytecode_column_numbers,
+        ),
         (
             "decideNeedsFrameLocalsProxy",
             active_plugins_with_decide_needs_frame_locals_proxy,
@@ -2095,24 +2105,20 @@ through incomplete set import by '%s' plugin encountered."""
 
     @classmethod
     def decideAnnotations(cls, module_name):
-        # For Python2 it's not a thing.
+        # Python 2 has no annotation syntax.
+        if str is bytes:
+            return False
+
         if module_name not in cls.decide_annotations_cache:
-            if str is bytes:
-                cls.decide_annotations_cache[module_name] = False
-            else:
-                cls.decide_annotations_cache[module_name] = (
-                    cls._decideWithoutDisagreement(
-                        call_per_plugin=lambda plugin: plugin.decideAnnotations(
-                            module_name
-                        ),
-                        legal_values=(None, True, False),
-                        abstain_values=(None,),
-                        method_name="decideAnnotations",
-                        default_value=not hasPythonFlagNoAnnotations(),
-                        plugins_list=active_plugins_with_decide_annotations,
-                        registered_values=None,
-                    )
-                )
+            cls.decide_annotations_cache[module_name] = cls._decideWithoutDisagreement(
+                call_per_plugin=lambda plugin: plugin.decideAnnotations(module_name),
+                legal_values=(None, True, False),
+                abstain_values=(None,),
+                method_name="decideAnnotations",
+                default_value=not hasPythonFlagNoAnnotations(),
+                plugins_list=active_plugins_with_decide_annotations,
+                registered_values=None,
+            )
 
         return cls.decide_annotations_cache[module_name]
 
@@ -2178,6 +2184,59 @@ through incomplete set import by '%s' plugin encountered."""
             )
 
         return cls.decide_assertions_cache[module_name]
+
+    decide_bytecode_line_numbers_cache = {}
+
+    @classmethod
+    def decideBytecodeLineNumbers(cls, module):
+        assert states.is_full_compat is not None
+
+        module_name = module.getFullName()
+
+        if module_name not in cls.decide_bytecode_line_numbers_cache:
+            cls.decide_bytecode_line_numbers_cache[module_name] = (
+                cls._decideWithoutDisagreement(
+                    call_per_plugin=lambda plugin: plugin.decideBytecodeLineNumbers(
+                        module_name
+                    ),
+                    legal_values=(None, True, False),
+                    abstain_values=(None,),
+                    method_name="decideBytecodeLineNumbers",
+                    default_value=states.is_full_compat
+                    or not module.isStandardLibraryModule(),
+                    plugins_list=active_plugins_with_decide_bytecode_line_numbers,
+                    registered_values=None,
+                )
+            )
+
+        return cls.decide_bytecode_line_numbers_cache[module_name]
+
+    decide_bytecode_column_numbers_cache = {}
+
+    @classmethod
+    def decideBytecodeColumnNumbers(cls, module_name):
+        assert states.is_full_compat is not None
+
+        # Python < 3.11 bytecode has no PEP 657 column table, so nothing to remove.
+        if python_version < 0x3B0:
+            return True
+
+        if module_name not in cls.decide_bytecode_column_numbers_cache:
+            cls.decide_bytecode_column_numbers_cache[module_name] = (
+                cls._decideWithoutDisagreement(
+                    call_per_plugin=lambda plugin: plugin.decideBytecodeColumnNumbers(
+                        module_name
+                    ),
+                    legal_values=(None, True, False),
+                    abstain_values=(None,),
+                    method_name="decideBytecodeColumnNumbers",
+                    default_value=states.is_full_compat,
+                    plugins_list=active_plugins_with_decide_bytecode_column_numbers,
+                    registered_values=None,
+                )
+            )
+
+        return cls.decide_bytecode_column_numbers_cache[module_name]
 
     decide_needs_frame_locals_proxy_cache = {}
 

@@ -14,10 +14,11 @@ from nuitka.importing.ImportCache import (
 )
 from nuitka.ModuleRegistry import replaceRootModule
 from nuitka.nodes.ModuleNodes import makeUncompiledPythonModule
-from nuitka.options import Options
 from nuitka.options.Options import isShowProgress, isStandaloneMode
 from nuitka.plugins.Hooks import (
     decideAssertions,
+    decideBytecodeColumnNumbers,
+    decideBytecodeLineNumbers,
     decideDocStrings,
     onFrozenModuleBytecode,
 )
@@ -32,7 +33,12 @@ from nuitka.utils.FileOperations import getNormalizedPath
 
 
 def demoteSourceCodeToBytecode(
-    module_name, source_code, filename, is_package, remove_doc_strings
+    module_name,
+    source_code,
+    filename,
+    is_package,
+    remove_doc_strings,
+    remove_line_numbers,
 ):
     """Compile source code to marshalled bytecode."""
 
@@ -44,7 +50,10 @@ def demoteSourceCodeToBytecode(
         filename=filename,
         remove_doc_strings=remove_doc_strings,
         remove_asserts=not decideAssertions(module_name),
-        remove_line_numbers=Options.shallRemoveBytecodeLineNumbers(),
+        remove_line_numbers=remove_line_numbers,
+        remove_column_numbers=(
+            remove_line_numbers or not decideBytecodeColumnNumbers(module_name)
+        ),
     )
 
     bytecode = onFrozenModuleBytecode(
@@ -73,6 +82,7 @@ def demoteCompiledModuleToBytecode(module):
         filename=module.getRunTimeFilename(),
         is_package=module.isCompiledPythonPackage(),
         remove_doc_strings=not decideDocStrings(module),
+        remove_line_numbers=not decideBytecodeLineNumbers(module),
     )
 
     uncompiled_module = makeUncompiledPythonModule(
