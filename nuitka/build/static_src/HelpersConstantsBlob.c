@@ -542,6 +542,7 @@ static uint16_t unpackValueUint16(unsigned char const **data) {
     return value;
 }
 
+#if !defined(_NUITKA_EXPERIMENTAL_DIRECT_CONSTANT_BLOBS)
 static uint32_t unpackValueUint32(unsigned char const **data) {
     uint32_t value;
 
@@ -553,6 +554,7 @@ static uint32_t unpackValueUint32(unsigned char const **data) {
 
     return value;
 }
+#endif
 
 static double unpackValueFloat(unsigned char const **data) {
     double size;
