@@ -1,5 +1,7 @@
 #!/bin/bash
 
+# spell-checker: disable
+
 # Make sure we error exit if something goes wrong.
 set -e
 
@@ -29,6 +31,9 @@ then
     $(head -n1 $NUITKA | cut -d'!' -f2) ./tests/basics/run_all.py search
 fi
 export NUITKA=/usr/bin/nuitka2
-$(head -n1 $NUITKA | cut -d'!' -f2) ./tests/basics/run_all.py search
+if [ -f "$NUITKA" ]
+then
+    $(head -n1 $NUITKA | cut -d'!' -f2) ./tests/basics/run_all.py search
+fi
 
 echo "Thanks passed the tests with installed package it seems."
