@@ -811,8 +811,7 @@ if (PyModule_Check(%(from_arg_name)s)) {
         tstate,
         %(from_arg_name)s,
         (PyObject *)moduledict_%(module_identifier)s,
-        %(import_name)s,
-        %(import_level)s
+        %(import_name)s
     );
 } else {
     %(to_name)s = IMPORT_NAME_FROM_MODULE(tstate, %(from_arg_name)s, %(import_name)s);
@@ -823,9 +822,6 @@ if (PyModule_Check(%(from_arg_name)s)) {
                     "from_arg_name": from_arg_name,
                     "import_name": context.getConstantCode(
                         constant=expression.getImportName()
-                    ),
-                    "import_level": context.getConstantCode(
-                        constant=expression.getImportLevel()
                     ),
                     "module_identifier": context.getModuleCodeName(),
                 }

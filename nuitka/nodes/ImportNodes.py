@@ -1636,27 +1636,22 @@ class ExpressionImportName(ChildHavingModuleMixin, ExpressionBase):
 
     named_children = ("module",)
 
-    __slots__ = ("import_name", "level")
+    __slots__ = ("import_name",)
 
-    def __init__(self, module, import_name, level, source_ref):
+    def __init__(self, module, import_name, source_ref):
         ChildHavingModuleMixin.__init__(self, module=module)
 
         ExpressionBase.__init__(self, source_ref)
 
         self.import_name = import_name
-        self.level = level
 
-        assert level is not None
         assert module is not None
 
     def getImportName(self):
         return self.import_name
 
-    def getImportLevel(self):
-        return self.level
-
     def getDetails(self):
-        return {"import_name": self.import_name, "level": self.level}
+        return {"import_name": self.import_name}
 
     def computeExpression(self, trace_collection):
         return self.subnode_module.computeExpressionImportName(

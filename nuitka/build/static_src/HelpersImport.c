@@ -244,7 +244,7 @@ PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObj
 
 #if PYTHON_VERSION >= 0x350
 
-static PyObject *resolveParentModuleName(PyThreadState *tstate, PyObject *module, PyObject *name, int level) {
+static PyObject *resolveParentModuleName(PyThreadState *tstate, PyObject *module, PyObject *name) {
     PyObject *globals = PyModule_GetDict(module);
 
     CHECK_OBJECT(globals);
@@ -367,107 +367,57 @@ static PyObject *resolveParentModuleName(PyThreadState *tstate, PyObject *module
     }
 #endif
 
-    Py_ssize_t last_dot = PyUnicode_GET_LENGTH(package);
-
-    if (unlikely(last_dot == 0)) {
+    if (unlikely(PyUnicode_GET_LENGTH(package) == 0)) {
         Py_DECREF(package);
 
         // NULL without error means it just didn't work.
         return NULL;
     }
 
-    for (int level_up = 1; level_up < level; level_up += 1) {
-        last_dot = Nuitka_Unicode_FindChar(package, '.', 0, last_dot, -1);
-        if (last_dot == -2) {
-            Py_DECREF(package);
-            return NULL;
-        } else if (last_dot == -1) {
-            Py_DECREF(package);
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError,
-                                            "attempted relative import beyond top-level package");
-            return NULL;
-        }
-    }
-
-    PyObject *base = Nuitka_Unicode_Substring(package, 0, last_dot);
-    CHECK_OBJECT(base);
-
-    Py_DECREF(package);
-
 #if PYTHON_VERSION < 0x3c0
     if (unlikely(PyUnicode_READY(name) == -1)) {
-        Py_DECREF(base);
+        Py_DECREF(package);
         return NULL;
     }
 #endif
 
     if (unlikely(PyUnicode_GET_LENGTH(name) == 0)) {
-        return base;
+        return package;
     }
 
-    PyObject *abs_name = PyUnicode_FromFormat("%U.%U", base, name);
-    Py_DECREF(base);
+    PyObject *abs_name = PyUnicode_FromFormat("%U.%U", package, name);
+    Py_DECREF(package);
 
     return abs_name;
 }
 
-PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals, PyObject *import_name,
-                                PyObject *level) {
+PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals, PyObject *import_name) {
     CHECK_OBJECT(module);
+    CHECK_OBJECT(globals);
     CHECK_OBJECT(import_name);
 
     PyObject *result = PyObject_GetAttr(module, import_name);
 
     if (unlikely(result == NULL)) {
         if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-            long level_int = PyLong_AsLong(level);
+            PyObject *name = resolveParentModuleName(tstate, module, import_name);
 
-            if (unlikely(level_int == -1 && HAS_ERROR_OCCURRED(tstate))) {
-                return NULL;
-            }
-
-            if (unlikely(level_int < 0)) {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "level must be >= 0");
-                return NULL;
-            }
-
-            if (level_int > 0) {
-                PyObject *fromlist = MAKE_TUPLE1(tstate, import_name);
-
-                result = IMPORT_MODULE5(tstate, const_str_empty, globals, globals, fromlist, level);
-
-                Py_DECREF(fromlist);
-
-                // Look up in "sys.modules", because we will have returned the
-                // package of it from IMPORT_MODULE5.
-                PyObject *name = PyUnicode_FromFormat("%s.%S", PyModule_GetName(result), import_name);
+            if (name == NULL) {
+                if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+                    return NULL;
+                }
+            } else {
+                result = IMPORT_MODULE5(tstate, name, globals, globals, const_tuple_empty, const_int_0);
 
                 if (result != NULL) {
                     Py_DECREF(result);
 
+                    // Look up in "sys.modules", because IMPORT_MODULE5
+                    // returns the top-level package when fromlist is empty.
                     result = Nuitka_GetModule(tstate, name);
                 }
 
                 Py_DECREF(name);
-            } else {
-                PyObject *name = resolveParentModuleName(tstate, module, import_name, level_int);
-
-                if (name == NULL) {
-                    if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
-                        return NULL;
-                    }
-                } else {
-                    result = IMPORT_MODULE5(tstate, name, globals, globals, const_tuple_empty, level);
-
-                    if (result != NULL) {
-                        Py_DECREF(result);
-
-                        // Look up in "sys.modules", because IMPORT_MODULE5
-                        // returns the top-level package when fromlist is empty.
-                        result = Nuitka_GetModule(tstate, name);
-                        Py_DECREF(name);
-                    }
-                }
             }
 
             if (result == NULL) {
