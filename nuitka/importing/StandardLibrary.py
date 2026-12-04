@@ -24,6 +24,9 @@ from nuitka.utils.FileOperations import (
 )
 from nuitka.utils.ModuleNames import ModuleName
 from nuitka.utils.Utils import (
+    isAIX,
+    isAndroidBasedLinux,
+    isIOS,
     isMacOS,
     isNetBSD,
     isPosixWindows,
@@ -196,8 +199,20 @@ def scanStandardLibraryPath(stdlib_dir):
                 "Tools",
             )
 
-            if not isMacOS():
+            if not isIOS():
                 _removeIfPresent(filenames, "_ios_support.py")
+
+            if not isMacOS():
+                _removeIfPresent(filenames, "_osx_support.py")
+
+            if not isMacOS() and not isIOS():
+                _removeIfPresent(filenames, "_apple_support.py")
+
+            if not isAndroidBasedLinux():
+                _removeIfPresent(filenames, "_android_support.py")
+
+            if not isAIX():
+                _removeIfPresent(filenames, "_aix_support.py")
 
         # Ignore tests from selected packages, spell-checker: ignore bsddb
         if import_path in (

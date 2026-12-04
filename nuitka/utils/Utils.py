@@ -305,7 +305,14 @@ def isLinuxWSL():
 
 def isMacOS():
     """The macOS platform."""
+    # TODO: On iOS (PEP 730, Python 3.13+), os.uname()[0] is also "Darwin", so
+    # this will need to exclude isIOS() once iOS support is added.
     return getOS() == "Darwin"
+
+
+def isIOS():
+    """The iOS platform."""
+    return sys.platform == "ios"
 
 
 def isCaseInsensitiveOS():
