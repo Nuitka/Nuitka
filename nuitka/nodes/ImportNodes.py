@@ -71,6 +71,7 @@ from .ImportHardNodes import (
     ExpressionImportModuleNameHardMaybeExists,
 )
 from .LocalsScopes import GlobalsDictHandle
+from .ModuleAttributeNodes import getCompileTimeModuleOrPackageName
 from .NodeMakingHelpers import (
     makeConstantReplacementNode,
     makeRaiseExceptionReplacementExpression,
@@ -892,19 +893,6 @@ class ExpressionImportlibReloadCall(
         return self, None, None
 
 
-def _getImportNameAsStr(value):
-    if value is None:
-        result = None
-    else:
-        result = value.getCompileTimeConstant()
-
-    if str is not unicode and type(result) is unicode:
-        # TODO: This is not handling decoding errors all that well.
-        result = str(result)
-
-    return result
-
-
 def _resolveImportLibArgs(module_name, package_name):
     if module_name.startswith("."):
         if not package_name:
@@ -935,29 +923,20 @@ def _resolveImportLibArgs(module_name, package_name):
     return module_name
 
 
-def _resolveFindSpecStringArg(node):
+def _resolveImportModuleStringArg(node):
     if node is None:
         return None
 
-    if node.isExpressionModuleAttributeNameRef():
-        return node.getVariable().getModule().getFullName().asString()
+    # Non-internal modules in runtime name mode may be loaded under an arbitrary
+    # parent package at runtime, so keep relative importlib.import_module calls
+    # dynamic for them.
+    if (
+        node.isExpressionModuleAttributeNameRef()
+        or node.isExpressionModuleAttributePackageRef()
+    ) and not node.getVariable().getModule().isInternalModule():
+        return None
 
-    if node.isExpressionModuleAttributePackageRef():
-        module = node.getVariable().getModule()
-
-        if module.isCompiledPythonPackage():
-            return module.getFullName().asString()
-
-        package_name = module.getFullName().getPackageName()
-        return "" if package_name is None else package_name.asString()
-
-    if node.isCompileTimeConstant():
-        value = _getImportNameAsStr(node)
-
-        if type(value) is str:
-            return value
-
-    return None
+    return getCompileTimeModuleOrPackageName(node)
 
 
 class ExpressionImportlibUtilFindSpecRef(
@@ -1015,13 +994,13 @@ class ExpressionImportlibUtilFindSpecCall(
         self.module_name = None
 
     def _resolveModuleName(self):
-        name_value = _resolveFindSpecStringArg(self.subnode_name)
+        name_value = getCompileTimeModuleOrPackageName(self.subnode_name)
 
         if not name_value:
             return None
 
         if name_value.startswith("."):
-            package_value = _resolveFindSpecStringArg(self.subnode_package)
+            package_value = getCompileTimeModuleOrPackageName(self.subnode_package)
             resolved = _resolveImportLibArgs(name_value, package_value)
         else:
             resolved = name_value
@@ -1079,15 +1058,17 @@ class ExpressionImportlibImportModuleCall(
         module_name = self.subnode_name
         package_name = self.subnode_package
 
-        if (
-            package_name is None or package_name.isCompileTimeConstant()
-        ) and module_name.isCompileTimeConstant():
-            imported_module_name = _getImportNameAsStr(module_name)
-            imported_package_name = _getImportNameAsStr(package_name)
+        imported_module_name = _resolveImportModuleStringArg(module_name)
 
-            if (
-                imported_package_name is None or type(imported_package_name) is str
-            ) and type(imported_module_name) is str:
+        if imported_module_name is not None:
+            if package_name is None or package_name.isExpressionConstantNoneRef():
+                imported_package_name = None
+                package_resolved = True
+            else:
+                imported_package_name = _resolveImportModuleStringArg(package_name)
+                package_resolved = imported_package_name is not None
+
+            if package_resolved:
                 resolved_module_name = _resolveImportLibArgs(
                     imported_module_name, imported_package_name
                 )

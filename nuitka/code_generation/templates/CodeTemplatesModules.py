@@ -128,7 +128,7 @@ extern void _initCompiledFrameType();
 extern PyTypeObject Nuitka_Loader_Type;
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
-extern void registerDillPluginTables(PyThreadState *tstate, char const *module_name, PyMethodDef *reduce_compiled_function, PyMethodDef *create_compiled_function);
+extern void registerDillPluginTables(PyThreadState *tstate, PyObject *module_name, PyMethodDef *reduce_compiled_function, PyMethodDef *create_compiled_function);
 
 static function_impl_code const function_table_%(module_identifier)s[] = {
 %(module_function_table_entries)s
@@ -284,16 +284,17 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
         patchTypeComparison();
 
-#ifdef _NUITKA_TRACE
-        PRINT_STRING("%(module_identifier)s: Calling setupMetaPathBasedLoader().\n");
-#endif
-        setupMetaPathBasedLoader(tstate);
 #if %(module_def_size)s >= 0
 #ifdef _NUITKA_TRACE
         PRINT_STRING("%(module_identifier)s: Calling updateMetaPathBasedLoaderModuleRoot().\n");
 #endif
         updateMetaPathBasedLoaderModuleRoot(module_full_name);
 #endif
+
+#ifdef _NUITKA_TRACE
+        PRINT_STRING("%(module_identifier)s: Calling setupMetaPathBasedLoader().\n");
+#endif
+        setupMetaPathBasedLoader(tstate);
 
 
 #if PYTHON_VERSION >= 0x300
@@ -320,10 +321,22 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
     {
-        char module_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
-        Nuitka_LoaderEntryName(&entry_%(module_identifier)s, module_name_buffer, sizeof(module_name_buffer));
+        PyObject *dill_module_name = GET_STRING_DICT_VALUE1(
+            tstate,
+            moduledict_%(module_identifier)s,
+            (Nuitka_StringObject *)const_str_plain___name__
+        );
 
-        registerDillPluginTables(tstate, module_name_buffer, &_method_def_reduce_compiled_function, &_method_def_create_compiled_function);
+        CHECK_OBJECT(dill_module_name);
+
+        registerDillPluginTables(
+            tstate,
+            dill_module_name,
+            &_method_def_reduce_compiled_function,
+            &_method_def_create_compiled_function
+        );
+
+        Py_DECREF(dill_module_name);
     }
 #endif
 
@@ -346,16 +359,36 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
             %(dunder_main_package)s
         );
 #elif %(is_package)s
-        UPDATE_STRING_DICT0(tstate,
-            moduledict_%(module_identifier)s,
-            (Nuitka_StringObject *)const_str_plain___package__,
-            GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)const_str_plain___name__)
-        );
+        {
+            PyObject *module_name = GET_STRING_DICT_VALUE1(
+                tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___name__
+            );
+
+            CHECK_OBJECT(module_name);
+
+            UPDATE_STRING_DICT1(tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___package__,
+                module_name
+            );
+        }
 #else
         {
-            PyObject *parent_name = makeParentModuleName(
-                GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)const_str_plain___name__)
+            PyObject *module_name = GET_STRING_DICT_VALUE1(
+                tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___name__
             );
+
+            CHECK_OBJECT(module_name);
+
+            PyObject *parent_name = Nuitka_MakeModulePackageName(
+                &entry_%(module_identifier)s,
+                module_name
+            );
+            Py_DECREF(module_name);
 
             if (parent_name != NULL) {
                 UPDATE_STRING_DICT1(tstate,
@@ -419,6 +452,8 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
     }
 #endif
 #endif
+
+    Py_DECREF(module_loader);
 
 %(temps_decl)s
 

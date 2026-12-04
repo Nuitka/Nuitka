@@ -199,6 +199,13 @@ extern void registerMetaPathBasedLoader(struct Nuitka_MetaPathBasedLoaderEntry *
 extern void Nuitka_LoaderEntryName(struct Nuitka_MetaPathBasedLoaderEntry const *entry, char *buffer,
                                    size_t buffer_size);
 
+/* Compute the runtime "__package__" value for a non-package module from its
+ * parent loader entry or runtime module name. Returns a new reference, or NULL
+ * on Python 2 for top-level modules.
+ */
+extern PyObject *Nuitka_MakeModulePackageName(struct Nuitka_MetaPathBasedLoaderEntry const *entry,
+                                              PyObject *module_name);
+
 /* Check if a module name matches a loader entry. When "m_compare_name" is
  * non-NULL it is invoked with "m_name"; otherwise the runtime name is produced
  * via "Nuitka_LoaderEntryName" and compared with "strcmp".
@@ -209,6 +216,7 @@ extern bool Nuitka_LoaderEntryCompareName(struct Nuitka_MetaPathBasedLoaderEntry
 // namespace they are loaded into.
 #if _NUITKA_MODULE_MODE
 extern char const *getMetaPathBasedLoaderModuleRoot(void);
+extern char const *getMetaPathBasedLoaderModuleRootLeaf(void);
 extern void updateMetaPathBasedLoaderModuleRoot(char const *module_root_name);
 extern void getModuleNameWithPackageLoadedPrefix(char *buffer, size_t buffer_size, char const *name);
 #endif
