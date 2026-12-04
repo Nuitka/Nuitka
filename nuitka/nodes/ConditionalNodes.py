@@ -404,41 +404,38 @@ branches.""" % self.conditional_kind,
             and not right.mayRaiseExceptionBool(BaseException)
         )
 
-        if truth_value is self.isExpressionConditionalOr():
-            if right_is_pure:
-                result = wrapExpressionWithSideEffects(
-                    new_node=makeConstantReplacementNode(
-                        constant=truth_value, node=right, user_provided=False
-                    ),
-                    old_node=self,
-                    side_effects=(
-                        ExpressionBuiltinBool(
-                            value=self.subnode_left,
-                            source_ref=self.subnode_left.getSourceReference(),
-                        ),
-                    ),
-                )
-
-                return (
-                    truth_value,
-                    result,
-                    "Predicted right hand side of '%s' to be %s."
-                    % (self.conditional_kind, "true" if truth_value else "false"),
-                )
-
+        if not right_is_pure:
             return None, None, None
 
-        # TODO: There are no side effects after something else, which
-        # would be needed, but for constant values, this works well.
-        if right_is_pure:
+        if truth_value is self.isExpressionConditionalOr():
+            result = wrapExpressionWithSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=truth_value, node=right, user_provided=False
+                ),
+                old_node=self,
+                side_effects=(
+                    ExpressionBuiltinBool(
+                        value=self.subnode_left,
+                        source_ref=self.subnode_left.getSourceReference(),
+                    ),
+                ),
+            )
+
             return (
-                self.subnode_left.getTruthValue(),
-                self.subnode_left,
+                truth_value,
+                result,
                 "Predicted right hand side of '%s' to be %s."
                 % (self.conditional_kind, "true" if truth_value else "false"),
             )
 
-        return None, None, None
+        # TODO: There are no side effects after something else, which
+        # would be needed, but for constant values, this works well.
+        return (
+            self.subnode_left.getTruthValue(),
+            self.subnode_left,
+            "Predicted right hand side of '%s' to be %s."
+            % (self.conditional_kind, "true" if truth_value else "false"),
+        )
 
     def mayRaiseExceptionBool(self, exception_type):
         if self.subnode_left.mayRaiseExceptionBool(exception_type):

@@ -433,6 +433,20 @@ def generateStatementSequenceCode(statement_sequence, emit, context, allow_none=
     )
 
 
+def getBoolTypeName(expression):
+    """Get the C type name to hold a boolean value of 'expression'.
+
+    Notes:
+        'nuitka_bool' is used when truth checking can raise, as plain 'bool'
+        cannot represent the exception state.
+    """
+
+    if expression.mayRaiseExceptionBool(BaseException):
+        return "nuitka_bool"
+
+    return "bool"
+
+
 def decideConversionCheckNeeded(to_name, expression):
     if to_name.c_type == "nuitka_bool":
         conversion_check = expression.mayRaiseExceptionBool(BaseException)

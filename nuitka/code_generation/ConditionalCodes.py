@@ -9,6 +9,7 @@ Branches, conditions, truth checks.
 from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateExpressionCode,
+    getBoolTypeName,
     promoteBorrowedValuesForExpressionWrites,
 )
 from .Emission import SourceCodeCollector
@@ -21,10 +22,9 @@ from .LabelCodes import getBranchingCode, getGotoCode, getLabelCode
 
 
 def generateConditionCode(condition, emit, context):
-    if condition.mayRaiseExceptionBool(BaseException):
-        compare_name = context.allocateTempName("condition_result", "nuitka_bool")
-    else:
-        compare_name = context.allocateTempName("condition_result", "bool")
+    compare_name = context.allocateTempName(
+        "condition_result", getBoolTypeName(condition)
+    )
 
     generateExpressionCode(
         to_name=compare_name, expression=condition, emit=emit, context=context

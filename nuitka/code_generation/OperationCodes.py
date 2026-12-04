@@ -19,6 +19,7 @@ from .CodeHelpers import (
     decideConversionCheckNeeded,
     doesExpressionWriteVariable,
     generateExpressionCode,
+    getBoolTypeName,
     promoteBorrowedValue,
     withBorrowedValueScope,
 )
@@ -56,49 +57,48 @@ def generateOperationBinaryCode(to_name, expression, emit, context):
 def generateOperationNotCode(to_name, expression, emit, context):
     operand = expression.subnode_operand
 
-    if operand.mayRaiseExceptionBool(BaseException):
-        if operand.getSourceReference() != expression.getCompatibleSourceReference():
-            generateCAPIBoolCode(
-                to_name=to_name,
-                capi="CHECK_IF_TRUE",
-                tstate=False,
-                arg_desc=makeArgDescFromExpression(expression),
-                may_raise=True,
-                inverted=True,
-                source_ref=expression.getCompatibleSourceReference(),
-                emit=emit,
-                context=context,
-            )
-            return
-
-        truth_c_type = "nuitka_bool"
-    else:
-        truth_c_type = "bool"
-
-    if to_name.c_type in ("nuitka_bool", truth_c_type):
-        generateExpressionCode(
-            to_name=to_name, expression=operand, emit=emit, context=context
-        )
-
-        to_name.getCType().emitAssignInplaceNegatedValueCode(
-            to_name=to_name, needs_check=False, emit=emit, context=context
-        )
-    else:
-        operand_name = context.allocateTempName("operand_value", truth_c_type)
-
-        generateExpressionCode(
-            to_name=operand_name, expression=operand, emit=emit, context=context
-        )
-
-        to_name.getCType().emitAssignmentCodeFromBoolCondition(
+    if (
+        operand.mayRaiseExceptionBool(BaseException)
+        and operand.getSourceReference() != expression.getCompatibleSourceReference()
+    ):
+        generateCAPIBoolCode(
             to_name=to_name,
-            condition=(
-                "%s == NUITKA_BOOL_FALSE" % operand_name
-                if truth_c_type == "nuitka_bool"
-                else "!%s" % operand_name
-            ),
+            capi="CHECK_IF_TRUE",
+            tstate=False,
+            arg_desc=makeArgDescFromExpression(expression),
+            may_raise=True,
+            inverted=True,
+            source_ref=expression.getCompatibleSourceReference(),
             emit=emit,
+            context=context,
         )
+    else:
+        truth_c_type = getBoolTypeName(operand)
+
+        if to_name.c_type in ("nuitka_bool", truth_c_type):
+            generateExpressionCode(
+                to_name=to_name, expression=operand, emit=emit, context=context
+            )
+
+            to_name.getCType().emitAssignInplaceNegatedValueCode(
+                to_name=to_name, needs_check=False, emit=emit, context=context
+            )
+        else:
+            operand_name = context.allocateTempName("operand_value", truth_c_type)
+
+            generateExpressionCode(
+                to_name=operand_name, expression=operand, emit=emit, context=context
+            )
+
+            to_name.getCType().emitAssignmentCodeFromBoolCondition(
+                to_name=to_name,
+                condition=(
+                    "%s == NUITKA_BOOL_FALSE" % operand_name
+                    if truth_c_type == "nuitka_bool"
+                    else "!%s" % operand_name
+                ),
+                emit=emit,
+            )
 
 
 def generateOperationUnaryCode(to_name, expression, emit, context):

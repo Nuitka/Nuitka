@@ -14,6 +14,7 @@ from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateChildExpressionsCode,
     generateExpressionCode,
+    getBoolTypeName,
     withObjectCodeTemporaryAssignment,
 )
 from .ErrorCodes import getErrorExitCode
@@ -300,40 +301,39 @@ def generateBuiltinComplex2Code(to_name, expression, emit, context):
 def generateBuiltinBoolCode(to_name, expression, emit, context):
     value = expression.subnode_value
 
-    if value.mayRaiseExceptionBool(BaseException):
-        if value.getSourceReference() != expression.getCompatibleSourceReference():
-            generateCAPIBoolCode(
-                to_name=to_name,
-                capi="CHECK_IF_TRUE",
-                tstate=False,
-                arg_desc=makeArgDescFromExpression(expression),
-                may_raise=True,
-                source_ref=expression.getCompatibleSourceReference(),
-                emit=emit,
-                context=context,
-            )
-            return
-
-        truth_c_type = "nuitka_bool"
-    else:
-        truth_c_type = "bool"
-
-    if to_name.c_type in ("nuitka_bool", truth_c_type):
-        generateExpressionCode(
-            to_name=to_name, expression=value, emit=emit, context=context
-        )
-    else:
-        value_name = context.allocateTempName("value_value", truth_c_type)
-
-        generateExpressionCode(
-            to_name=value_name, expression=value, emit=emit, context=context
-        )
-
-        to_name.getCType().emitAssignmentCodeFromBoolCondition(
+    if (
+        value.mayRaiseExceptionBool(BaseException)
+        and value.getSourceReference() != expression.getCompatibleSourceReference()
+    ):
+        generateCAPIBoolCode(
             to_name=to_name,
-            condition=value_name.getCType().getTruthCheckCode(value_name),
+            capi="CHECK_IF_TRUE",
+            tstate=False,
+            arg_desc=makeArgDescFromExpression(expression),
+            may_raise=True,
+            source_ref=expression.getCompatibleSourceReference(),
             emit=emit,
+            context=context,
         )
+    else:
+        truth_c_type = getBoolTypeName(value)
+
+        if to_name.c_type in ("nuitka_bool", truth_c_type):
+            generateExpressionCode(
+                to_name=to_name, expression=value, emit=emit, context=context
+            )
+        else:
+            value_name = context.allocateTempName("value_value", truth_c_type)
+
+            generateExpressionCode(
+                to_name=value_name, expression=value, emit=emit, context=context
+            )
+
+            to_name.getCType().emitAssignmentCodeFromBoolCondition(
+                to_name=to_name,
+                condition=value_name.getCType().getTruthCheckCode(value_name),
+                emit=emit,
+            )
 
 
 def generateBuiltinBinCode(to_name, expression, emit, context):
