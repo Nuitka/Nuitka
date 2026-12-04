@@ -342,6 +342,7 @@ _stdlib_no_auto_inclusion_list = (
     "profile",
     "cProfile",
     "profiling",
+    "trace",
     "optparse",
     "pdb",
     "site",
@@ -396,6 +397,9 @@ _stdlib_no_auto_inclusion_list = (
     # Distribution and bytecode related stuff
     "plistlib",
     "distutils",
+    "sysconfig",
+    "_aix_support",
+    "_osx_support",
     "compileall",
     "venv",
     "py_compile",
