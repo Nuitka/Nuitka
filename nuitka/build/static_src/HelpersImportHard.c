@@ -80,6 +80,7 @@ PyObject *IMPORT_HARD__IO(void) {
     return module_import_hard__io;
 }
 
+#if PYTHON_VERSION >= 0x300
 PyObject *IMPORT_HARD_BUILTINS(void) {
     static PyObject *module_import_hard_builtins = NULL;
 
@@ -96,6 +97,7 @@ PyObject *IMPORT_HARD_BUILTINS(void) {
 
     return module_import_hard_builtins;
 }
+#endif
 
 PyObject *IMPORT_HARD_CTYPES(void) {
     static PyObject *module_import_hard_ctypes = NULL;

@@ -103,7 +103,7 @@ hard_modules_version = {
     "pathlib._abc": (0x3D0, None, None),
     "pathlib._local": (0x3D0, None, None),
     "ctypes.wintypes": (None, None, "win32"),
-    "builtin": (0x300, None, None),
+    "builtins": (0x300, None, None),
     "sysconfig": (0x270, None, None),
     "unittest.mock": (0x300, None, None),
 }
