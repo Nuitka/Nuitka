@@ -206,8 +206,7 @@ def detectFunctionBodyKind(nodes, start_value=None):
                 if name in ("name", "body", "comparators"):
                     pass
                 elif name == "elt":
-                    if python_version >= 0x3B0:
-                        _check(field)
+                    _check(field)
                 elif name == "generators":
                     if python_version < 0x3B0:
                         _check(field[0].iter)
@@ -221,9 +220,8 @@ def detectFunctionBodyKind(nodes, start_value=None):
                 if name in ("name", "body", "comparators"):
                     pass
                 elif name in ("key", "value"):
-                    if python_version >= 0x3B0:
-                        if field is not None:
-                            _check(field)
+                    if field is not None:
+                        _check(field)
                 elif name == "generators":
                     if python_version < 0x3B0:
                         _check(field[0].iter)
