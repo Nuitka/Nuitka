@@ -225,6 +225,15 @@ def runOnefileCompressor(
             os.path.join(os.path.dirname(__file__), "..", "tools", "onefile_compressor")
         )
 
+        if not os.path.isfile(os.path.join(onefile_compressor_path, "__main__.py")):
+            return onefile_logger.sysexit(
+                """\
+Error, the onefile compressor is missing from the Nuitka installation at '%s'. \
+This can happen when Nuitka is changed while a compilation is running, e.g. by \
+an update. Please re-install Nuitka and re-run the compilation."""
+                % onefile_compressor_path
+            )
+
         mapping = {
             "NUITKA_PACKAGE_HOME": os.path.dirname(
                 os.path.abspath(sys.modules["nuitka"].__path__[0])
@@ -239,23 +248,38 @@ def runOnefileCompressor(
         )
 
         with withEnvironmentVarsOverridden(mapping):
-            subprocess.check_call(
-                [
-                    compressor_python.getPythonExe(),
-                    onefile_compressor_path,
-                    dist_dir,
-                    getExternalUsePath(onefile_output_filename, only_dirname=True),
-                    start_binary,
-                    str(hasOnefilePayloadMainEntry()),
-                    str(file_checksums),
-                    str(states.is_debug),
-                    str(win_path_sep),
-                    str(isLowMemory()),
-                    str(getJobLimit()),
-                    expected_files_filename,
-                ],
-                shell=False,
-            )
+            try:
+                subprocess.check_call(
+                    [
+                        compressor_python.getPythonExe(),
+                        onefile_compressor_path,
+                        dist_dir,
+                        getExternalUsePath(onefile_output_filename, only_dirname=True),
+                        start_binary,
+                        str(hasOnefilePayloadMainEntry()),
+                        str(file_checksums),
+                        str(states.is_debug),
+                        str(win_path_sep),
+                        str(isLowMemory()),
+                        str(getJobLimit()),
+                        expected_files_filename,
+                    ],
+                    shell=False,
+                )
+            except OSError:
+                return onefile_logger.sysexit(
+                    "Error, failed to execute the onefile compressor with '%s'."
+                    % compressor_python.getPythonExe()
+                )
+            except subprocess.CalledProcessError as e:
+                return onefile_logger.sysexit(
+                    """\
+Error, the onefile compressor failed with exit status %d. This can happen when \
+anti-virus software prevents it from running, or when the Nuitka installation \
+is changed while a compilation is running, e.g. by an update. Please re-run \
+the compilation without modifying Nuitka, and report a bug if this persists."""
+                    % e.returncode
+                )
 
 
 def packDistFolderToOnefileBootstrap(onefile_output_filename, dist_dir, start_binary):
