@@ -95,6 +95,7 @@ hard_modules_version = {
     "typing": (0x350, None, None),
     "_frozen_importlib": (0x300, None, None),
     "_frozen_importlib_external": (0x350, None, None),
+    "importlib": (0x270, None, None),
     "importlib.resources": (0x370, None, None),
     "importlib.metadata": (0x380, None, None),
     "importlib.util": (0x300, None, None),

@@ -239,6 +239,7 @@ PyObject *IMPORT_HARD_IMP(void) {
 }
 #endif
 
+#if PYTHON_VERSION >= 0x270
 PyObject *IMPORT_HARD_IMPORTLIB(void) {
     static PyObject *module_import_hard_importlib = NULL;
 
@@ -255,6 +256,7 @@ PyObject *IMPORT_HARD_IMPORTLIB(void) {
 
     return module_import_hard_importlib;
 }
+#endif
 
 #if PYTHON_VERSION >= 0x380
 PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void) {
