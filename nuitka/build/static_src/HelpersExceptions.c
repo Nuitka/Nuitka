@@ -39,11 +39,10 @@ void SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED(char const *format, PyObject
             Py_DECREF(qualified_name);
             return;
         }
-
-        Py_DECREF(qualified_name);
-    } else {
-        CLEAR_ERROR_OCCURRED(tstate);
     }
+
+    Py_XDECREF(qualified_name);
+    CLEAR_ERROR_OCCURRED(tstate);
 #endif
 
     SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_TypeError, format, Py_TYPE(mistyped)->tp_name);
@@ -54,24 +53,30 @@ void SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2(char const *format, PyObjec
     PyThreadState *tstate = PyThreadState_GET();
 
     PyObject *qualified_name1 = Nuitka_PyType_GetFullyQualifiedName(Py_TYPE(mistyped1));
-    PyObject *qualified_name2 = Nuitka_PyType_GetFullyQualifiedName(Py_TYPE(mistyped2));
 
-    if (qualified_name1 != NULL && PyUnicode_Check(qualified_name1) && qualified_name2 != NULL &&
-        PyUnicode_Check(qualified_name2)) {
+    if (qualified_name1 != NULL && PyUnicode_Check(qualified_name1)) {
         char const *name1 = PyUnicode_AsUTF8(qualified_name1);
-        char const *name2 = PyUnicode_AsUTF8(qualified_name2);
 
-        if (name1 != NULL && name2 != NULL) {
-            SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, format, name1, name2);
+        if (name1 != NULL) {
+            PyObject *qualified_name2 = Nuitka_PyType_GetFullyQualifiedName(Py_TYPE(mistyped2));
 
-            Py_DECREF(qualified_name1);
-            Py_DECREF(qualified_name2);
-            return;
+            if (qualified_name2 != NULL && PyUnicode_Check(qualified_name2)) {
+                char const *name2 = PyUnicode_AsUTF8(qualified_name2);
+
+                if (name2 != NULL) {
+                    SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, format, name1, name2);
+
+                    Py_DECREF(qualified_name1);
+                    Py_DECREF(qualified_name2);
+                    return;
+                }
+            }
+
+            Py_XDECREF(qualified_name2);
         }
     }
 
     Py_XDECREF(qualified_name1);
-    Py_XDECREF(qualified_name2);
     CLEAR_ERROR_OCCURRED(tstate);
 #endif
 
@@ -184,22 +189,25 @@ error:
                          "while normalizing an exception");
     }
 
-    initial_tb = *tb;
+    PyTracebackObject *dummy_tb = NULL;
+    PyTracebackObject **tb_ptr = tb != NULL ? tb : &dummy_tb;
+    initial_tb = *tb_ptr;
 
     struct Nuitka_ExceptionPreservationItem exception_state;
     FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
 
-    ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(&exception_state, exc, val, tb);
+    ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(&exception_state, exc, val, tb_ptr);
     RELEASE_ERROR_OCCURRED_STATE(&exception_state);
 
     assert(*exc != NULL);
     if (initial_tb != NULL) {
-        if (*tb == NULL) {
-            *tb = initial_tb;
+        if (*tb_ptr == NULL) {
+            *tb_ptr = initial_tb;
         } else {
             Py_DECREF(initial_tb);
         }
     }
+    Py_XDECREF(dummy_tb);
     if (recursion_depth >= 32 + 2) {
         if (EXCEPTION_MATCH_BOOL_SINGLE(tstate, *exc, PyExc_MemoryError)) {
             Py_FatalError("Cannot recover from MemoryErrors while normalizing exceptions.");
@@ -266,27 +274,31 @@ error:
 
     Py_DECREF(type);
     Py_DECREF(value);
-    PyTracebackObject *initial_tb = *tb;
+    PyTracebackObject *dummy_tb = NULL;
+    PyTracebackObject **tb_ptr = tb != NULL ? tb : &dummy_tb;
+    PyTracebackObject *initial_tb = *tb_ptr;
 
     struct Nuitka_ExceptionPreservationItem exception_state;
     FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
 
-    ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(&exception_state, exc, val, tb);
+    ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(&exception_state, exc, val, tb_ptr);
     RELEASE_ERROR_OCCURRED_STATE(&exception_state);
 
     if (initial_tb != NULL) {
-        if (*tb == NULL) {
-            *tb = initial_tb;
+        if (*tb_ptr == NULL) {
+            *tb_ptr = initial_tb;
         } else {
             Py_DECREF(initial_tb);
         }
     }
 
 #if PYTHON_VERSION >= 0x380
-    _PyErr_NormalizeException(tstate, exc, val, (PyObject **)tb);
+    _PyErr_NormalizeException(tstate, exc, val, (PyObject **)tb_ptr);
 #else
-    PyErr_NormalizeException(exc, val, (PyObject **)tb);
+    PyErr_NormalizeException(exc, val, (PyObject **)tb_ptr);
 #endif
+
+    Py_XDECREF(dummy_tb);
 }
 
 #endif
