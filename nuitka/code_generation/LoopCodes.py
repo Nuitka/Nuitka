@@ -12,6 +12,7 @@ See Developer Manual for how the CPython loops are mapped to these nodes.
 """
 
 from .CodeHelpers import generateStatementSequenceCode
+from .Emission import SourceCodeCollector
 from .ErrorCodes import getErrorExitBoolCode
 from .ExceptionCodes import getExceptionUnpublishedReleaseCode
 from .LabelCodes import getGotoCode, getLabelCode
@@ -58,6 +59,11 @@ def _releasePendingReturnValueCode(emit, context):
 def generateLoopCode(statement, emit, context):
     loop_start_label = context.allocateLabel("loop_start")
 
+    # A "continue" must pass the threading check too, otherwise a loop whose
+    # iterations all continue never lets another thread stop the world, e.g.
+    # for the garbage collector without the GIL, and all threads hang.
+    loop_continue_label = context.allocateLabel("loop_continue")
+
     if not statement.isStatementAborting():
         loop_end_label = context.allocateLabel("loop_end")
     else:
@@ -66,17 +72,26 @@ def generateLoopCode(statement, emit, context):
     getLabelCode(loop_start_label, emit)
 
     old_loop_break = context.setLoopBreakTarget(loop_end_label)
-    old_loop_continue = context.setLoopContinueTarget(loop_start_label)
+    old_loop_continue = context.setLoopContinueTarget(loop_continue_label)
+
+    body_emit = SourceCodeCollector()
 
     generateStatementSequenceCode(
         statement_sequence=statement.subnode_loop_body,
         allow_none=True,
-        emit=emit,
+        emit=body_emit,
         context=context,
     )
 
+    for code in body_emit:
+        emit(code)
+
     context.setLoopBreakTarget(old_loop_break)
     context.setLoopContinueTarget(old_loop_continue)
+
+    # Unused labels are compiler warnings.
+    if "goto %s;" % loop_continue_label in "\n".join(body_emit):
+        getLabelCode(loop_continue_label, emit)
 
     # Note: We are using the wrong line here, but it's an exception, it's unclear what line it would be anyway.
     with context.withCurrentSourceCodeReference(statement.getSourceReference()):
