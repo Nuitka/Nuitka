@@ -10,7 +10,7 @@ know how to handle these.
 import os
 import sys
 
-from nuitka.Constants import TargetVersionInfo, isConstant
+from nuitka.Constants import TargetVersionInfo
 from nuitka.nodes.BuiltinOpenNodes import makeBuiltinOpenRefNode
 from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantSysVersionInfoRef,
@@ -20,7 +20,6 @@ from nuitka.nodes.HardImportNodes import getHardImportNodeClasses
 from nuitka.nodes.SysModulesNodes import makeExpressionSysModulesRef
 from nuitka.options.Options import shallMakeModule
 from nuitka.PythonVersions import getFutureModuleKeys, python_version
-from nuitka.States import states
 from nuitka.targets.Targets import (
     TargetCompileTimeEvaluationNotAvailable,
     getTargetSpecification,
@@ -91,7 +90,6 @@ hard_modules = hard_modules | hard_modules_non_stdlib
 
 hard_modules_version = {
     "imp": (None, 0x300, None),
-    "cStringIO": (None, 0x300, None),
     "typing": (0x350, None, None),
     "_frozen_importlib": (0x300, None, None),
     "_frozen_importlib_external": (0x350, None, None),
@@ -272,27 +270,6 @@ if not shallMakeModule():
 module_typing_trust = {
     "TYPE_CHECKING": trust_constant,
 }
-
-
-def makeTypingModuleTrust():
-    result = {}
-
-    if python_version >= 0x350:
-        import typing
-
-        constant_typing_values = ("TYPE_CHECKING", "Text")
-        for name in typing.__all__:
-            if name not in constant_typing_values:
-                trust = trust_exist
-                if states.is_debug:
-                    assert not isConstant(getattr(typing, name))
-            else:
-                trust = trust_constant
-                if states.is_debug:
-                    assert isConstant(getattr(typing, name))
-
-            result[name] = trust
-
 
 module_os_trust = {
     "name": trust_constant,
