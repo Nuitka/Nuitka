@@ -5425,14 +5425,12 @@
     - depends:
         - 'pyarrow.vendored.version'
 
-- module-name: 'pyarrow.vendored.docscrape' # checksum: b2d4bca8
+- module-name: 'pyarrow.vendored.docscrape' # checksum: d9f69a05
   anti-bloat:
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    - description: 'workaround for MSVC bug with scipy docscrape 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
       bloat-mode-overrides:
         'pydoc': 'allow'
 
@@ -7034,14 +7032,14 @@
     - depends:
         - 'scipy._cyutility'
 
-- module-name: 'scipy._lib._docscrape' # checksum: e4a58ca7
+- module-name: 'scipy._lib._docscrape' # checksum: d9f69a05
   anti-bloat:
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    - description: 'workaround for MSVC bug with scipy 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
 - module-name: 'scipy._lib._numpy_compat' # checksum: f9c8c20b
   anti-bloat:
@@ -7222,16 +7220,15 @@
       bloat-mode-overrides:
         'pydoc': 'allow'
 
-- module-name: 'seaborn.external.docscrape' # checksum: f18b6919
+- module-name: 'seaborn.external.docscrape' # checksum: d9f69a05
   anti-bloat:
     # TODO: Keep the same as 'scipy._lib._docscrape' module
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    # TODO: Keep the same as 'scipy._lib._docscrape' module
-    - description: 'workaround for MSVC bug with scipy docscrape 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
 - module-name: 'seedir.printing' # checksum: a69f5267
   data-files:
@@ -7948,6 +7945,16 @@
   implicit-imports:
     - depends:
         - 'sklearn.externals.joblib'
+
+- module-name: 'sklearn.externals._numpydoc.docscrape' # checksum: d9f69a05
+  anti-bloat:
+    # TODO: Keep the same as 'scipy._lib._docscrape' module
+    - description: 'remove sphinx reference'
+      replacements_plain:
+        "if 'sphinx' in sys.modules:": 'if False:'
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
 - module-name: 'sklearn.externals.array_api_compat.cupy' # checksum: 83e9f327
   implicit-imports:
