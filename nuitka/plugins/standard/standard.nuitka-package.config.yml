@@ -1400,13 +1400,17 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'deepspeed' # checksum: 5af29274
+- module-name: 'deepspeed' # checksum: 175562bf
   anti-bloat:
     - description: 'remove setuptools usage via triton'
       no-auto-follow:
         'triton': 'ignore'
         'torch.utils.cpp_extension': 'ignore'
       when: 'not use_setuptools'
+  implicit-imports:
+    - depends:
+        # Discovered at runtime with 'pkgutil.iter_modules' and imported with 'importlib'.
+        - 'deepspeed.ops.op_builder.*'
 
 - module-name: 'delphifmx' # checksum: f818d46e
   dlls:
