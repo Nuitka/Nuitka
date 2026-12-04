@@ -582,6 +582,67 @@ def dictTruthHashingSideEffects():
         d = {key: 1}
         return state[0], len(d)
 
+    def multiPairRuntimeDictOrder():
+        return {
+            OrderedHashKey("m1"): valueSide("m1"),
+            OrderedHashKey("m2"): valueSide("m2"),
+        }
+
+    def multiPairRuntimeLaterRaise():
+        return {
+            OrderedHashKey("r1"): valueSide("r1"),
+            "r2": raiseValue(),
+        }
+
+    def multiPairHashMutatesLaterBorrowed():
+        box = ["before"]
+
+        class RebindKey(object):
+            def __hash__(self):
+                box[0] = "after"
+                return 1
+
+        k = RebindKey()
+        val = box[0]
+        d = {k: 1, "second": val}
+        return d["second"], box[0]
+
+    def nestedMultiPairError():
+        return {
+            OrderedHashKey("outer"): {
+                OrderedHashKey("inner"): valueSide("inner"),
+                []: 1,
+            },
+            "last": 2,
+        }
+
+    def nestedOuterFail():
+        return {
+            OrderedHashKey("outer"): {OrderedHashKey("inner"): 1},
+            []: 2,
+        }
+
+    def nonRaisingStagedDict(value):
+        key = "x" if value is None else "y"
+        return {key: 1, "z": 2}
+
+    def unhashableNotLastOrder():
+        return {1: valueSide("a"), []: valueSide("b"), 3: valueSide("c")}
+
+    def unhashableNotLastLaterRaise():
+        return {
+            1: valueSide("a"),
+            []: valueSide("b"),
+            1 // 0: 0,  # pylint: disable=division-by-zero
+        }
+
+    def sideEffectsEarlyRaisePath():
+        return {
+            1: valueSide("e1"),
+            2: 1 // 0,  # pylint: disable=division-by-zero
+            []: 3,
+        }
+
     for name, fn in (
         ("notDict", notDict),
         ("boolDict", boolDict),
@@ -638,9 +699,92 @@ def dictTruthHashingSideEffects():
     except ZeroDivisionError:
         print("laterPairDivZeroOrder raised ZeroDivisionError:", events)
     print("dictHashMutatesTrackedList:", dictHashMutatesTrackedList())
+    del events[:]
+    print("multiPairRuntimeDictOrder:", len(multiPairRuntimeDictOrder()), events)
+    del events[:]
+    try:
+        multiPairRuntimeLaterRaise()
+    except ValueError:
+        print("multiPairRuntimeLaterRaise raised ValueError:", events)
+    print("multiPairHashMutatesLaterBorrowed:", multiPairHashMutatesLaterBorrowed())
+    del events[:]
+    try:
+        nestedMultiPairError()
+    except TypeError:
+        print("nestedMultiPairError raised TypeError:", events)
+    del events[:]
+    try:
+        nestedOuterFail()
+    except TypeError:
+        print("nestedOuterFail raised TypeError:", events)
+    print("nonRaisingStagedDict:", nonRaisingStagedDict(None), nonRaisingStagedDict(1))
+    del events[:]
+    try:
+        1 // 0
+    except ZeroDivisionError:
+        try:
+            {OrderedHashKey("except"): 1, []: 2}
+        except TypeError:
+            print("stagedDictInExcept raised TypeError:", events)
+    del events[:]
+    try:
+        unhashableNotLastOrder()
+    except TypeError:
+        print("unhashableNotLastOrder raised TypeError:", events)
+    del events[:]
+    try:
+        unhashableNotLastLaterRaise()
+    except Exception as e:
+        print("unhashableNotLastLaterRaise:", type(e).__name__, events)
+    del events[:]
+    try:
+        sideEffectsEarlyRaisePath()
+    except Exception as e:
+        print("sideEffectsEarlyRaisePath:", type(e).__name__, events)
 
 
 dictTruthHashingSideEffects()
+
+
+g_dict_borrowed_val = None
+
+
+def dictHashClearsBorrowedGlobal():
+    global g_dict_borrowed_val  # pylint: disable=global-statement
+
+    class ClearingKey(object):
+        def __hash__(self):
+            global g_dict_borrowed_val  # pylint: disable=global-statement
+            g_dict_borrowed_val = None
+            return 1
+
+    class CollidingEqKey(object):
+        def __hash__(self):
+            return hash("const")
+
+        def __eq__(self, other):
+            global g_dict_borrowed_val  # pylint: disable=global-statement
+            g_dict_borrowed_val = None
+            return False
+
+    g_dict_borrowed_val = ["single_alive"]
+    d1 = {ClearingKey(): g_dict_borrowed_val}
+
+    g_dict_borrowed_val = ["multi_alive"]
+    d2 = {ClearingKey(): g_dict_borrowed_val, 1: 2}
+
+    g_dict_borrowed_val = ["colliding_alive"]
+    d3 = {CollidingEqKey(): 1, "const": g_dict_borrowed_val}
+
+    print(
+        "dictHashClearsBorrowedGlobal:",
+        list(d1.values()),
+        [v for v in d2.values() if isinstance(v, list)],
+        d3["const"],
+    )
+
+
+dictHashClearsBorrowedGlobal()
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

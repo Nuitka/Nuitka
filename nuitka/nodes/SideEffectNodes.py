@@ -47,6 +47,7 @@ class ExpressionSideEffects(ChildrenExpressionSideEffectsMixin, ExpressionBase):
                     expression = self.subnode_expression
                     expression.finalize()
 
+                    self.setChildSideEffects(tuple(new_side_effects))
                     self.setChildExpression(side_effect)
 
                     return (

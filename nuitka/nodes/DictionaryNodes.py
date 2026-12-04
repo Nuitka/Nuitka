@@ -202,17 +202,10 @@ Removed sequence creation for unused sequence.""",
             pair.onContentEscapes(trace_collection)
 
 
-def _extractPriorPairSideEffects(pairs, stop_pair):
-    prior_pairs = []
-
-    for pair2 in pairs:
-        if pair2 is stop_pair:
-            break
-
+def _extractPriorPairSideEffects(prior_pairs):
+    for pair2 in prior_pairs:
         if pair2.mayKeyHaveHashSideEffects():
             return None
-
-        prior_pairs.append(pair2)
 
     if len(prior_pairs) >= 2:
         for pair2 in prior_pairs:
@@ -242,14 +235,17 @@ def _makeUnhashableKeyRaise(pairs, pair):
 
     need_runtime_key_type = python_version >= 0x3E0 and key_type_name is None
 
-    if (
-        need_runtime_key_type
-        and key.mayHaveSideEffects()
-        and pair.subnode_value.mayHaveSideEffects()
+    pair_index = pairs.index(pair)
+    prior_pairs = pairs[:pair_index]
+    later_pairs = pairs[pair_index + 1 :]
+
+    if need_runtime_key_type and (
+        later_pairs
+        or (key.mayHaveSideEffects() and pair.subnode_value.mayHaveSideEffects())
     ):
         return None
 
-    side_effects = _extractPriorPairSideEffects(pairs=pairs, stop_pair=pair)
+    side_effects = _extractPriorPairSideEffects(prior_pairs=prior_pairs)
 
     if side_effects is None:
         return None
@@ -262,6 +258,11 @@ def _makeUnhashableKeyRaise(pairs, pair):
     else:
         side_effects.extend(key.extractSideEffects())
         side_effects.extend(pair.subnode_value.extractSideEffects())
+
+        # Since Python 3.5, dict displays evaluate all later pairs before
+        # hashing any key.
+        for pair2 in later_pairs:
+            side_effects.extend(pair2.extractSideEffects())
 
     if need_runtime_key_type:
         result = makeRaiseExceptionExpressionFromTemplate(
