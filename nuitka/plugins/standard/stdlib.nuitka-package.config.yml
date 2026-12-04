@@ -4,11 +4,11 @@
 # yamllint disable rule:comments
 # too many spelling things, spell-checker: disable
 ---
-- module-name: '_ctypes' # checksum: 65b980ed
+- module-name: '_ctypes' # checksum: b8e03901
   implicit-imports:
     - depends:
         - 'ctypes._layout'
-      when: 'not has_builtin_module("_ctypes")'
+      when: 'python314_or_higher and not has_builtin_module("_ctypes")'
 
 - module-name: '_curses_panel' # checksum: c9b072ec
   implicit-imports:
@@ -69,7 +69,7 @@
         '_crypt module was not built as part of CPython': '_crypt module was not included, used --include-module=_crypt'
       when: 'not has_builtin_module("_crypt")'
 
-- module-name: 'ctypes' # checksum: e3be506d
+- module-name: 'ctypes' # checksum: 6f1cf90c
   anti-bloat:
     - description: 'remove comtypes dependency'
       no-auto-follow:
@@ -85,7 +85,7 @@
   implicit-imports:
     - depends:
         - 'ctypes._layout'
-      when: 'has_builtin_module("_ctypes")'
+      when: 'python314_or_higher and has_builtin_module("_ctypes")'
 
 - module-name: 'ctypes.util' # checksum: 820d21fd
   anti-bloat:
