@@ -7,6 +7,7 @@ Plugin author documentation and hook contracts live on 'NuitkaPluginBase' in
 'PluginBase'.
 """
 
+import ast
 import fnmatch
 import inspect
 import os
@@ -88,6 +89,7 @@ active_plugins_with_decide_assertions = []
 active_plugins_with_decide_bytecode_line_numbers = []
 active_plugins_with_decide_bytecode_column_numbers = []
 active_plugins_with_decide_needs_frame_locals_proxy = []
+active_plugins_with_frozen_module_ast = []
 active_plugins_with_function_body_parsing = []
 active_plugins_with_class_body_parsing = []
 active_plugins_with_variable_constant_value = []
@@ -203,6 +205,7 @@ def _addActivePlugin(plugin_class, args):
             "decideNeedsFrameLocalsProxy",
             active_plugins_with_decide_needs_frame_locals_proxy,
         ),
+        ("onFrozenModuleAst", active_plugins_with_frozen_module_ast),
         ("onFunctionBodyParsing", active_plugins_with_function_body_parsing),
         ("onClassBodyParsing", active_plugins_with_class_body_parsing),
         ("getVariableConstantValue", active_plugins_with_variable_constant_value),
@@ -1402,6 +1405,21 @@ through implicit import by '%s' plugin encountered."""
                 assert type(source_code) is str
 
         return source_code, contributing_plugins
+
+    @staticmethod
+    @counted_plugin_method
+    def onFrozenModuleAst(module_name, source_filename, is_package, tree):
+        assert type(module_name) is ModuleName
+        assert isinstance(tree, ast.Module), tree
+
+        for plugin in active_plugins_with_frozen_module_ast:
+            with withPluginModuleNameProblemReporting(plugin, module_name):
+                plugin.onFrozenModuleAst(
+                    module_name=module_name,
+                    source_filename=source_filename,
+                    is_package=is_package,
+                    tree=tree,
+                )
 
     @staticmethod
     @counted_plugin_method
