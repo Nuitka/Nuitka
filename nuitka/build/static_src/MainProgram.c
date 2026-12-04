@@ -1087,8 +1087,6 @@ static void setStdFileHandleNumber(PyThreadState *tstate, DWORD std_handle_id, P
         return;
     }
 
-    // Casting from long to handle gives warnings if not using a suitable
-    // sized integer type in between.
     if (std_handle_id != STD_INPUT_HANDLE) {
         HANDLE os_handle = (HANDLE)_get_osfhandle((int)file_number);
 
