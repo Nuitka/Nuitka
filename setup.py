@@ -201,9 +201,6 @@ package_data = {
         "inline_copy/zlib/LICENSE",
         "inline_copy/zlib/*.h",
         "inline_copy/zlib/*.c",
-        "inline_copy/hmac_sha256/LICENSE.txt",
-        "inline_copy/hmac_sha256/*.h",
-        "inline_copy/hmac_sha256/*.c",
         "inline_copy/python_hacl/LICENSE.txt",
         "inline_copy/python_hacl/hacl_312/*.h",
         "inline_copy/python_hacl/hacl_312/*.c",
@@ -235,7 +232,7 @@ package_data = {
 }
 
 
-data_files = []
+cmdclass = {}
 try:
     import distutils.util
 except ImportError:
@@ -516,7 +513,7 @@ Python compiler with full language support and CPython compatibility""",
     },
     zip_safe=False,
     scripts=scripts,
-    data_files=data_files,
+    cmdclass=cmdclass,
     entry_points={
         "distutils.commands": [
             "bdist_nuitka = \
