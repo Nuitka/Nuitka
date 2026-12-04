@@ -11,6 +11,7 @@ from .CodeHelpers import (
     generateChildExpressionsCode,
     generateExpressionCode,
     promoteBorrowedValue,
+    promoteBorrowedValueForControlFlowEscape,
     withBorrowedValueScope,
     withCleanupFinally,
     withObjectCodeTemporaryAssignment,
@@ -30,12 +31,142 @@ def generateSetCreationCode(to_name, expression, emit, context):
         )
 
 
-def _generateSetCreationCode(to_name, expression, emit, context):
-    element_name = context.allocateTempName("set_element")
+def _elementMayEscapeOnSetAdd(element, element_count):
+    if (
+        element.isKnownToBeHashable() is not True
+        or element.getTypeShape().hasShapeSlotHashCode() is not False
+    ):
+        return True
 
+    return element_count > 1 and not element.isCompileTimeConstant()
+
+
+def _generateStagedSetElementsCode(elements, reverse_insertion, emit, context):
+    element_count = len(elements)
+    element_names = []
+    any_may_escape = any(
+        _elementMayEscapeOnSetAdd(element, element_count) for element in elements
+    )
+    earlier_may_escape = False
+
+    for count, element in enumerate(elements, 1):
+        element_name = context.allocateTempName("set_element_%d" % count)
+        element_names.append(element_name)
+
+        if _elementMayEscapeOnSetAdd(element, element_count):
+            earlier_may_escape = True
+
+        generateExpressionCode(
+            to_name=element_name, expression=element, emit=emit, context=context
+        )
+        if count < element_count:
+            promoteBorrowedValue(
+                value_name=element_name,
+                later_expressions=elements[count:],
+                emit=emit,
+                context=context,
+            )
+
+        if (reverse_insertion and any_may_escape) or (
+            not reverse_insertion and earlier_may_escape
+        ):
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=element_name, emit=emit, context=context
+            )
+
+    staged_cleanup = []
+    for element_name in element_names:
+        if context.needsCleanup(element_name):
+            context.removeCleanupTempName(element_name)
+            staged_cleanup.append(element_name)
+
+    return element_names, staged_cleanup
+
+
+def _emitSetAddElementCode(result_name, element, element_name, emit, context):
+    res_name = context.getIntResName()
+
+    emit("%s = PySet_Add(%s, %s);" % (res_name, result_name, element_name))
+
+    getErrorExitBoolCode(
+        condition="%s != 0" % res_name,
+        needs_check=not element.isKnownToBeHashable(),
+        emit=emit,
+        context=context,
+    )
+
+    if context.needsCleanup(element_name):
+        emit("Py_DECREF(%s);" % element_name)
+        context.removeCleanupTempName(element_name)
+
+    context.unregisterBorrowedValue(element_name)
+
+
+def _generateStagedSetCreationCode(
+    to_name, expression, reverse_insertion, emit, context
+):
+    elements = expression.subnode_elements
+
+    with withObjectCodeTemporaryAssignment(
+        to_name, "set_result", expression, emit, context
+    ) as result_name:
+        element_names, staged_cleanup = _generateStagedSetElementsCode(
+            elements=elements,
+            reverse_insertion=reverse_insertion,
+            emit=emit,
+            context=context,
+        )
+
+        emit("%s = PySet_New(NULL);" % (result_name,))
+        getAssertionCode(result_name, emit)
+
+        with withCleanupFinally(
+            name="set_literal_build" if reverse_insertion else "set_build",
+            release_name=result_name,
+            needs_exception=any(
+                not element.isKnownToBeHashable() for element in elements
+            ),
+            emit=emit,
+            context=context,
+        ) as guarded_emit:
+            for temp_name in staged_cleanup:
+                context.addCleanupTempName(temp_name)
+
+            insertion_order = list(zip(elements, element_names))
+            if reverse_insertion:
+                insertion_order.reverse()
+
+            for element, element_name in insertion_order:
+                _emitSetAddElementCode(
+                    result_name=result_name,
+                    element=element,
+                    element_name=element_name,
+                    emit=guarded_emit,
+                    context=context,
+                )
+
+
+def _generateSetCreationCode(to_name, expression, emit, context):
     elements = expression.subnode_elements
 
     assert elements, expression
+
+    element_count = len(elements)
+
+    # CPython evaluates all set display elements before hashing/inserting any.
+    if element_count > 1 and any(
+        _elementMayEscapeOnSetAdd(element, element_count) for element in elements[:-1]
+    ):
+        _generateStagedSetCreationCode(
+            to_name=to_name,
+            expression=expression,
+            reverse_insertion=False,
+            emit=emit,
+            context=context,
+        )
+        return
+
+    element_name = context.allocateTempName("set_element")
 
     with withObjectCodeTemporaryAssignment(
         to_name, "set_result", expression, emit, context
@@ -43,6 +174,11 @@ def _generateSetCreationCode(to_name, expression, emit, context):
         generateExpressionCode(
             to_name=element_name, expression=elements[0], emit=emit, context=context
         )
+
+        if _elementMayEscapeOnSetAdd(elements[0], element_count):
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=element_name, emit=emit, context=context
+            )
 
         first_element_needs_release = context.needsCleanup(element_name)
         if first_element_needs_release:
@@ -71,23 +207,18 @@ def _generateSetCreationCode(to_name, expression, emit, context):
                         emit=emit,
                         context=context,
                     )
+                    if _elementMayEscapeOnSetAdd(element, element_count):
+                        promoteBorrowedValueForControlFlowEscape(
+                            value_name=element_name, emit=emit, context=context
+                        )
 
-                res_name = context.getIntResName()
-
-                emit("%s = PySet_Add(%s, %s);" % (res_name, result_name, element_name))
-
-                getErrorExitBoolCode(
-                    condition="%s != 0" % res_name,
-                    needs_check=not element.isKnownToBeHashable(),
+                _emitSetAddElementCode(
+                    result_name=result_name,
+                    element=element,
+                    element_name=element_name,
                     emit=emit,
                     context=context,
                 )
-
-                if context.needsCleanup(element_name):
-                    emit("Py_DECREF(%s);" % element_name)
-                    context.removeCleanupTempName(element_name)
-
-                context.unregisterBorrowedValue(element_name)
 
 
 def generateSetLiteralCreationCode(to_name, expression, emit, context):
@@ -99,62 +230,17 @@ def generateSetLiteralCreationCode(to_name, expression, emit, context):
 
 def _generateSetLiteralCreationCode(to_name, expression, emit, context):
     if not needsSetLiteralReverseInsertion():
-        return generateSetCreationCode(to_name, expression, emit, context)
+        return _generateSetCreationCode(
+            to_name=to_name, expression=expression, emit=emit, context=context
+        )
 
-    with withObjectCodeTemporaryAssignment(
-        to_name, "set_result", expression, emit, context
-    ) as result_name:
-        emit("%s = PySet_New(NULL);" % (result_name,))
-        getAssertionCode(result_name, emit)
-
-        elements = expression.subnode_elements
-
-        needs_exception_exit = any(
-            element.mayRaiseException(BaseException) for element in elements
-        ) or any(not element.isKnownToBeHashable() for element in elements)
-
-        with withCleanupFinally(
-            "set_literal_build", result_name, needs_exception_exit, emit, context
-        ) as guarded_emit:
-            emit = guarded_emit
-
-            element_names = []
-
-            for count, element in enumerate(elements, 1):
-                element_name = context.allocateTempName("set_element_%d" % count)
-                element_names.append(element_name)
-
-                generateExpressionCode(
-                    to_name=element_name, expression=element, emit=emit, context=context
-                )
-                if count < len(elements):
-                    promoteBorrowedValue(
-                        value_name=element_name,
-                        later_expressions=elements[count:],
-                        emit=emit,
-                        context=context,
-                    )
-
-            for element, element_name in reversed(list(zip(elements, element_names))):
-                if element.isKnownToBeHashable():
-                    emit("PySet_Add(%s, %s);" % (result_name, element_name))
-                else:
-                    res_name = context.getIntResName()
-
-                    emit(
-                        "%s = PySet_Add(%s, %s);"
-                        % (res_name, result_name, element_name)
-                    )
-
-                    getErrorExitBoolCode(
-                        condition="%s != 0" % res_name, emit=emit, context=context
-                    )
-
-                if context.needsCleanup(element_name):
-                    emit("Py_DECREF(%s);" % element_name)
-                    context.removeCleanupTempName(element_name)
-
-                context.unregisterBorrowedValue(element_name)
+    _generateStagedSetCreationCode(
+        to_name=to_name,
+        expression=expression,
+        reverse_insertion=True,
+        emit=emit,
+        context=context,
+    )
 
 
 def generateSetOperationAddCode(statement, emit, context):

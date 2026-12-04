@@ -99,6 +99,12 @@ def setTruthHashingSideEffects():
         s = {key}
         return state[0], len(s)
 
+    def setDisplayEvalBeforeHash():
+        return {CustomHashKey("ord"), side("after")}
+
+    def setDisplayLaterRaiseBeforeUnhashable():
+        return {[], 1 // 0}  # pylint: disable=division-by-zero
+
     for name, fn in (
         ("notSet", notSet),
         ("boolSet", boolSet),
@@ -137,9 +143,47 @@ def setTruthHashingSideEffects():
         events,
     )
     print("setHashMutatesTrackedList:", setHashMutatesTrackedList())
+    del events[:]
+    print("setDisplayEvalBeforeHash:", len(setDisplayEvalBeforeHash()), events)
+    del events[:]
+    try:
+        setDisplayLaterRaiseBeforeUnhashable()
+    except Exception as e:
+        print("setDisplayLaterRaiseBeforeUnhashable:", type(e).__name__)
 
 
 setTruthHashingSideEffects()
+
+
+g_set_borrowed_key = None
+
+
+def setHashClearsBorrowedGlobal():
+    global g_set_borrowed_key  # pylint: disable=global-statement
+
+    class SelfClearingKey(object):
+        def __init__(self, tag):
+            self.tag = tag
+
+        def __hash__(self):
+            global g_set_borrowed_key  # pylint: disable=global-statement
+            g_set_borrowed_key = None
+            return 1
+
+    g_set_borrowed_key = SelfClearingKey("single")
+    s1 = {g_set_borrowed_key}
+
+    g_set_borrowed_key = SelfClearingKey("multi")
+    s2 = {g_set_borrowed_key, "other"}
+
+    print(
+        "setHashClearsBorrowedGlobal:",
+        [x.tag for x in s1],
+        [x.tag for x in s2 if isinstance(x, SelfClearingKey)],
+    )
+
+
+setHashClearsBorrowedGlobal()
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
