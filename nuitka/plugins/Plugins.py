@@ -134,15 +134,41 @@ def withPluginModuleProblemReporting(plugin, module):
     return withPluginModuleNameProblemReporting(plugin, module.getFullName())
 
 
-def _addActivePlugin(plugin_class, args, force=False):
+def _insertPluginSorted(plugin_list, plugin_instance):
+    plugin_priority = plugin_instance.plugin_priority
+
+    for index, existing in enumerate(plugin_list):
+        if existing.plugin_priority > plugin_priority:
+            plugin_list.insert(index, plugin_instance)
+            return
+
+    plugin_list.append(plugin_instance)
+
+
+def _insertActivePluginSorted(plugin_name, plugin_instance):
+    plugin_priority = plugin_instance.plugin_priority
+
+    items = list(active_plugins.items())
+
+    for index, (_existing_name, existing_plugin) in enumerate(items):
+        if existing_plugin.plugin_priority > plugin_priority:
+            items.insert(index, (plugin_name, plugin_instance))
+            break
+    else:
+        items.append((plugin_name, plugin_instance))
+
+    active_plugins.clear()
+    active_plugins.update(items)
+
+
+def _addActivePlugin(plugin_class, args):
     plugin_name = plugin_class.plugin_name
 
     # No duplicates please.
-    if not force:
-        assert plugin_name not in active_plugins, (
-            plugin_name,
-            active_plugins[plugin_name],
-        )
+    assert plugin_name not in active_plugins, (
+        plugin_name,
+        active_plugins[plugin_name],
+    )
 
     if args:
         plugin_args = getPluginOptions(plugin_name)
@@ -154,7 +180,7 @@ def _addActivePlugin(plugin_class, args, force=False):
 
     assert isinstance(plugin_instance, NuitkaPluginBase), plugin_instance
 
-    active_plugins[plugin_name] = plugin_instance
+    _insertActivePluginSorted(plugin_name, plugin_instance)
 
     plugin_type = type(plugin_instance)
 
@@ -181,10 +207,13 @@ def _addActivePlugin(plugin_class, args, force=False):
         ("onClassBodyParsing", active_plugins_with_class_body_parsing),
         ("getVariableConstantValue", active_plugins_with_variable_constant_value),
     ):
-        if getattr(plugin_type, callback_name) is not getattr(
-            NuitkaPluginBase, callback_name
+        plugin_callback = getattr(plugin_type, callback_name)
+        base_callback = getattr(NuitkaPluginBase, callback_name)
+
+        if getattr(plugin_callback, "__func__", plugin_callback) is not getattr(
+            base_callback, "__func__", base_callback
         ):
-            plugin_collection.append(plugin_instance)
+            _insertPluginSorted(plugin_collection, plugin_instance)
 
     is_gui_toolkit_plugin = getattr(plugin_class, "plugin_gui_toolkit", False)
 
@@ -238,40 +267,6 @@ def _getFullLongOptionName(option_name):
         return matching_option_names[0]
 
     return None
-
-
-def _getPluginSortKey(plugin):
-    return plugin.plugin_priority
-
-
-def _sortActivePlugins():
-    """Sort active plugins by their requested callback priority.
-
-    Notes:
-        This is a stable sort, so plugins with equal priority keep their
-        previous order, i.e. standard plugins remain sorted by name, and
-        user plugins remain last. Higher priorities are called later.
-    """
-    for plugin_list in (
-        active_plugins_with_implicit_imports,
-        active_plugins_with_create_virtual_module,
-        active_plugins_with_decide_compilation,
-        active_plugins_with_decide_annotations,
-        active_plugins_with_decide_doc_strings,
-        active_plugins_with_decide_assertions,
-        active_plugins_with_decide_needs_frame_locals_proxy,
-        active_plugins_with_function_body_parsing,
-        active_plugins_with_class_body_parsing,
-        active_plugins_with_variable_constant_value,
-    ):
-        plugin_list.sort(key=_getPluginSortKey)
-
-    active_plugins_sorted = sorted(
-        active_plugins.items(), key=lambda item: _getPluginSortKey(item[1])
-    )
-
-    active_plugins.clear()
-    active_plugins.update(active_plugins_sorted)
 
 
 def getActivePlugins():
@@ -2610,8 +2605,6 @@ def activatePlugins():
             or plugin_detector.plugin_name not in getGuiPluginNames()
         ):
             _addActivePlugin(plugin_detector, args=False)
-
-    _sortActivePlugins()
 
 
 def _addPluginCommandLineOptions(parser, plugin_class, plugin_help_mode):
