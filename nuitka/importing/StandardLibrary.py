@@ -341,6 +341,7 @@ _stdlib_no_auto_inclusion_list = (
     "pydoc_data",
     "profile",
     "cProfile",
+    "profiling",
     "optparse",
     "pdb",
     "site",
