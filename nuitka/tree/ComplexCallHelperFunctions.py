@@ -26,6 +26,7 @@ from nuitka.nodes.ConditionalNodes import makeStatementConditional
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
+    ExpressionDictOperationCopy,
     ExpressionDictOperationIteritems,
     StatementDictOperationSet,
     StatementDictOperationSetKeyValue,
@@ -56,6 +57,7 @@ from nuitka.nodes.VariableRefNodes import (
     ExpressionTempVariableRef,
     ExpressionVariableRef,
 )
+from nuitka.options.Options import hasGuaranteedRuntimeGil
 from nuitka.PythonVersions import (
     getComplexCallMappingErrorTemplate,
     getComplexCallSequenceErrorTemplate,
@@ -657,6 +659,22 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         ),
     )
 
+    if hasGuaranteedRuntimeGil():
+        dict_case = None
+    else:
+        # Without the GIL, the dictionary of the caller can be modified by
+        # other threads while the called function iterates it.
+        dict_case = makeStatementAssignmentVariable(
+            variable=star_dict_variable,
+            source=ExpressionDictOperationCopy(
+                dict_arg=ExpressionVariableRef(
+                    variable=star_dict_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        )
+
     tried = makeStatementConditional(
         condition=ExpressionComparisonIsNot(
             left=ExpressionBuiltinType1(
@@ -671,7 +689,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
             source_ref=internal_source_ref,
         ),
         yes_branch=mapping_case,
-        no_branch=None,
+        no_branch=dict_case,
         source_ref=internal_source_ref,
     )
 

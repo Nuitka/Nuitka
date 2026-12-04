@@ -5258,6 +5258,13 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
         return 0;
     }
 
+#if defined(Py_GIL_DISABLED)
+    // CPython locks both dictionaries for the merge and holds references to
+    // the items it copies, which other threads could release otherwise.
+    if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+        return PyDict_Update(dict, other);
+    }
+#else
 #if PYTHON_VERSION < 0x300
     if (PyDict_Check(other)) {
 #else
@@ -5330,6 +5337,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
 
         return 0;
     }
+#endif
 
     PyObject *keys;
 #if PYTHON_VERSION >= 0x3f0
