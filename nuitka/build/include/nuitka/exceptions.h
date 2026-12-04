@@ -508,11 +508,14 @@ SET_CURRENT_EXCEPTION_TYPE0_VALUE0(PyThreadState *tstate, PyObject *exception_ty
     PyObject *old_exception_value = tstate->current_exception;
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(old_exception_value);
 
+    Py_INCREF(exception_type);
+    Py_INCREF(exception_value);
+
     // TODO: Make the call on the outside.
     NORMALIZE_EXCEPTION(tstate, &exception_type, &exception_value, NULL);
     ASSERT_NORMALIZED_EXCEPTION_VALUE(exception_value);
+    Py_XDECREF(exception_type);
     tstate->current_exception = exception_value;
-    Py_INCREF(exception_value);
 
 #if _DEBUG_EXCEPTIONS
     PRINT_STRING("SET_CURRENT_EXCEPTION_TYPE_0_VALUE0:\n");
@@ -552,9 +555,12 @@ SET_CURRENT_EXCEPTION_TYPE0_VALUE1(PyThreadState *tstate, PyObject *exception_ty
     PyObject *old_exception_value = tstate->current_exception;
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(old_exception_value);
 
+    Py_INCREF(exception_type);
+
     // TODO: Make the call, exception creation on the outside somehow.
     NORMALIZE_EXCEPTION(tstate, &exception_type, &exception_value, NULL);
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(exception_value);
+    Py_XDECREF(exception_type);
     tstate->current_exception = exception_value;
 
 #if _DEBUG_EXCEPTIONS
@@ -1368,7 +1374,7 @@ NUITKA_MAY_BE_UNUSED static inline void NORMALIZE_EXCEPTION(PyThreadState *tstat
                                                             PyTracebackObject **exception_tb) {
 #if _DEBUG_EXCEPTIONS
     PRINT_STRING("NORMALIZE_EXCEPTION: Enter\n");
-    PRINT_EXCEPTION(*exception_type, *exception_value, *exception_tb);
+    PRINT_EXCEPTION(*exception_type, *exception_value, exception_tb ? *exception_tb : NULL);
 #endif
     CHECK_OBJECT_X(*exception_type);
     CHECK_OBJECT_X(*exception_value);
