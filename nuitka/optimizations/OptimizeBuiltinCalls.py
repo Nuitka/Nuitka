@@ -1218,6 +1218,26 @@ def super_extractor(node):
                 )
 
             if object_arg is None:
+                node_provider = node.getParentVariableProvider()
+
+                # Before Python 3.12, contractions are separate functions whose
+                # first argument is the outermost iterator, so zero-argument
+                # "super" uses that iterator as its object argument.
+                if (
+                    python_version < 0x3C0
+                    and node_provider.isExpressionOutlineFunctionBase()
+                    and node_provider.getName()
+                    in ("listcomp", "setcontraction", "dictcontraction")
+                ):
+                    object_arg = ExpressionTempVariableRef(
+                        variable=node_provider.getEntryPoint().getTempVariable(
+                            temp_scope=node_provider.getOutlineTempScope(),
+                            name=".0",
+                        ),
+                        source_ref=source_ref,
+                    )
+
+            if object_arg is None:
                 if (
                     provider.isExpressionGeneratorObjectBody()
                     or provider.isExpressionCoroutineObjectBody()

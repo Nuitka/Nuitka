@@ -612,7 +612,7 @@ class CompiledPythonModule(
             old_collection, self.trace_collection, self.source_ref
         )
 
-        was_complete = not self.locals_scope.complete
+        scopes_were_incomplete = not self.locals_scope.complete
 
         propagated_scopes = OrderedSet()
 
@@ -646,7 +646,12 @@ class CompiledPythonModule(
                 function_body.optimizeUnusedVeryTrustedModuleVariables(
                     old_collection.getVeryTrustedModuleVariables()
                 )
-            function_body.optimizeUnusedClosureVariables()
+
+            # Only remove closure variables when module variables were already
+            # complete during this pass, otherwise usages may not be visible yet.
+            if not scopes_were_incomplete:
+                function_body.optimizeUnusedClosureVariables()
+
             function_body.optimizeVariableReleases()
 
         if propagated_scopes:
@@ -663,7 +668,7 @@ class CompiledPythonModule(
             # in the next one it can be done.
             self.locals_scope.complete = False
 
-        return was_complete
+        return scopes_were_incomplete
 
     def getTraceCollections(self):
         yield self.trace_collection
