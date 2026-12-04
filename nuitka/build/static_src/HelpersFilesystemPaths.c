@@ -1227,7 +1227,7 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
                     GetSystemTimeAsFileTime((LPFILETIME)&time);
 
                     long usec = (long)((time / 10) % 1000000);
-                    swprintf(time_buffer, sizeof(time_buffer), L"%06ld", usec);
+                    swprintf(time_buffer, sizeof(time_buffer) / sizeof(wchar_t), L"%06ld", usec);
 
 #if _NUITKA_ONEFILE_MODE
                     setEnvironmentVariable("NUITKA_ONEFILE_TIME_US", time_buffer);
@@ -1252,7 +1252,7 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
                     STATIC_ASSERT(sizeof(time) == sizeof(FILETIME), "__int64 must match FILETIME size");
                     GetSystemTimeAsFileTime((LPFILETIME)&time);
 
-                    swprintf(time_buffer, sizeof(time_buffer), L"%lld", time);
+                    swprintf(time_buffer, sizeof(time_buffer) / sizeof(wchar_t), L"%lld", time);
 
 #if _NUITKA_ONEFILE_MODE
                     setEnvironmentVariable("NUITKA_ONEFILE_START", time_buffer);
