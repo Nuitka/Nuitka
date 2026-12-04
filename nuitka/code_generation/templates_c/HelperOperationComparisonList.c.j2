@@ -36,9 +36,6 @@ static {{ target.getTypeDecl() }} COMPARE_{{op_code}}_{{target.getHelperCodeName
 {% endif %}
 
 {# Find the first non-identical object. #}
-{% if operator not in ("==", "!=") %}
-    bool found = false;
-{% endif %}
     nuitka_bool res = NUITKA_BOOL_TRUE;
 
     Py_ssize_t i;
@@ -61,16 +58,15 @@ static {{ target.getTypeDecl() }} COMPARE_{{op_code}}_{{target.getHelperCodeName
         }
 
         if (res == NUITKA_BOOL_FALSE) {
-{% if operator not in ("==", "!=") %}
-            found = true;
-{% endif %}
             break;
         }
     }
 
 {# If size mismatches, but all is equal at the start, compare sizes to order lists. #}
 {% if operator not in ("==", "!=") %}
-    if (found == false) {
+    {# The sizes are checked again, because the comparisons above can run code
+       that shrinks either list. #}
+    if (i >= Py_SIZE(a) || i >= Py_SIZE(b)) {
         bool r = Py_SIZE(a) {{operator}} Py_SIZE(b);
 
         {{ target.getTypeDecl() }} result = {{target.getToValueFromBoolExpression("r")}};
@@ -78,7 +74,14 @@ static {{ target.getTypeDecl() }} COMPARE_{{op_code}}_{{target.getHelperCodeName
         NUITKA_COMPARE_LIST_RETURN(result);
     }
 
-    {{ target.getTypeDecl() }} result = RICH_COMPARE_{{op_code}}_{{target.getHelperCodeName()}}_OBJECT_OBJECT(a->ob_item[i], b->ob_item[i]);
+    PyObject *aa = a->ob_item[i];
+    PyObject *bb = b->ob_item[i];
+
+    Py_INCREF(aa);
+    Py_INCREF(bb);
+    {{ target.getTypeDecl() }} result = RICH_COMPARE_{{op_code}}_{{target.getHelperCodeName()}}_OBJECT_OBJECT(aa, bb);
+    Py_DECREF(aa);
+    Py_DECREF(bb);
 
     NUITKA_COMPARE_LIST_RETURN(result);
 {% else %}
