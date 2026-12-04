@@ -903,6 +903,11 @@ def _filterPatchelfErrorOutput(stderr):
 
             return True
 
+        if b" in symbol table refers to a non-existent section, skipping" in line:
+            non_errors.append(line)
+
+            return True
+
         return False
 
     stderr = b"\n".join(
