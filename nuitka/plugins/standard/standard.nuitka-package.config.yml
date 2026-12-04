@@ -1005,24 +1005,6 @@
     - empty_dirs:
         - '.'
 
-- module-name: 'ctypes' # checksum: e3be506d
-  anti-bloat:
-    - description: 'remove comtypes dependency'
-      no-auto-follow:
-        'comtypes': 'ignore'
-    - description: 'avoid unused sysconfig import on platforms with direct libpython access'
-      replacements_plain:
-        'import sysconfig as _sysconfig': ''
-      when: 'python313_or_higher and before_python315 and not android and not posix_windows'
-    - description: 'avoid unused lazy sysconfig import on platforms with direct libpython access'
-      replacements_plain:
-        'lazy import sysconfig as _sysconfig': ''
-      when: 'python315_or_higher and not android and not posix_windows'
-  implicit-imports:
-    - depends:
-        - 'ctypes._layout'
-      when: 'has_builtin_module("_ctypes")'
-
 - module-name: 'cuda.bindings._internal.driver' # checksum: 9f6ea96d
   implicit-imports:
     - depends:
@@ -1121,11 +1103,6 @@
   data-files:
     - patterns:
         - 'cacert.pem'
-
-- module-name: 'curses' # checksum: 6982eea
-  implicit-imports:
-    - depends:
-        - '_curses'
 
 - module-name: 'customtkinter' # checksum: fd2992b7
   data-files:
@@ -2534,11 +2511,6 @@
         - 'hydra._internal.core_plugins.*'
         - 'hydra_plugins.*'
 
-- module-name: 'idlelib' # checksum: 8d059869
-  data-files:
-    - dirs:
-        - 'Icons'
-
 - module-name: 'imageio.core.imopen' # checksum: 7af58240
   anti-bloat:
     - replacements_plain:
@@ -3712,12 +3684,6 @@
         - 'mssql_python.ddbc_bindings'
 
 - module-name: 'multiprocess.util' # checksum: df30b465
-  anti-bloat:
-    - description: 'avoid test module usage'
-      no-auto-follow:
-        'test': 'ignore'
-
-- module-name: 'multiprocessing.util' # checksum: df30b465
   anti-bloat:
     - description: 'avoid test module usage'
       no-auto-follow:
@@ -7443,12 +7409,6 @@
     - depends:
         - 'sglang.srt.multimodal.processors.*'
 
-- module-name: 'sgmllib' # checksum: 820d21fd
-  anti-bloat:
-    - description: 'remove module ability to run as a binary'
-      change_function:
-        'test': "'(lambda: None)'"
-
 - module-name: 'shap.explainers._exact' # checksum: cfb65066
   anti-bloat:
     - description: 'remove numba reference'
@@ -10616,74 +10576,6 @@
   data-files:
     - patterns:
         - 'nlp/english-words.txt'
-
-- module-name: 'urllib.request' # checksum: 13bc467c
-  implicit-imports:
-    - post-import-code:
-        - |
-          import ssl
-          import urllib.error
-          import urllib.request
-
-          _nuitka_original_do_open = urllib.request.AbstractHTTPHandler.do_open
-          _nuitka_ssl_cert_verification_error = getattr(
-              ssl,
-              "SSLCertVerificationError",
-              ssl.SSLError
-          )
-
-          def _nuitka_make_missing_default_ca_runtime_error():
-              verify_paths = ssl.get_default_verify_paths()
-
-              if verify_paths.cafile is not None or verify_paths.capath is not None:
-                  return None
-
-              message = """\
-          Nuitka: HTTPS certificate verification failed because no usable
-          default CA certificate store was found at runtime.
-
-          OpenSSL looked for:
-          - cafile: %(cafile)r
-          - capath: %(capath)r
-
-          This often means the standalone/onefile binary was built on a
-          system with different OpenSSL certificate locations than the
-          machine running it.
-          Set %(cafile_env)s or %(capath_env)s to valid certificate
-          locations, or bundle and use certifi.
-          """ % {
-                  "cafile": verify_paths.openssl_cafile,
-                  "capath": verify_paths.openssl_capath,
-                  "cafile_env": verify_paths.openssl_cafile_env,
-                  "capath_env": verify_paths.openssl_capath_env,
-              }
-
-              return RuntimeError(message.strip())
-
-          def _nuitka_handle_missing_default_ca_store_error(self, http_class, req, **http_conn_args):
-              try:
-                  return _nuitka_original_do_open(self, http_class, req, **http_conn_args)
-              except urllib.error.URLError as error:
-                  if http_conn_args.get("context") is not None:
-                      raise
-
-                  reason = getattr(error, "reason", None)
-
-                  if not isinstance(reason, _nuitka_ssl_cert_verification_error):
-                      raise
-
-                  if "local issuer certificate" not in str(reason):
-                      raise
-
-                  replacement = _nuitka_make_missing_default_ca_runtime_error()
-
-                  if replacement is None:
-                      raise
-
-                  raise replacement from error
-
-          urllib.request.AbstractHTTPHandler.do_open = _nuitka_handle_missing_default_ca_store_error
-      when: 'standalone and macos and python3_or_higher and not deployment'
 
 - module-name: 'urllib3' # checksum: aed85e8e
   implicit-imports:
