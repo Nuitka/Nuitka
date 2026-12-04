@@ -22,7 +22,9 @@ extern PyObject *IMPORT_HARD__FROZEN_IMPORTLIB_EXTERNAL(void);
 
 extern PyObject *IMPORT_HARD__IO(void);
 
+#if PYTHON_VERSION >= 0x300
 extern PyObject *IMPORT_HARD_BUILTINS(void);
+#endif
 
 extern PyObject *IMPORT_HARD_CTYPES(void);
 
