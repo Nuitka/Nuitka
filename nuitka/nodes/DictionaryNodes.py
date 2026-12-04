@@ -350,6 +350,9 @@ class ExpressionMakeDict(
                 is_constant = False
 
         if not is_constant:
+            if self._mayHaveOwnSideEffects():
+                trace_collection.onControlFlowEscape(self)
+
             return self, None, None
 
         constant_value = Constants.createConstantDict(

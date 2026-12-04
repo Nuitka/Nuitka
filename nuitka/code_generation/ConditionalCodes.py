@@ -57,12 +57,17 @@ def generateConditionalAndOrCode(to_name, expression, emit, context):
     old_true_target = context.getTrueBranchTarget()
     old_false_target = context.getFalseBranchTarget()
 
+    left_value = expression.subnode_left
+    result_is_void = to_name.c_type == "nuitka_void"
+
+    left_c_type = getBoolTypeName(left_value) if result_is_void else to_name.c_type
+
     truth_name = context.allocateTempName(prefix + "left_truth", "int")
 
-    left_name = context.allocateTempName(prefix + "left_value", to_name.c_type)
+    left_name = context.allocateTempName(prefix + "left_value", left_c_type)
     right_name = context.allocateTempName(prefix + "right_value", to_name.c_type)
 
-    left_value = expression.subnode_left
+    right_name.maybe_unused = result_is_void
 
     generateExpressionCode(
         to_name=left_name, expression=left_value, emit=emit, context=context

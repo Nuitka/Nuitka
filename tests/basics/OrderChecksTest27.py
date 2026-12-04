@@ -79,6 +79,26 @@ def setTruthHashingSideEffects():
     def notSetPair(k1, k2):
         return not {k1, k2}
 
+    def side(tag):
+        events.append(("side", tag))
+        return tag
+
+    def nestedSideEffectsSetNot(value):
+        return not ([side("nested")] and {value})
+
+    def setHashMutatesTrackedList():
+        state = [1]
+
+        class MutatingHashKey(object):
+            def __hash__(self):
+                state[0] = 2
+                return 1
+
+        key = MutatingHashKey()
+        state[0] = 1
+        s = {key}
+        return state[0], len(s)
+
     for name, fn in (
         ("notSet", notSet),
         ("boolSet", boolSet),
@@ -105,6 +125,18 @@ def setTruthHashingSideEffects():
         notSetPair(CustomHashKey("sp1"), CustomHashKey("sp2")),
         events,
     )
+    del events[:]
+    try:
+        nestedSideEffectsSetNot([])
+    except TypeError:
+        print("nestedSideEffectsSetNot unhashable raised TypeError:", events)
+    del events[:]
+    print(
+        "nestedSideEffectsSetNot custom:",
+        nestedSideEffectsSetNot(CustomHashKey("ns1")),
+        events,
+    )
+    print("setHashMutatesTrackedList:", setHashMutatesTrackedList())
 
 
 setTruthHashingSideEffects()
