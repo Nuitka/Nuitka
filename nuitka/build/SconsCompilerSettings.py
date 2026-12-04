@@ -18,7 +18,7 @@ from nuitka.utils.Download import (
     DOWNLOAD_MODE_NO,
     getCachedDownloadedMinGW64,
 )
-from nuitka.utils.Execution import check_call
+from nuitka.utils.Execution import check_call, executeProcess
 from nuitka.utils.FileOperations import (
     getFileContentsHash,
     getFileSize,
@@ -54,6 +54,7 @@ from .SconsUtils import (
     addToPATH,
     createEnvironment,
     decideArchMismatch,
+    decodeData,
     enableFlagSettings,
     getArgumentBool,
     getArgumentDefaulted,
@@ -157,6 +158,73 @@ def _enableC11Settings(env):
     env.c11_mode = c11_mode
 
 
+def _detectLinuxClangDefaultLtoLinker(env):
+    """Detect whether Clang's default linker has 'LLVMgold.so' or a compatible 'ld.lld'."""
+    command = splitCompilerCommand(env.subst(env["CC"]))
+    if not command:
+        return None
+
+    compiler_path = getExecutablePath(command[0], env=env)
+    if compiler_path is None:
+        return None
+
+    # Clang's '-###' dry-run prints the exact linker and '-plugin .../LLVMgold.so'
+    # path it will invoke without running compilation or linking.
+    process_result = executeProcess(
+        (compiler_path,)
+        + tuple(command[1:])
+        + (
+            "-###",
+            "-flto=thin",
+            "-x",
+            "c",
+            os.devnull,
+            "-o",
+            os.devnull,
+        )
+    )
+    if process_result.exit_code != 0:
+        return None
+
+    stderr = process_result.stderr
+    if str is not bytes and type(stderr) is bytes:
+        stderr = decodeData(stderr)
+
+    # spell-checker: ignore LLVMgold
+    plugin_match = re.search(r'"-plugin"\s+"([^"]+)"', stderr)
+    if plugin_match is not None and os.path.isfile(plugin_match.group(1)):
+        return "LLVMgold"
+
+    lld_match = re.search(r'^\s*"([^"]*[/\\]ld\.lld[^"]*)"', stderr, re.MULTILINE)
+    if lld_match is not None and os.path.isfile(lld_match.group(1)):
+        lld_version = myDetectVersion(env, lld_match.group(1))
+        if lld_version is not None and lld_version[0] >= env.clang_version[0]:
+            return "lld"
+
+    return None
+
+
+def _detectLinuxClangLtoLinker(env):
+    """Return '(linker_kind, ld_path)' for Linux Clang ThinLTO, or '(None, None)'."""
+    clang_major = env.clang_version[0]
+
+    versioned_lld_name = "lld-%d" % clang_major
+    versioned_lld_path = getExecutablePath("ld.%s" % versioned_lld_name, env=env)
+    if versioned_lld_path is not None:
+        return versioned_lld_name, versioned_lld_path
+
+    # LLVM bitcode is backward-compatible across versions but not forward-compatible,
+    # so only accept an unversioned 'ld.lld' at least as new as the Clang major version.
+    lld_path = getExecutablePath("ld.lld", env=env)
+    if lld_path is not None:
+        lld_version = myDetectVersion(env, lld_path)
+        if lld_version is not None and lld_version[0] >= clang_major:
+            return "lld", lld_path
+
+    default_linker = _detectLinuxClangDefaultLtoLinker(env)
+    return default_linker, None
+
+
 def _enableLtoSettings(
     env,
     lto_mode,
@@ -165,6 +233,12 @@ def _enableLtoSettings(
     # pylint: disable=too-many-branches,too-many-statements
 
     orig_lto_mode = lto_mode
+    is_linux_clang = env.target_os == "Linux" and env.clang_mode and not env.zig_mode
+    if is_linux_clang and lto_mode != "no" and env.clang_version >= (12,):
+        linux_clang_lto_linker, linux_clang_ld_path = _detectLinuxClangLtoLinker(env)
+    else:
+        linux_clang_lto_linker = None
+        linux_clang_ld_path = None
 
     if lto_mode == "no":
         lto_mode = False
@@ -175,9 +249,18 @@ def _enableLtoSettings(
     elif env.target_os == "WASI" and env.clang_mode:
         lto_mode = True
         reason = "known to be supported (WASI clang)"
-    elif pgo_mode in ("use", "generate"):
-        lto_mode = True
-        reason = "PGO implies LTO"
+    elif is_linux_clang:
+        if env.clang_version < (12,):
+            lto_mode = False
+            reason = "clang version too old for auto ThinLTO"
+        elif linux_clang_lto_linker is None:
+            lto_mode = False
+            reason = "no lld or LLVMgold plugin found for Linux clang"
+        else:
+            lto_mode = True
+            reason = "known to be supported (Linux clang ThinLTO via %s)" % (
+                linux_clang_lto_linker
+            )
     elif env.msvc_mode and getMsvcVersion(env) >= (14,):
         if env.clangcl_32bit_host:
             lto_mode = False
@@ -266,12 +349,20 @@ slower without it.
 
     if (env.gcc_mode or env.zig_mode) and lto_mode:
         if env.clang_mode:
-            if "thin-lto" not in env.experimental_flags:
-                env.Append(CCFLAGS=["-flto"])
-                env.Append(LINKFLAGS=["-flto"])
-            else:
+            if is_linux_clang or "thin-lto" in env.experimental_flags:
                 env.Append(CCFLAGS=["-flto=thin"])
                 env.Append(LINKFLAGS=["-flto=thin"])
+
+                if is_linux_clang:
+                    if linux_clang_ld_path is not None:
+                        env.Append(LINKFLAGS=["--ld-path=%s" % linux_clang_ld_path])
+
+                    if env.clang_version >= (12,):
+                        lto_threads = 1 if env.low_memory else env.job_count
+                        env.Append(LINKFLAGS=["-flto-jobs=%d" % lto_threads])
+            else:
+                env.Append(CCFLAGS=["-flto"])
+                env.Append(LINKFLAGS=["-flto"])
         else:
             env.Append(CCFLAGS=["-flto"])
             env.Append(LINKFLAGS=["-flto=%d" % env.job_count])
