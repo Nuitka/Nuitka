@@ -83,8 +83,8 @@ def addDataFiles(files_list, base_path, do_byte_compile=True):
         "%s/*/*/*/*.py" % base_path,
         "%s/*/*/*/*/*.py" % base_path,
         "%s/config*" % base_path,
-        "%s/LICENSE*" % base_path,
-        "%s/*/LICENSE*" % base_path,
+        "%s/*LICEN[CS]E*" % base_path,
+        "%s/*/*LICEN[CS]E*" % base_path,
         "%s/READ*" % base_path,
     )
 
@@ -110,6 +110,7 @@ addInlineCopy("appdirs")
 if sys.version_info < (3, 5) or sdist_mode:
     addInlineCopy("glob2")
 addInlineCopy("markupsafe")
+addInlineCopy("optcomplete")
 addInlineCopy("tqdm")
 
 addInlineCopy("stubgen")
@@ -188,7 +189,11 @@ package_data = {
         "static_src/*.cpp",
         "static_src/*/*.c",
         "static_src/*/*.h",
-        "inline_copy/aix_dl/AixDllAddr.c",
+        "inline_copy/aix_dll_addr/AixDllAddr.c",
+        "inline_copy/libbacktrace/LICENSE",
+        "inline_copy/libbacktrace/README.md",
+        "inline_copy/libbacktrace/backtrace/*.h",
+        "inline_copy/libbacktrace/backtrace/*.c",
         "inline_copy/zstd/LICENSE.txt",
         "inline_copy/zstd/*.h",
         "inline_copy/zstd/*/*.h",
@@ -212,6 +217,7 @@ package_data = {
     ]
     + inline_copy_files,
     "nuitka.code_generation": ["templates_c/*.j2"],
+    "nuitka.tools.general.generate_header": ["templates_c/*.j2"],
     "nuitka.reports": ["*.j2"],
     "nuitka.installer.backends": ["*.nsi"],
     "nuitka.plugins.standard": ["*/*.c", "*/*.py"],
