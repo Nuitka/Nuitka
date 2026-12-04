@@ -50,13 +50,6 @@
       change_function:
         '_test': "'(lambda: None)'"
 
-- module-name: 'bisect' # checksum: 8255002d
-  anti-bloat:
-    - description: 'avoid _bisect module usage'
-      no-auto-follow:
-        '_bisect': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_bisect")'
-
 - module-name: 'calendar' # checksum: 6a44b57d
   anti-bloat:
     - description: 'remove module ability to run as a binary'
@@ -104,13 +97,6 @@
   implicit-imports:
     - depends:
         - '_curses'
-
-- module-name: 'datetime' # checksum: e5cb7fa3
-  anti-bloat:
-    - description: 'avoid _datetime module usage'
-      no-auto-follow:
-        '_datetime': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_datetime")'
 
 - module-name: 'difflib' # checksum: 167cb032
   anti-bloat:
@@ -170,13 +156,6 @@
       change_function:
         '_test': "'(lambda: None)'"
         'main': "'(lambda: None)'"
-
-- module-name: 'heapq' # checksum: 406ad100
-  anti-bloat:
-    - description: 'avoid _heapq module usage'
-      no-auto-follow:
-        '_datetime': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_heapq")'
 
 - module-name: 'idlelib' # checksum: 8d059869
   data-files:
