@@ -1109,6 +1109,9 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
             continue;
         } else if (*source == L'}') {
             assert(var_started == true);
+            if (w == NULL) {
+                return false;
+            }
             var_started = false;
 
             *w = 0;
@@ -1285,11 +1288,15 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
         }
 
         if (w != NULL) {
+            if ((size_t)(w - var_name) + 1 >= sizeof(var_name) / sizeof(var_name[0])) {
+                return false;
+            }
+
             *w++ = *source++;
             continue;
         }
 
-        if (buffer_size < 1) {
+        if (buffer_size < 2) {
             return false;
         }
 
@@ -1396,6 +1403,9 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
             continue;
         } else if (*source == '}') {
             assert(var_started == true);
+            if (w == NULL) {
+                return false;
+            }
             var_started = false;
             *w = 0;
 
@@ -1613,11 +1623,15 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
         }
 
         if (w != NULL) {
+            if ((size_t)(w - var_name) + 1 >= sizeof(var_name)) {
+                return false;
+            }
+
             *w++ = *source++;
             continue;
         }
 
-        if (buffer_size < 1) {
+        if (buffer_size < 2) {
             return false;
         }
 
