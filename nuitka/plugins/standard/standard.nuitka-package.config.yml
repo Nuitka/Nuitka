@@ -400,11 +400,15 @@
           - 'AutoIt'
       when: 'win32'
 
-- module-name: 'av' # checksum: 1bc92d85
+- module-name: 'av' # checksum: 50ee98ae
   anti-bloat:
     - description: 'remove cython usage'
       no-auto-follow:
         'cython': 'ignore'
+  implicit-imports:
+    - depends:
+        - 'av._cyutil'
+      when: 'version("av") >= (19,)'
 
 - module-name: 'av.audio.frame' # checksum: f3ef0d81
   implicit-imports:
