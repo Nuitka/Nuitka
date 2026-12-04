@@ -272,28 +272,37 @@ def main():
         for path in plugin_include_paths
     ]
 
-    template_path = os.path.join(repo_root, ".vscode", "c_cpp_properties.json.j2")
-    template_str = getFileContents(template_path)
+    vscode_dir = os.path.join(repo_root, ".vscode")
 
-    # Render template
-    # We use Nuitka's Jinja2 wrapper
+    if not os.path.isdir(vscode_dir):
+        os.makedirs(vscode_dir)
 
-    output = getTemplateFromString(template_str).render(
-        python_include_path=python_include,
-        python_version_hex=python_version,
-        compiler_path=compiler_path,
-        windows_sdk_version=sdk_version,
-        intelliSenseMode=intelliSenseMode,
-        plugin_include_paths=vscode_plugin_include_paths,
-    )
+    template_path = os.path.join(vscode_dir, "c_cpp_properties.json.j2")
 
-    output_path = os.path.join(repo_root, ".vscode", "c_cpp_properties.json")
-    putTextFileContents(output_path, output)
+    if not os.path.exists(template_path):
+        print(
+            f"Skipping .vscode/c_cpp_properties.json generation, template not found: {template_path}"
+        )
+    else:
+        template_str = getFileContents(template_path)
 
-    print(f"Successfully generated {output_path}")
+        # We use Nuitka's Jinja2 wrapper
+        output = getTemplateFromString(template_str).render(
+            python_include_path=python_include,
+            python_version_hex=python_version,
+            compiler_path=compiler_path,
+            windows_sdk_version=sdk_version,
+            intelliSenseMode=intelliSenseMode,
+            plugin_include_paths=vscode_plugin_include_paths,
+        )
+
+        output_path = os.path.join(vscode_dir, "c_cpp_properties.json")
+        putTextFileContents(output_path, output)
+
+        print(f"Successfully generated {output_path}")
 
     # Also generate .python_alias_path for the bin/*.cmd launchers on Windows.
-    python_alias_path = os.path.join(repo_root, ".vscode", ".python_alias_path")
+    python_alias_path = os.path.join(vscode_dir, ".python_alias_path")
     putTextFileContents(python_alias_path, sys.executable + "\n")
     print("Successfully generated %s" % python_alias_path)
 
