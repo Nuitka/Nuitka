@@ -16,16 +16,21 @@ from .CodeHelpers import (
     generateChildExpressionsCode,
     generateExpressionCode,
     promoteBorrowedValue,
+    promoteBorrowedValueForControlFlowEscape,
     withBorrowedValueScope,
     withCleanupFinally,
     withObjectCodeTemporaryAssignment,
+    withSubCollector,
 )
+from .DeferredReleaseCodes import checkDeferredReleaseUse
 from .ErrorCodes import (
     getErrorExitBoolCode,
     getErrorExitCode,
+    getErrorExitReleaseCode,
     getReleaseCode,
     getReleaseCodes,
 )
+from .LabelCodes import getGotoCode, getLabelCode
 from .PythonAPICodes import (
     generateCAPIErrorCode,
     generateCAPIObjectCode,
@@ -152,17 +157,242 @@ def getDictionaryCreationCode(to_name, pairs, emit, context):
         )
 
 
+def _getDictSetItemName(value_needs_release):
+    if value_needs_release:
+        return (
+            "DICT_SET_ITEM_UNTRACKED1" if python_version >= 0x3E0 else "DICT_SET_ITEM1"
+        )
+
+    return "DICT_SET_ITEM_UNTRACKED" if python_version >= 0x3E0 else "DICT_SET_ITEM"
+
+
+def _emitDictSetItemCode(
+    to_name,
+    dict_key_name,
+    dict_value_name,
+    key_needs_release,
+    value_needs_release,
+    needs_check,
+    emit,
+    context,
+):
+    set_item_name = _getDictSetItemName(value_needs_release)
+
+    infallible = not needs_check
+    res_name = None
+
+    if infallible:
+        emit(
+            "%s_INFALLIBLE(tstate, %s, %s, %s);"
+            % (set_item_name, to_name, dict_key_name, dict_value_name)
+        )
+    else:
+        res_name = context.getBoolResName()
+
+        emit(
+            "%s = %s(tstate, %s, %s, %s);"
+            % (res_name, set_item_name, to_name, dict_key_name, dict_value_name)
+        )
+
+    if key_needs_release:
+        emit("Py_DECREF(%s);" % dict_key_name)
+
+    context.unregisterBorrowedValue(dict_key_name)
+    context.unregisterBorrowedValue(dict_value_name)
+
+    if not infallible:
+        getErrorExitBoolCode(
+            condition="%s == false" % res_name,
+            needs_check=needs_check,
+            emit=emit,
+            context=context,
+        )
+
+
+def _emitDictSetItemFromArrayCode(
+    to_name, dict_items_name, pair_index, needs_check, emit, context
+):
+    set_item_name = _getDictSetItemName(value_needs_release=False)
+
+    key_code = "%s[%d]" % (dict_items_name, pair_index * 2)
+    value_code = "%s[%d]" % (dict_items_name, pair_index * 2 + 1)
+
+    if not needs_check:
+        emit(
+            "%s_INFALLIBLE(tstate, %s, %s, %s);"
+            % (set_item_name, to_name, key_code, value_code)
+        )
+    else:
+        res_name = context.getBoolResName()
+
+        emit(
+            "%s = %s(tstate, %s, %s, %s);"
+            % (res_name, set_item_name, to_name, key_code, value_code)
+        )
+
+        getErrorExitBoolCode(
+            condition="%s == false" % res_name,
+            needs_check=needs_check,
+            emit=emit,
+            context=context,
+        )
+
+
+def _getDictItemsReleaseCode(dict_items_name, item_count, use_xdecref, emit):
+    emit(
+        "Nuitka_ObjectArray_%s(%s, %d);"
+        % ("XDECREF" if use_xdecref else "DECREF", dict_items_name, item_count)
+    )
+
+
+def _generateStagedDictionaryItemsCode(dict_items_name, pairs, emit, context):
+    dict_element_name = context.allocateTempName("dict_element")
+
+    for count, pair in enumerate(pairs):
+        for index, expression in (
+            (count * 2, pair.getKeyNode()),
+            (count * 2 + 1, pair.getValueNode()),
+        ):
+            generateExpressionCode(
+                to_name=dict_element_name,
+                expression=expression,
+                emit=emit,
+                context=context,
+            )
+
+            checkDeferredReleaseUse(
+                usage="dict",
+                tmp_name=dict_element_name,
+                context=context,
+                detail=expression.getSourceReference().getAsString(),
+            )
+
+            if context.needsCleanup(dict_element_name):
+                context.removeCleanupTempName(dict_element_name)
+                emit(
+                    "Nuitka_ObjectArray_SET_ITEM(%s, %d, %s);"
+                    % (dict_items_name, index, dict_element_name)
+                )
+            else:
+                emit(
+                    "Nuitka_ObjectArray_SET_ITEM0(%s, %d, %s);"
+                    % (dict_items_name, index, dict_element_name)
+                )
+
+            context.unregisterBorrowedValue(dict_element_name)
+
+
+def _getStagedDictionaryCreationCode(to_name, pairs, is_hashable_key, emit, context):
+    assert not context.needsCleanup(to_name)
+
+    needs_exception_exit = not all(is_hashable_key) or any(
+        pair.mayRaiseException(BaseException) for pair in pairs
+    )
+
+    if needs_exception_exit:
+        exception_target = context.allocateLabel("dict_build_exception")
+        outer_exception_target = context.allocateLabel("dict_build_exception_pass")
+        old_exception_target = context.setExceptionEscape(exception_target)
+
+    with withSubCollector(emit, context) as staged_emit:
+        dict_items_name = context.allocateTempName(
+            "dict_items", type_name="PyObject *[%d]" % (len(pairs) * 2)
+        )
+
+        if needs_exception_exit:
+            staged_emit(
+                "memset(%s, 0, sizeof(%s));" % (dict_items_name, dict_items_name)
+            )
+            staged_emit("%s = NULL;" % to_name)
+
+        _generateStagedDictionaryItemsCode(
+            dict_items_name=dict_items_name,
+            pairs=pairs,
+            emit=staged_emit,
+            context=context,
+        )
+
+        staged_emit("%s = MAKE_DICT_PRESIZED(tstate, %d);" % (to_name, len(pairs)))
+
+        for count in range(len(pairs)):
+            _emitDictSetItemFromArrayCode(
+                to_name=to_name,
+                dict_items_name=dict_items_name,
+                pair_index=count,
+                needs_check=not is_hashable_key[count],
+                emit=staged_emit,
+                context=context,
+            )
+
+        _getDictItemsReleaseCode(
+            dict_items_name=dict_items_name,
+            item_count=len(pairs) * 2,
+            use_xdecref=False,
+            emit=staged_emit,
+        )
+
+        if needs_exception_exit:
+            staged_emit("// Exception handling pass through code for dict_build:")
+            staged_emit("if (0) {")
+            getLabelCode(exception_target, staged_emit)
+            staged_emit("Py_XDECREF(%s);" % to_name)
+            staged_emit("%s = NULL;" % to_name)
+            _getDictItemsReleaseCode(
+                dict_items_name=dict_items_name,
+                item_count=len(pairs) * 2,
+                use_xdecref=True,
+                emit=staged_emit,
+            )
+            getGotoCode(outer_exception_target, staged_emit)
+            staged_emit("}")
+
+    if needs_exception_exit:
+        context.setExceptionEscape(old_exception_target)
+
+        emit("// Exception handling pass through code for dict_build:")
+        emit("if (0) {")
+        getLabelCode(outer_exception_target, emit)
+
+        release_code = getErrorExitReleaseCode(context)
+        if release_code:
+            emit(release_code)
+
+        getGotoCode(old_exception_target, emit)
+        emit("}")
+
+    context.addCleanupTempName(to_name)
+
+
 def _getDictionaryCreationCode(to_name, pairs, emit, context):
-    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+    # pylint: disable=too-many-locals
 
     pairs_count = len(pairs)
     assert pairs_count > 0
 
+    is_hashable_key = [pair.isKeyKnownToBeHashable() for pair in pairs]
+
+    # Since Python 3.5, dict displays evaluate all keys and values before
+    # hashing/inserting any keys into the dictionary.
+    if (
+        python_version >= 0x350
+        and pairs_count > 1
+        and any(
+            pair.mayKeyHaveHashSideEffects() or not pair.isKeyCompileTimeConstant()
+            for pair in pairs[:-1]
+        )
+    ):
+        _getStagedDictionaryCreationCode(
+            to_name=to_name,
+            pairs=pairs,
+            is_hashable_key=is_hashable_key,
+            emit=emit,
+            context=context,
+        )
+        return
+
     # Unique per dictionary, they might be nested, but used for all of them.
     dict_key_name = context.allocateTempName("dict_key")
     dict_value_name = context.allocateTempName("dict_value")
-
-    is_hashable_key = [pair.isKeyKnownToBeHashable() for pair in pairs]
 
     if all(is_hashable_key):
         for pair in pairs[1:]:
@@ -175,25 +405,43 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
         needs_exception_exit = True
 
     def generateValueCode(dict_value_name, pair):
+        value_node = pair.getValueNode()
+
         generateExpressionCode(
             to_name=dict_value_name,
-            expression=pair.getValueNode(),
+            expression=value_node,
             emit=emit,
             context=context,
+        )
+
+        checkDeferredReleaseUse(
+            usage="dict",
+            tmp_name=dict_value_name,
+            context=context,
+            detail=value_node.getSourceReference().getAsString(),
         )
 
     # TODO: There must be a way to avoid using a node like getKeyNode does, to
     # create the pair creation code, maybe this kind of virtual constants can
     # be asked, but then this code should be shared.
     def generateKeyCode(dict_key_name, pair):
+        key_node = pair.getKeyNode()
+
         generateExpressionCode(
             to_name=dict_key_name,
-            expression=pair.getKeyNode(),
+            expression=key_node,
             emit=emit,
             context=context,
         )
 
-    def generatePairCode(pair):
+        checkDeferredReleaseUse(
+            usage="dict",
+            tmp_name=dict_key_name,
+            context=context,
+            detail=key_node.getSourceReference().getAsString(),
+        )
+
+    def generatePairCode(pair, key_may_escape):
         # Strange as it is, CPython 3.5 and before evaluated the key/value pairs
         # strictly in order, but for each pair, the value first.
         if python_version < 0x350:
@@ -215,6 +463,19 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
             )
             generateValueCode(dict_value_name, pair)
 
+        if (
+            key_may_escape
+            or pair.mayKeyHaveHashSideEffects()
+            or (pairs_count > 1 and not pair.isKeyCompileTimeConstant())
+        ):
+            key_may_escape = True
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=dict_key_name, emit=emit, context=context
+            )
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=dict_value_name, emit=emit, context=context
+            )
+
         key_needs_release = context.needsCleanup(dict_key_name)
         if key_needs_release:
             context.removeCleanupTempName(dict_key_name)
@@ -223,9 +484,11 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
         if value_needs_release:
             context.removeCleanupTempName(dict_value_name)
 
-        return key_needs_release, value_needs_release
+        return key_needs_release, value_needs_release, key_may_escape
 
-    key_needs_release, value_needs_release = generatePairCode(pairs[0])
+    key_needs_release, value_needs_release, key_may_escape = generatePairCode(
+        pairs[0], False
+    )
 
     if python_version >= 0x3B0 and _hasOnlyUnicodeKeys(pairs):
         emit("%s = MAKE_DICT_PRESIZED_UNICODE(tstate, %d);" % (to_name, pairs_count))
@@ -239,50 +502,20 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
 
         for count, pair in enumerate(pairs):
             if count > 0:
-                key_needs_release, value_needs_release = generatePairCode(pair)
-
-            needs_check = not is_hashable_key[count]
-
-            if value_needs_release:
-                if python_version >= 0x3E0:
-                    set_item_name = "DICT_SET_ITEM_UNTRACKED1"
-                else:
-                    set_item_name = "DICT_SET_ITEM1"
-            else:
-                if python_version >= 0x3E0:
-                    set_item_name = "DICT_SET_ITEM_UNTRACKED"
-                else:
-                    set_item_name = "DICT_SET_ITEM"
-
-            infallible = not needs_check
-            res_name = None
-
-            if infallible:
-                emit(
-                    "%s_INFALLIBLE(tstate, %s, %s, %s);"
-                    % (set_item_name, to_name, dict_key_name, dict_value_name)
-                )
-            else:
-                res_name = context.getBoolResName()
-
-                emit(
-                    "%s = %s(tstate, %s, %s, %s);"
-                    % (res_name, set_item_name, to_name, dict_key_name, dict_value_name)
+                key_needs_release, value_needs_release, key_may_escape = (
+                    generatePairCode(pair, key_may_escape)
                 )
 
-            if key_needs_release:
-                emit("Py_DECREF(%s);" % dict_key_name)
-
-            context.unregisterBorrowedValue(dict_key_name)
-            context.unregisterBorrowedValue(dict_value_name)
-
-            if not infallible:
-                getErrorExitBoolCode(
-                    condition="%s == false" % res_name,
-                    needs_check=needs_check,
-                    emit=emit,
-                    context=context,
-                )
+            _emitDictSetItemCode(
+                to_name=to_name,
+                dict_key_name=dict_key_name,
+                dict_value_name=dict_value_name,
+                key_needs_release=key_needs_release,
+                value_needs_release=value_needs_release,
+                needs_check=not is_hashable_key[count],
+                emit=emit,
+                context=context,
+            )
 
 
 def generateDictOperationUpdateCode(statement, emit, context):

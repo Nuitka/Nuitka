@@ -48,6 +48,7 @@ static void _initBuiltinTypeMethods(void) {
 #include "HelpersImportHard.c"
 #include "HelpersLists.c"
 #include "HelpersMappings.c"
+#include "HelpersObjectArrays.c"
 #include "HelpersRaising.c"
 #include "HelpersSequences.c"
 #include "HelpersSlices.c"

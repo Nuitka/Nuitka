@@ -163,6 +163,25 @@ def _mayExpressionWriteVariable(expression, variable, may_be_released):
     return doesExpressionWriteVariable(expression, variable)
 
 
+def promoteBorrowedValueForControlFlowEscape(value_name, emit, context):
+    """Protect a borrowed value against arbitrary Python code execution."""
+
+    entry_point = context.getEntryPoint()
+
+    for variable, cleanup_scope in tuple(context.getBorrowedValues(value_name)):
+        if (
+            variable.isModuleVariable()
+            or variable.hasWritersOutsideOf(entry_point) is not False
+        ):
+            takeReferenceForValue(
+                value_name=value_name,
+                emit=emit,
+                context=context,
+                cleanup_scope=cleanup_scope,
+            )
+            return
+
+
 def promoteBorrowedValue(value_name, later_expressions, emit, context):
     """Protect a generated value against writes from later expressions."""
 
