@@ -359,6 +359,9 @@ _stdlib_no_auto_inclusion_list = (
     # Optional dependency of "heapq" need not by collect by itself, but usage will
     # go through "heapq" of course.
     "_heapq",
+    # Optional dependency of "datetime" need not be collected by itself, but usage
+    # will go through "datetime" of course.
+    "_datetime",
     # Dependency of crypt, that may not be used, requiring this to be explicit.
     "_crypt",
     # Dependency of contextvars, that may not be used, requiring this to be explicit.
