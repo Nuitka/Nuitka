@@ -78,6 +78,94 @@ CLEANUP_INTERVAL_DAYS = 7
 # to use it as mark for relative path.
 BASEDIR_REPLACEMENT = "?"
 
+_CLANG_PREFIX_MAP_PREFIXES = (
+    "clang:-ffile-prefix-map=",
+    "clang:-fdebug-prefix-map=",
+    "clang:-fmacro-prefix-map=",
+    "ffile-prefix-map=",
+    "fdebug-prefix-map=",
+    "fmacro-prefix-map=",
+)
+
+
+def isPrefixMapArg(arg):
+    if len(arg) < 2 or arg[0] not in "/-":
+        return False
+
+    bodyLower = arg[1:].lower()
+    return bodyLower.startswith("pathmap:") or bodyLower.startswith(
+        _CLANG_PREFIX_MAP_PREFIXES
+    )
+
+
+def _isCurrentWorkingDir(path):
+    if not path:
+        return False
+
+    absPath = os.path.normcase(os.path.abspath(path))
+    cwdNorm = os.path.normcase(os.path.normpath(os.getcwd()))
+    if absPath == cwdNorm:
+        return True
+
+    try:
+        return os.path.samefile(path, cwdNorm)
+    except OSError:
+        return False
+
+
+def normalizePrefixMapArg(arg):
+    """Normalize prefix-map flags whose source prefix equals the current working directory.
+
+    Replaces the CWD source prefix with BASEDIR_REPLACEMENT while keeping the
+    flag name and target prefix in the hash so mapped builds share cache entries
+    across build directories without colliding with unmapped builds or different
+    target mappings.
+    """
+    if len(arg) < 2 or arg[0] not in "/-":
+        return arg
+
+    body = arg[1:]
+    bodyLower = body.lower()
+
+    if bodyLower.startswith("pathmap:"):
+        mappingParts = []
+        changed = False
+
+        for pair in body[len("pathmap:") :].split(","):
+            if "=" in pair:
+                srcPrefix, dstPrefix = pair.split("=", 1)
+                if _isCurrentWorkingDir(srcPrefix):
+                    normalizedPair = BASEDIR_REPLACEMENT + "=" + dstPrefix
+                    if normalizedPair not in mappingParts:
+                        mappingParts.append(normalizedPair)
+                    changed = True
+                    continue
+
+            mappingParts.append(pair)
+
+        if changed:
+            return arg[0] + body[: len("pathmap:")] + ",".join(mappingParts)
+
+        return arg
+
+    for prefix in _CLANG_PREFIX_MAP_PREFIXES:
+        if bodyLower.startswith(prefix):
+            mapping = body[len(prefix) :]
+            if "=" in mapping:
+                srcPrefix, dstPrefix = mapping.split("=", 1)
+                if _isCurrentWorkingDir(srcPrefix):
+                    return (
+                        arg[0]
+                        + body[: len(prefix)]
+                        + BASEDIR_REPLACEMENT
+                        + "="
+                        + dstPrefix
+                    )
+
+            return arg
+
+    return arg
+
 # Define some Win32 API constants here to avoid dependency on win32pipe
 NMPWAIT_WAIT_FOREVER = wintypes.DWORD(0xFFFFFFFF)
 ERROR_PIPE_BUSY = 231
@@ -337,7 +425,9 @@ class ManifestRepository(object):
                     ["/" + k + collapseBasedirInCmdPath(arg) for arg in arguments[k]]
                 )
             else:
-                commandLine.extend(["/" + k + arg for arg in arguments[k]])
+                commandLine.extend(
+                    [normalizePrefixMapArg("/" + k + arg) for arg in arguments[k]]
+                )
 
         commandLine.extend(collapseBasedirInCmdPath(arg) for arg in inputFiles)
 
@@ -671,11 +761,16 @@ class CompilerArtifactsRepository(object):
         # command line).
         argsToStrip += ("MP",)
 
-        return [
-            arg
-            for arg in cmdline
-            if not (arg[0] in "/-" and arg[1:].startswith(argsToStrip))
-        ]
+        result = []
+        for arg in cmdline:
+            if isPrefixMapArg(arg):
+                normalizedArg = normalizePrefixMapArg(arg)
+                if normalizedArg not in result:
+                    result.append(normalizedArg)
+            elif not (arg[0] in "/-" and arg[1:].startswith(argsToStrip)):
+                result.append(arg)
+
+        return result
 
 
 class CacheFileStrategy(object):

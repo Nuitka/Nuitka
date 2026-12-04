@@ -22,9 +22,12 @@ from nuitka.utils.Execution import check_call
 from nuitka.utils.FileOperations import (
     getFileContentsHash,
     getFileSize,
+    getNormalizedAbsolutePath,
+    getNormalizedPath,
     getNormalizedPathJoin,
     getPathWithForwardSlashes,
     getReportPath,
+    getWindowsLongPathName,
     listDir,
     openTextFile,
     putTextFileContents,
@@ -1956,28 +1959,63 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         )
 
     # Strip build-directory prefixes from debug info and '__FILE__' so outputs
-    # and ccache stay build-path independent.
-    if env.gcc_mode and env.source_dir != "." and not env.full_names:
+    # and ccache stay build-path independent. Use '-ffile-prefix-map=' (not
+    # '--file-prefix-map=') because Clang rejects the double-dash form and
+    # ccache only recognizes '-ffile-prefix-map=' for cross-directory cache hits.
+    if env.gcc_mode and not env.full_names:
         if env.zig_mode:
             file_prefix_map_supported = True
         elif env.clang_mode:
-            file_prefix_map_supported = env.clang_version >= (10,)
+            # Apple Clang added '-ffile-prefix-map=' in Xcode 12; LLVM Clang in 10.
+            file_prefix_map_supported = env.clang_version >= (
+                (12,) if isMacOS() else (10,)
+            )
         else:
             file_prefix_map_supported = env.gcc_version >= (8,)
 
         if file_prefix_map_supported:
-            # TODO: This also lies for modules codes, the mapping should take
-            # those into account as well.
             env.Append(
                 CCFLAGS=[
-                    "--file-prefix-map=%s=%s" % (os.path.normpath(env.source_dir), "."),
-                    "--file-prefix-map=%s=%s"
-                    % (
-                        os.path.normpath(os.path.join(env.source_dir, "static_src")),
-                        os.path.normpath(os.path.join(env.nuitka_src, "static_src")),
-                    ),
+                    "-ffile-prefix-map=%s=." % getNormalizedAbsolutePath(env.source_dir)
                 ]
             )
+    elif env.msvc_mode and not env.full_names:
+        source_dir_abs = getNormalizedAbsolutePath(env.source_dir)
+        source_dir_long = getNormalizedPath(getWindowsLongPathName(source_dir_abs))
+
+        # MSVC and clang-cl resolve 8.3 short paths to long paths before
+        # matching prefix maps; keep ASCII-only paths for response files.
+        if all(ord(c) < 128 for c in source_dir_long):
+            mapped_source_dir = source_dir_long
+        else:
+            mapped_source_dir = source_dir_abs
+
+        if env.clangcl_mode:
+            env.Append(
+                CCFLAGS=[
+                    "/clang:-ffile-prefix-map=%s=." % mapped_source_dir,
+                ]
+            )
+            if mapped_source_dir != source_dir_abs:
+                env.Append(
+                    CCFLAGS=[
+                        "/clang:-ffile-prefix-map=%s=." % source_dir_abs,
+                    ]
+                )
+        elif getMsvcVersion(env) >= (14, 3):
+            # '/pathmap:' emits D9007 unless paired with '/experimental:deterministic'.
+            # MSVC splits '/pathmap:' mappings on ',', so fall back to the short
+            # path if the long path contains a comma.
+            if "," in mapped_source_dir:
+                mapped_source_dir = source_dir_abs
+
+            if "," not in mapped_source_dir:
+                env.Append(
+                    CCFLAGS=[
+                        "/experimental:deterministic",
+                        "/pathmap:%s=." % mapped_source_dir,
+                    ]
+                )
 
     if env.msvc_mode:
         env.Append(
