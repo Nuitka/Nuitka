@@ -1662,6 +1662,10 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
             # Avoid IO for compilation as much as possible, this should make the
             # compilation more memory hungry, but also faster.
             env.Append(CCFLAGS="-pipe")
+    elif env.clangcl_mode:
+        # Match GCC/Clang/Zig signed integer overflow wrapping semantics;
+        # ClangCL requires '/clang:' forwarding for '-fwrapv'.
+        env.Append(CCFLAGS=["/clang:-fwrapv"])
 
     _enableCfProtectionSettings(env)
 
