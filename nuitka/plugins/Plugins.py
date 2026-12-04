@@ -993,10 +993,9 @@ through implicit import by '%s' plugin encountered."""
 
         for plugin in getActivePlugins():
             with withPluginModuleProblemReporting(plugin, module):
-                for entry_point in _iterateExtraBinaries(
-                    plugin, plugin.getExtraDlls(module)
-                ):
-                    result.append(entry_point)
+                result.extend(
+                    _iterateExtraBinaries(plugin, plugin.getExtraDlls(module))
+                )
 
         return result
 
