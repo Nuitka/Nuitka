@@ -1259,7 +1259,7 @@ def _enableMacOSTargetSettings(env):
             env.macos_min_version,
         )
         env.Append(CCFLAGS=[target_flag])
-        env.Append(LINKFLAGS=[target_flag])
+        env.Append(LINKFLAGS=[target_flag, "-Wl,-dead_strip"])
 
 
 def _enableAIXTargetSettings(env):
@@ -1632,9 +1632,12 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         if env.clangcl_mode or env.msvc_mode:
             env.Append(LINKFLAGS=["/Brepro"])  # spell-checker: ignore Brepro
 
+            if env.clangcl_mode or getMsvcVersion(env) >= (14, 1):
+                env.Append(CCFLAGS=["/Brepro"])
+
     if env.gcc_mode or env.zig_mode:
         # Support for gcc and clang, restricting visibility as much as possible.
-        env.Append(CCFLAGS=["-fvisibility=hidden"])
+        env.Append(CCFLAGS=["-fvisibility=hidden", "-fno-ident"])
 
         if not env.c11_mode:
             env.Append(CXXFLAGS=["-fvisibility-inlines-hidden"])
@@ -1665,7 +1668,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     elif env.clangcl_mode:
         # Match GCC/Clang/Zig signed integer overflow wrapping semantics;
         # ClangCL requires '/clang:' forwarding for '-fwrapv'.
-        env.Append(CCFLAGS=["/clang:-fwrapv"])
+        env.Append(CCFLAGS=["/clang:-fwrapv", "-fno-ident"])
 
     _enableCfProtectionSettings(env)
 
@@ -1712,6 +1715,10 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
                 env.Append(CCFLAGS=["-Wunused-but-set-variable"])
 
         if env.msvc_mode:
+            if not env.clangcl_mode and getMsvcVersion(env) >= (11,):
+                # '/sdl' must precede '/wd4996' or it re-enables C4996 deprecation errors.
+                env.Append(CCFLAGS=["/sdl"])
+
             # Disable warnings about constant conditions and deprecated
             # declarations, these are often intentional.
             env.Append(CCFLAGS=["/W4", "/wd4127", "/wd4996", "/WX"])
@@ -1872,8 +1879,14 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
 
     _enableDebugSystemSettings(env)
 
-    if (env.gcc_mode or env.zig_mode) and env.binary_format == "elf":
-        env.Append(LINKFLAGS=["-z", "noexecstack"])
+    if (
+        (env.gcc_mode or env.zig_mode)
+        and env.binary_format == "elf"
+        and env.target_os != "SunOS"
+    ):
+        _enableElfTargetSettings(env)
+
+    _enableFortifySourceSettings(env)
 
     # MinGW64 requires auto-import for data symbols imported from DLLs without
     # '__declspec(dllimport)'.
@@ -2116,6 +2129,68 @@ def _enablePgoSettings(env):
         assert False, env.pgo_mode
 
 
+_x86_target_archs = ("x86", "x86_64", "amd64", "i386", "i486", "i586", "i686")
+
+
+def _enableElfTargetSettings(env):
+    env.Append(
+        CCFLAGS=[
+            "-ffunction-sections",
+            "-fdata-sections",
+        ]
+    )
+    env.Append(
+        LINKFLAGS=[
+            "-z",
+            "noexecstack",
+            "-z",
+            "relro",
+            "-z",
+            "now",
+            "-Wl,--gc-sections",
+        ]
+    )
+
+    if not env.clang_mode and not env.zig_mode and env.gcc_version >= (5, 3):
+        env.Append(CCFLAGS=["-fno-semantic-interposition"])
+
+    if env.target_arch in _x86_target_archs and (
+        env.zig_mode
+        or (env.clang_mode and env.clang_version >= (10,))
+        or (not env.clang_mode and env.gcc_version >= (6,))
+    ):
+        env.Append(CCFLAGS=["-fno-plt"])
+
+
+def _enableFortifySourceSettings(env):
+    if (
+        env.debug_mode
+        and "debug_address_sanitizer" not in env.debug_modes_flags
+        and (
+            env.mingw_mode
+            or (env.zig_mode and env.target_os == "Win32")
+            or (
+                env.target_os == "Linux"
+                and not env.android_termux_python
+                and (env.gcc_mode or env.zig_mode)
+            )
+        )
+    ):
+        supports_level_3 = (
+            env.zig_mode
+            or (env.clang_mode and env.clang_version >= (9,))
+            or (not env.clang_mode and env.gcc_version >= (12,))
+        )
+
+        fortify_level = 3 if supports_level_3 else 2
+        env.Append(
+            CCFLAGS=[
+                "-U_FORTIFY_SOURCE",
+                "-D_FORTIFY_SOURCE=%d" % fortify_level,
+            ]
+        )
+
+
 def _enableMsvcCfProtectionSettings(env):
     if env.cf_protection == "check":
         return scons_logger.sysexit(
@@ -2146,6 +2221,14 @@ def _enableMsvcCfProtectionSettings(env):
                 % env.target_arch
             )
 
+    if (
+        env.cf_protection == "full"
+        and env.target_arch in ("x86_64", "arm64")
+        and (env.clangcl_mode or getMsvcVersion(env) >= (14, 3))
+    ):
+        env.Append(CCFLAGS=["/guard:ehcont"])
+        env.Append(LINKFLAGS=["/GUARD:EHCONT"])
+
 
 def _enableCfProtectionSettings(env):
     if env.cf_protection == "auto":
@@ -2156,7 +2239,7 @@ def _enableCfProtectionSettings(env):
     elif env.gcc_mode:
         target_arch = env.macos_target_arch or env.target_arch
 
-        if target_arch in ("x86", "x86_64", "amd64", "i386", "i486", "i586", "i686"):
+        if target_arch in _x86_target_archs:
             env.Append(CCFLAGS=["-fcf-protection=%s" % env.cf_protection])
         else:
             return scons_logger.sysexit(
@@ -2206,8 +2289,6 @@ def _enableMsvcWindowsLinkerSettings(env):
 
 
 def _enableMingwWindowsLinkerSettings(env):
-    env.Append(CCFLAGS=["-fno-ident"])
-
     # GNU ld's PE linker script KEEP()s '.pdata*', so '-ffunction-sections' cannot
     # GC functions on x86_64 and bloats no-LTO binaries; '--gc-sections' alone still
     # removes compiler ident banners ('.rdata$zzz') and unused CRT sections. LLVM lld
@@ -2283,6 +2364,9 @@ def _enableDebugSystemSettings(env):
                 env.Append(LINKFLAGS=["-Wl,-S", "-Wl,-x"])
             elif not env.clangcl_mode:
                 env.Append(LINKFLAGS=["-s"])
+
+                if env.binary_format == "elf" and env.target_os != "SunOS":
+                    env.Append(LINKFLAGS=["-Wl,--build-id=none"])
         elif env.msvc_mode:
             env.Append(LINKFLAGS=["/DEBUG:NONE"])
 
