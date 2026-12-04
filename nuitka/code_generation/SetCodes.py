@@ -135,9 +135,7 @@ def _generateSetLiteralCreationCode(to_name, expression, emit, context):
                         context=context,
                     )
 
-            for count, element in enumerate(elements):
-                element_name = element_names[len(elements) - count - 1]
-
+            for element, element_name in reversed(list(zip(elements, element_names))):
                 if element.isKnownToBeHashable():
                     emit("PySet_Add(%s, %s);" % (result_name, element_name))
                 else:
