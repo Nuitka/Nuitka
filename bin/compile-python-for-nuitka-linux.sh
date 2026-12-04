@@ -252,8 +252,8 @@ if [ "$BUILD_TCLTK_9" = true ]; then
     PYTHON_LDFLAGS="$PYTHON_LDFLAGS -Wl,-rpath,$INSTALL_PREFIX/lib"
 fi
 
-# Keep frame pointers for debug builds, so C-level backtraces are reliable.
-# Release builds explicitly omit them.
+# Keep frame pointers and unwind tables for debug builds, so C-level backtraces
+# are reliable. Release builds explicitly omit them.
 if [[ "$BUILD_CONFIG" == "Debug" ]]; then
     case "$(uname -m)" in
         armv7l|armv8l)
@@ -274,7 +274,7 @@ if [[ "$BUILD_CONFIG" == "Debug" ]]; then
         export CFLAGS="${CFLAGS:+$CFLAGS }$FRAME_POINTER_CFLAGS"
     fi
 else
-    export CFLAGS="${CFLAGS:+$CFLAGS }-fomit-frame-pointer"
+    export CFLAGS="${CFLAGS:+$CFLAGS }-fomit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables"
 fi
 
 # --- 2. Download and Extract Source ---
