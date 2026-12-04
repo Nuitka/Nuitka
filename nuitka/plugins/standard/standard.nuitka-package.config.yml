@@ -3060,7 +3060,7 @@
     - dirs:
         - 'data'
 
-- module-name: 'lightgbm' # checksum: 5f44354a
+- module-name: 'lightgbm' # checksum: f32daa38
   data-files:
     - dirs:
         - 'locales'
@@ -3070,6 +3070,10 @@
   dlls:
     - from_filenames:
         relative_path: 'bin'
+        prefixes:
+          - 'lib_lightgbm'
+    - from_filenames:
+        relative_path: 'lib'
         prefixes:
           - 'lib_lightgbm'
 
