@@ -103,6 +103,7 @@ hard_modules_version = {
     "pathlib": (0x3D0, None, None),
     "pathlib._abc": (0x3D0, None, None),
     "pathlib._local": (0x3D0, None, None),
+    "ctypes._aix": (0x370, None, None),
     "ctypes.wintypes": (None, None, "win32"),
     "builtins": (0x300, None, None),
     "sysconfig": (0x270, None, None),

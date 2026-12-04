@@ -116,6 +116,7 @@ PyObject *IMPORT_HARD_CTYPES(void) {
     return module_import_hard_ctypes;
 }
 
+#if PYTHON_VERSION >= 0x370
 PyObject *IMPORT_HARD_CTYPES___AIX(void) {
     static PyObject *module_import_hard_ctypes___aix = NULL;
 
@@ -132,6 +133,7 @@ PyObject *IMPORT_HARD_CTYPES___AIX(void) {
 
     return module_import_hard_ctypes___aix;
 }
+#endif
 
 PyObject *IMPORT_HARD_CTYPES___ENDIAN(void) {
     static PyObject *module_import_hard_ctypes___endian = NULL;

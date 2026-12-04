@@ -28,7 +28,9 @@ extern PyObject *IMPORT_HARD_BUILTINS(void);
 
 extern PyObject *IMPORT_HARD_CTYPES(void);
 
+#if PYTHON_VERSION >= 0x370
 extern PyObject *IMPORT_HARD_CTYPES___AIX(void);
+#endif
 
 extern PyObject *IMPORT_HARD_CTYPES___ENDIAN(void);
 
