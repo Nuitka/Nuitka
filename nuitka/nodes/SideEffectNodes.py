@@ -69,6 +69,13 @@ class ExpressionSideEffects(ChildrenExpressionSideEffectsMixin, ExpressionBase):
             if side_effect.isExpressionSideEffects():
                 new_side_effects.extend(side_effect.subnode_side_effects)
 
+                inner_expression = side_effect.subnode_expression
+
+                if inner_expression.mayHaveSideEffects():
+                    new_side_effects.append(inner_expression)
+                else:
+                    inner_expression.finalize()
+
                 del side_effect.parent
                 del side_effect.subnode_side_effects
                 del side_effect.subnode_expression
@@ -102,6 +109,15 @@ class ExpressionSideEffects(ChildrenExpressionSideEffectsMixin, ExpressionBase):
             side_effect.mayRaiseException(exception_type)
             for side_effect in self.subnode_side_effects
         )
+
+    def mayRaiseExceptionBool(self, exception_type):
+        return self.subnode_expression.mayRaiseExceptionBool(exception_type)
+
+    def mayHaveSideEffectsBool(self):
+        return self.subnode_expression.mayHaveSideEffectsBool()
+
+    def extractSideEffects(self):
+        return self.subnode_side_effects + self.subnode_expression.extractSideEffects()
 
     def computeExpressionDrop(self, statement, trace_collection):
         expressions = self.subnode_side_effects + (self.subnode_expression,)

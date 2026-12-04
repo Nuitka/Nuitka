@@ -285,6 +285,8 @@ class ExpressionMakeSet(ExpressionSetShapeExactMixin, ExpressionMakeSequenceBase
         return 1
 
     def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+
         are_constants = True
         are_hashable = True
 
@@ -299,6 +301,9 @@ class ExpressionMakeSet(ExpressionSetShapeExactMixin, ExpressionMakeSequenceBase
                 break
 
         if not are_constants:
+            if self._mayHaveOwnSideEffects():
+                trace_collection.onControlFlowEscape(self)
+
             if not are_hashable:
                 trace_collection.onExceptionRaiseExit(BaseException)
 

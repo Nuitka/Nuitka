@@ -445,6 +445,11 @@ def assertLambdaAndShortCircuitSideEffects():
             return "yes"
         return "no"
 
+    def andOrInVoidSideEffects(a, b):
+        r1 = not (a or b(), 1)
+        r2 = bool((a and b(), 1))
+        return r1, r2
+
     assertLambdaSimple()
     assertLambdaDefaults()
     print("assertLambdaDefaults events:", events)
@@ -469,6 +474,19 @@ def assertLambdaAndShortCircuitSideEffects():
         shortCircuitOrUnassigned(False)
     except NameError:
         print("shortCircuitOrUnassigned False raised NameError")
+
+    del events[:]
+    print(
+        "andOrInVoidSideEffects 0:",
+        andOrInVoidSideEffects(0, lambda: side("void_rhs_0")),
+        events,
+    )
+    del events[:]
+    print(
+        "andOrInVoidSideEffects 1:",
+        andOrInVoidSideEffects(1, lambda: side("void_rhs_1")),
+        events,
+    )
 
 
 assertLambdaAndShortCircuitSideEffects()
@@ -542,6 +560,28 @@ def dictTruthHashingSideEffects():
     def priorPairUnhashableOrder():
         return {OrderedHashKey("prior"): valueSide("prior"), []: 1}
 
+    def nestedSideEffectsDictNot(value):
+        return not ([valueSide("nested")] and {value: 1})
+
+    def laterPairDivZeroOrder():
+        return {
+            OrderedHashKey("late"): valueSide("late"),
+            1: 1 // 0,  # pylint: disable=division-by-zero
+        }
+
+    def dictHashMutatesTrackedList():
+        state = [1]
+
+        class MutatingHashKey(object):
+            def __hash__(self):
+                state[0] = 2
+                return 1
+
+        key = MutatingHashKey()
+        state[0] = 1
+        d = {key: 1}
+        return state[0], len(d)
+
     for name, fn in (
         ("notDict", notDict),
         ("boolDict", boolDict),
@@ -581,6 +621,23 @@ def dictTruthHashingSideEffects():
         priorPairUnhashableOrder()
     except TypeError:
         print("priorPairUnhashableOrder raised TypeError:", events)
+    del events[:]
+    try:
+        nestedSideEffectsDictNot([])
+    except TypeError:
+        print("nestedSideEffectsDictNot unhashable raised TypeError:", events)
+    del events[:]
+    print(
+        "nestedSideEffectsDictNot custom:",
+        nestedSideEffectsDictNot(CustomHashKey("nd1")),
+        events,
+    )
+    del events[:]
+    try:
+        laterPairDivZeroOrder()
+    except ZeroDivisionError:
+        print("laterPairDivZeroOrder raised ZeroDivisionError:", events)
+    print("dictHashMutatesTrackedList:", dictHashMutatesTrackedList())
 
 
 dictTruthHashingSideEffects()

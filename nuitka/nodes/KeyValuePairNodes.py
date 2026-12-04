@@ -50,8 +50,11 @@ class ExpressionKeyValuePairNonConstantMixin(ExpressionKeyValuePairMixin):
 
         hashable = key.isKnownToBeHashable()
 
+        if self.mayKeyHaveHashSideEffects():
+            trace_collection.onControlFlowEscape(self)
+
         if not hashable:
-            trace_collection.onExceptionRaiseExit(TypeError)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         if hashable is False:
             # TODO: If it's not hashable, we should turn it into a raise, it's
@@ -96,15 +99,19 @@ class ExpressionKeyValuePairNonConstantMixin(ExpressionKeyValuePairMixin):
     def extractSideEffects(self):
         key = self.subnode_key
 
-        if not self.mayKeyHaveHashSideEffects():
-            key_part = key.extractSideEffects()
-        else:
-            key_part = (ExpressionBuiltinHash(value=key, source_ref=key.source_ref),)
-
         if python_version < 0x350:
+            if not self.mayKeyHaveHashSideEffects():
+                key_part = key.extractSideEffects()
+            else:
+                key_part = (
+                    ExpressionBuiltinHash(value=key, source_ref=key.source_ref),
+                )
+
             return self.subnode_value.extractSideEffects() + key_part
         else:
-            return key_part + self.subnode_value.extractSideEffects()
+            # Since Python 3.5, dict displays evaluate all keys and values before
+            # hashing keys, so prior pairs must not be hashed if a later pair raises.
+            return key.extractSideEffects() + self.subnode_value.extractSideEffects()
 
     def onContentEscapes(self, trace_collection):
         self.subnode_key.onContentEscapes(trace_collection)
