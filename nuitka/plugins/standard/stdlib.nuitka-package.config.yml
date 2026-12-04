@@ -76,11 +76,34 @@
         '_crypt module was not built as part of CPython': '_crypt module was not included, used --include-module=_crypt'
       when: 'not has_builtin_module("_crypt")'
 
+- module-name: 'ctypes' # checksum: e3be506d
+  anti-bloat:
+    - description: 'remove comtypes dependency'
+      no-auto-follow:
+        'comtypes': 'ignore'
+    - description: 'avoid unused sysconfig import on platforms with direct libpython access'
+      replacements_plain:
+        'import sysconfig as _sysconfig': ''
+      when: 'python313_or_higher and before_python315 and not android and not posix_windows'
+    - description: 'avoid unused lazy sysconfig import on platforms with direct libpython access'
+      replacements_plain:
+        'lazy import sysconfig as _sysconfig': ''
+      when: 'python315_or_higher and not android and not posix_windows'
+  implicit-imports:
+    - depends:
+        - 'ctypes._layout'
+      when: 'has_builtin_module("_ctypes")'
+
 - module-name: 'ctypes.util' # checksum: 820d21fd
   anti-bloat:
     - description: 'remove module ability to run as a binary'
       change_function:
         'test': "'(lambda: None)'"
+
+- module-name: 'curses' # checksum: 6982eea
+  implicit-imports:
+    - depends:
+        - '_curses'
 
 - module-name: 'datetime' # checksum: e5cb7fa3
   anti-bloat:
@@ -155,6 +178,11 @@
         '_datetime': 'may slow down by using fallback implementation'
       when: 'not has_builtin_module("_heapq")'
 
+- module-name: 'idlelib' # checksum: 8d059869
+  data-files:
+    - dirs:
+        - 'Icons'
+
 - module-name: 'imghdr' # checksum: 820d21fd
   anti-bloat:
     - description: 'remove module ability to run as a binary'
@@ -226,6 +254,12 @@
     - description: "workaround for 'sys.frozen' not being set"
       replacements_plain:
         "getattr(sys, 'frozen', False)": 'True'
+
+- module-name: 'multiprocessing.util' # checksum: df30b465
+  anti-bloat:
+    - description: 'avoid test module usage'
+      no-auto-follow:
+        'test': 'ignore'
 
 - module-name: 'opcode' # checksum: bef1771d
   implicit-imports:
@@ -378,11 +412,6 @@
     - description: 'remove module ability to run as a binary'
       change_function:
         'test': "'(lambda: None)'"
-
-- module-name: 'wsgiref.simple_server' # checksum: 24359f69
-  implicit-imports:
-    - depends:
-        - 'http.server'
 
 - module-name: 'xml.sax' # checksum: 82b0a965
   implicit-imports:
