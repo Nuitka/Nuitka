@@ -13,6 +13,7 @@
  */
 
 #if defined(_WIN32)
+#include <io.h>
 #include <windows.h>
 #endif
 
