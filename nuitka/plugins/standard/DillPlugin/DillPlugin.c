@@ -4,21 +4,33 @@
 
 #include "nuitka/prelude.h"
 
-void registerDillPluginTables(PyThreadState *tstate, char const *module_name, PyMethodDef *reduce_compiled_function,
+void registerDillPluginTables(PyThreadState *tstate, PyObject *module_name, PyMethodDef *reduce_compiled_function,
                               PyMethodDef *create_compiled_function) {
-    PyObject *function_tables = PyObject_GetAttrString((PyObject *)builtin_module, "compiled_function_tables");
+    CHECK_OBJECT(module_name);
+    assert(Nuitka_String_Check(module_name));
+    CHECK_OBJECT(dict_builtin);
+
+    PyObject *key = Nuitka_String_FromString("compiled_function_tables");
+    CHECK_OBJECT(key);
+
+    PyObject *function_tables = GET_STRING_DICT_VALUE1(tstate, dict_builtin, (Nuitka_StringObject *)key);
 
     if (function_tables == NULL) {
-        CLEAR_ERROR_OCCURRED(tstate);
-
-        function_tables = MAKE_DICT_EMPTY(tstate);
-        PyObject_SetAttrString((PyObject *)builtin_module, "compiled_function_tables", function_tables);
+        PyObject *new_tables = MAKE_DICT_EMPTY(tstate);
+        function_tables = DICT_SETDEFAULT3(tstate, (PyObject *)dict_builtin, key, new_tables);
+        Py_DECREF(new_tables);
+        CHECK_OBJECT(function_tables);
     }
+
+    Py_DECREF(key);
+
+    assert(PyDict_Check(function_tables));
 
     PyObject *funcs = MAKE_TUPLE2_0(tstate, PyCFunction_New(reduce_compiled_function, NULL),
                                     PyCFunction_New(create_compiled_function, NULL));
 
-    DICT_SET_ITEM_STRING(tstate, function_tables, module_name, funcs);
+    DICT_SET_ITEM1_INFALLIBLE(tstate, function_tables, module_name, funcs);
+    Py_DECREF(function_tables);
 }
 
 //     Part of "Nuitka", an optimizing Python compiler that is compatible and

@@ -750,6 +750,8 @@ class CompiledPythonModule(
                 return ""
             else:
                 return None
+        elif python_version >= 0x300:
+            return ""
         else:
             return None
 

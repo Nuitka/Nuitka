@@ -117,6 +117,9 @@ def demoteCompiledModuleToBytecode(module):
     distribution_names = module.getUsedDistributions()
     uncompiled_module.setUsedDistributions(distribution_names)
 
+    if module.isInternalModule():
+        uncompiled_module.markAsInternalModule()
+
     module.finalize()
 
     if isImportedModuleByName(full_name):

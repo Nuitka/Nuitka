@@ -685,8 +685,11 @@ static PyObject *EXECUTE_MAIN_MODULE_BY_NAME(PyThreadState *tstate, struct Nuitk
             PyObject *result = IMPORT_EMBEDDED_MODULE(tstate, buffer, false);
 
             if (HAS_ERROR_OCCURRED(tstate)) {
-                return result;
+                Py_XDECREF(result);
+                return NULL;
             }
+
+            Py_XDECREF(result);
         }
     }
 

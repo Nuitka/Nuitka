@@ -40,8 +40,7 @@ extern PyObject *IMPORT_MODULE_FIXED(PyThreadState *tstate, PyObject *module_nam
 extern bool IMPORT_FIXED_MODULE_FROMLIST_ELEMENT(PyThreadState *tstate, PyObject *module, PyObject *import_name,
                                                  PyObject *module_name);
 
-// Import an embedded module directly. Returns a borrowed reference, the module
-// is kept alive through its "sys.modules" entry and its load state.
+// Import an embedded module directly. Returns a new reference, or NULL on error.
 extern PyObject *IMPORT_EMBEDDED_MODULE(PyThreadState *tstate, char const *name, bool internal);
 
 // Replacement for "pkgutil.iter_modules" that enumerates compiled packages
