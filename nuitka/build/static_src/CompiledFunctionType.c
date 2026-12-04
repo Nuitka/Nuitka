@@ -2169,16 +2169,12 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     Py_DECREF(key);
                     Py_DECREF(value);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2205,16 +2201,12 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         Py_DECREF(key);
                         Py_DECREF(value);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2336,15 +2328,11 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     Py_DECREF(value);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2371,15 +2359,11 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         Py_DECREF(value);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2494,14 +2478,10 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -2527,14 +2507,10 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     Py_INCREF(value);
                     python_pars[i] = value;
 
@@ -2608,14 +2584,10 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -2641,14 +2613,10 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     Py_INCREF(value);
                     python_pars[i] = value;
 
@@ -3413,14 +3381,10 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 python_pars[i] = kw_values[pos];
                 Py_INCREF(python_pars[i]);
 
@@ -3444,14 +3408,10 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     python_pars[i] = kw_values[pos];
                     Py_INCREF(python_pars[i]);
 
@@ -3551,14 +3511,10 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
                     formatErrorMultipleValuesGiven(function, i);
                     return -1;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -3582,14 +3538,10 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
                         formatErrorMultipleValuesGiven(function, i);
                         return -1;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
                     Py_INCREF(value);
                     python_pars[i] = value;
 
