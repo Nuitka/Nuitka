@@ -19,6 +19,15 @@ def onModuleSourceCode(module_name, source_filename, source_code):
     )
 
 
+def onFrozenModuleAst(module_name, source_filename, is_package, tree):
+    Plugins.onFrozenModuleAst(
+        module_name=module_name,
+        source_filename=source_filename,
+        is_package=is_package,
+        tree=tree,
+    )
+
+
 def onFrozenModuleBytecode(module_name, is_package, bytecode):
     return Plugins.onFrozenModuleBytecode(
         module_name=module_name, is_package=is_package, bytecode=bytecode

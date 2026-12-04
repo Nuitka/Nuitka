@@ -710,6 +710,20 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
             None
         """
 
+    def onFrozenModuleAst(self, module_name, source_filename, is_package, tree):
+        """Inspect or modify the parsed AST of a frozen bytecode module in place.
+
+        Notes:
+            Called after built-in AST normalizations and before compiling the
+            AST to bytecode.
+
+        Args:
+            module_name: (ModuleName) name of the module
+            source_filename: (str) compile-time source filename
+            is_package: (bool) True indicates a package
+            tree: (ast.Module) parsed AST to inspect or modify in place
+        """
+
     def onFrozenModuleBytecode(self, module_name, is_package, bytecode):
         """Inspect or modify frozen module byte code.
 

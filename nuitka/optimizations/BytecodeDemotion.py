@@ -36,18 +36,34 @@ def demoteSourceCodeToBytecode(
     module_name,
     source_code,
     filename,
+    source_filename,
     is_package,
     remove_doc_strings,
     remove_line_numbers,
 ):
-    """Compile source code to marshalled bytecode."""
+    """Compile source code to marshalled bytecode.
+
+    Args:
+        module_name: Name of the module being demoted.
+        source_code: Python source code text to compile.
+        filename: Runtime filename embedded in the compiled code object
+            outside standalone mode.
+        source_filename: Compile-time source filename passed to AST hooks.
+        is_package: Whether the module is a package.
+        remove_doc_strings: Whether to strip docstrings from the AST.
+        remove_line_numbers: Whether to normalize line numbers to 1; also
+            removes PEP 657 column spans on Python 3.11+.
+    """
 
     if isStandaloneMode():
         filename = module_name.asPath() + ".py"
 
     bytecode = compileSourceToBytecode(
+        module_name=module_name,
         source_code=source_code,
         filename=filename,
+        source_filename=source_filename,
+        is_package=is_package,
         remove_doc_strings=remove_doc_strings,
         remove_asserts=not decideAssertions(module_name),
         remove_line_numbers=remove_line_numbers,
@@ -80,6 +96,7 @@ def demoteCompiledModuleToBytecode(module):
         module_name=full_name,
         source_code=source_code,
         filename=module.getRunTimeFilename(),
+        source_filename=filename,
         is_package=module.isCompiledPythonPackage(),
         remove_doc_strings=not decideDocStrings(module),
         remove_line_numbers=not decideBytecodeLineNumbers(module),

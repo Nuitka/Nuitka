@@ -5,6 +5,7 @@
 
 import ast
 
+from nuitka.plugins.Hooks import onFrozenModuleAst
 from nuitka.PythonVersions import python_version
 from nuitka.tree.TreeHelpers import getKind
 
@@ -72,8 +73,11 @@ def removeDocStringsFromTree(tree):
 
 
 def compileSourceToBytecode(
+    module_name,
     source_code,
     filename,
+    source_filename,
+    is_package,
     remove_doc_strings,
     remove_asserts,
     remove_line_numbers,
@@ -82,12 +86,17 @@ def compileSourceToBytecode(
     """Compile given source code into bytecode.
 
     Args:
+        module_name: Name of the module being compiled.
         source_code: Source code to compile.
-        filename: Filename to use for the compilation.
+        filename: Filename to embed in the compiled code object.
+        source_filename: Compile-time source filename passed to AST hooks.
+        is_package: Whether the module is a package.
         remove_doc_strings: Whether to remove docstrings from the source tree.
         remove_asserts: Whether to remove assertions from the compiled code.
-        remove_line_numbers: Whether to normalize source line numbers to 1.
-        remove_column_numbers: Whether to omit PEP 657 column spans on Python 3.11+.
+        remove_line_numbers: Whether to normalize source line numbers to 1;
+            also removes PEP 657 column spans on Python 3.11+.
+        remove_column_numbers: Whether to omit PEP 657 column spans on
+            Python 3.11+ (implied when 'remove_line_numbers' is True).
     """
     tree = ast.parse(source_code, filename)
 
@@ -119,6 +128,13 @@ def compileSourceToBytecode(
                 node.test.lineno = node.lineno
                 node.test.col_offset = node.col_offset
                 node.msg = None
+
+    onFrozenModuleAst(
+        module_name=module_name,
+        source_filename=source_filename,
+        is_package=is_package,
+        tree=tree,
+    )
 
     if str is bytes:
         bytecode = compile(
