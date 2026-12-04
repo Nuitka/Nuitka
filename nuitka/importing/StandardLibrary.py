@@ -195,7 +195,6 @@ def scanStandardLibraryPath(stdlib_dir):
                 "turtledemo",
                 "Tools",
             )
-            _removeIfPresent(filenames, "ensurepip")
 
             if not isMacOS():
                 _removeIfPresent(filenames, "_ios_support.py")
@@ -366,7 +365,6 @@ _stdlib_no_auto_inclusion_list = (
     "http",
     "xmlrpc",
     "urllib",
-    "select",
     "wsgiref",
     "sunau",
     "aifc",
@@ -403,7 +401,6 @@ _stdlib_no_auto_inclusion_list = (
     "Tkdnd",
     "tkMessageBox",
     "tkSimpleDialog",
-    "Tkinter",
     "tkFileDialog",
     "Canvas",
     "tkCommonDialog",
