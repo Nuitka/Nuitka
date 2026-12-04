@@ -7031,12 +7031,12 @@
       replacements_plain:
         "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
 
-- module-name: 'scipy._lib._numpy_compat' # checksum: 58eb0d9e
+- module-name: 'scipy._lib._numpy_compat' # checksum: f9c8c20b
   anti-bloat:
     - description: 'remove numpy testing framework'
       replacements_plain:
         "NumpyVersion(np.__version__) > '1.7.0.dev'": '0'
-        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextmanager").contextmanager(lambda : (yield))'
+        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextlib").contextmanager(lambda : (yield))'
 
 - module-name: 'scipy._lib._test_deprecation_call' # checksum: 2db6b2eb
   implicit-imports:
@@ -7073,12 +7073,12 @@
       change_function:
         '_copy_func': "'(lambda f: f)'"
 
-- module-name: 'scipy.lib.numpy_compat' # checksum: 58eb0d9e
+- module-name: 'scipy.lib.numpy_compat' # checksum: f9c8c20b
   anti-bloat:
     - description: 'remove numpy testing framework'
       replacements_plain:
         "NumpyVersion(np.__version__) > '1.7.0.dev'": '0'
-        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextmanager").contextmanager(lambda : (yield))'
+        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextlib").contextmanager(lambda : (yield))'
 
 - module-name: 'scipy.linalg' # checksum: 3f43474e
   implicit-imports:
