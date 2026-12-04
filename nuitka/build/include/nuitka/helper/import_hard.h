@@ -46,7 +46,9 @@ extern PyObject *IMPORT_HARD_FUNCTOOLS(void);
 extern PyObject *IMPORT_HARD_IMP(void);
 #endif
 
+#if PYTHON_VERSION >= 0x270
 extern PyObject *IMPORT_HARD_IMPORTLIB(void);
+#endif
 
 #if PYTHON_VERSION >= 0x380
 extern PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void);
