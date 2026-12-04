@@ -1092,6 +1092,7 @@ PyObject *Nuitka_Unicode_New(Py_ssize_t size, Py_UCS4 max_char) {
 #if PYTHON_VERSION < 0x300
         return PyUnicode_FromUnicode(NULL, 0);
 #else
+        CHECK_OBJECT(const_str_empty);
         Py_INCREF_IMMORTAL(const_str_empty);
         return const_str_empty;
 #endif

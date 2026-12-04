@@ -883,10 +883,10 @@ bool PRINT_FORMAT(char const *fmt, ...) {
     va_list args;
     va_start(args, fmt);
 
-    // Only used for debug purposes, lets be unsafe here.
     char buffer[4096];
 
-    vsprintf(buffer, fmt, args);
+    vsnprintf(buffer, sizeof(buffer), fmt, args);
+    buffer[sizeof(buffer) - 1] = 0;
     va_end(args);
 
     return PRINT_STRING(buffer);

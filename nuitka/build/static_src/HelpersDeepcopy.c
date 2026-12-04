@@ -555,7 +555,7 @@ static void CHECK_OBJECT_TYPE_NAMED(char const *name, PyObject *value) {
     char type_name[1024];
     PyTypeObject *type = Py_TYPE(value);
 
-    PyOS_snprintf(type_name, sizeof(type_name), "%s.__class__", name);
+    snprintf(type_name, sizeof(type_name), "%s.__class__", name);
 
     if (type == NULL) {
         abortCorruptNamedObject(type_name, "NULL");
@@ -582,7 +582,7 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
             char element_name[1024];
             PyObject *element = PyTuple_GET_ITEM(value, i);
 
-            PyOS_snprintf(element_name, sizeof(element_name), "%s[%ld]", name, (long)i);
+            snprintf(element_name, sizeof(element_name), "%s[%ld]", name, (long)i);
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(element_name, element);
         }
     } else if (PyList_CheckExact(value)) {
@@ -590,7 +590,7 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
             char element_name[1024];
             PyObject *element = PyList_GET_ITEM(value, i);
 
-            PyOS_snprintf(element_name, sizeof(element_name), "%s[%ld]", name, (long)i);
+            snprintf(element_name, sizeof(element_name), "%s[%ld]", name, (long)i);
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(element_name, element);
         }
     } else if (PyDict_Check(value)) {
@@ -602,8 +602,8 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
             char key_name[1024];
             char value_name[1024];
 
-            PyOS_snprintf(key_name, sizeof(key_name), "%s{key %d}", name, item_index);
-            PyOS_snprintf(value_name, sizeof(value_name), "%s{value %d}", name, item_index);
+            snprintf(key_name, sizeof(key_name), "%s{key %d}", name, item_index);
+            snprintf(value_name, sizeof(value_name), "%s{value %d}", name, item_index);
 
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(key_name, dict_key);
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(value_name, dict_value);
@@ -621,8 +621,8 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
             char key_name[1024];
             char value_name[1024];
 
-            PyOS_snprintf(key_name, sizeof(key_name), "%s{key %d}", name, item_index);
-            PyOS_snprintf(value_name, sizeof(value_name), "%s{value %d}", name, item_index);
+            snprintf(key_name, sizeof(key_name), "%s{key %d}", name, item_index);
+            snprintf(value_name, sizeof(value_name), "%s{value %d}", name, item_index);
 
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(key_name, dict_key);
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(value_name, dict_value);
@@ -662,7 +662,7 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
 
             char item_name[1024];
 
-            PyOS_snprintf(item_name, sizeof(item_name), "%s{item %ld}", name, (long)item_index);
+            snprintf(item_name, sizeof(item_name), "%s{item %ld}", name, (long)item_index);
             CHECK_OBJECT_DEEP_NAMED_RECURSIVE(item_name, item);
             Py_DECREF(item);
 
