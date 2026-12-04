@@ -526,6 +526,7 @@ PyObject *IMPORT_HARD_SYS(void) {
     return module_import_hard_sys;
 }
 
+#if PYTHON_VERSION >= 0x270
 PyObject *IMPORT_HARD_SYSCONFIG(void) {
     static PyObject *module_import_hard_sysconfig = NULL;
 
@@ -542,6 +543,7 @@ PyObject *IMPORT_HARD_SYSCONFIG(void) {
 
     return module_import_hard_sysconfig;
 }
+#endif
 
 PyObject *IMPORT_HARD_TENSORFLOW(void) {
     static PyObject *module_import_hard_tensorflow = NULL;

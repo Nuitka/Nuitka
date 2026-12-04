@@ -90,7 +90,9 @@ extern PyObject *IMPORT_HARD_SITE(void);
 
 extern PyObject *IMPORT_HARD_SYS(void);
 
+#if PYTHON_VERSION >= 0x270
 extern PyObject *IMPORT_HARD_SYSCONFIG(void);
+#endif
 
 extern PyObject *IMPORT_HARD_TENSORFLOW(void);
 
