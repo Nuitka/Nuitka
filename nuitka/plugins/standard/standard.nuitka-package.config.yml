@@ -2903,18 +2903,27 @@
     - patterns:
         - 'python_depends.json'
 
-- module-name: 'keyring' # checksum: 582ae7a2
+- module-name: 'keyring' # checksum: 877a3589
   data-files:
     - include-metadata:
         - 'keyring'
   implicit-imports:
     - depends:
         - 'keyring.backends.*'
+        - 'keyrings.alt.*'
 
 - module-name: 'keyring.backends.Windows' # checksum: 2531fce0
   implicit-imports:
     - depends:
         - 'win32timezone'
+
+- module-name: 'keyrings.alt' # checksum: 2619eeef
+  data-files:
+    - include-metadata:
+        - 'keyrings.alt'
+  implicit-imports:
+    - depends:
+        - 'keyrings.alt.*'
 
 - module-name: 'kfactory' # checksum: 54fa1ca1
   anti-bloat:
