@@ -1024,17 +1024,20 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
             value_str = PyBytes_AS_STRING(value);
         }
 
-        PyObject *result = NULL;
-
         if (size != 0 && strlen(value_str) == (size_t)size) {
-            result = PyLong_FromString((char *)value_str, NULL, (int)base_int);
+            PyObject *result = PyLong_FromString((char *)value_str, NULL, (int)base_int);
+
+            if (likely(result != NULL)) {
+                return result;
+            }
+
+            CLEAR_ERROR_OCCURRED(tstate);
         }
 
-        if (unlikely(result == NULL)) {
-            PyErr_Format(PyExc_ValueError, "invalid literal for int() with base %d: %R", base_int, value);
-
-            return NULL;
-        }
+        PyObject *base_obj = Nuitka_PyLong_FromLong((long)base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
 
         return result;
     } else {
