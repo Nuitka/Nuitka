@@ -1521,6 +1521,25 @@ sys.exit(not result)""" % expression
 #     "# nuitka-skip-unless-expression: expression to be evaluated"
 #       OR
 #     "# nuitka-skip-unless-imports: module1,module2,..."
+def _resolveTestRequirementsFilename(filename):
+    if not os.path.isdir(filename):
+        return filename
+
+    candidate = os.path.join(filename, "__main__.py")
+    if os.path.isfile(candidate):
+        return candidate
+
+    main_program = getMainProgramFilename(filename, allow_none=True)
+    if main_program is not None:
+        return os.path.join(filename, main_program)
+
+    candidate = os.path.join(filename, "__init__.py")
+    if os.path.isfile(candidate):
+        return candidate
+
+    return os.path.join(filename, getMainProgramFilename(filename))
+
+
 def checkTestRequirements(filename):
     test_basename = os.path.basename(filename)
 
@@ -1538,13 +1557,7 @@ def checkTestRequirements(filename):
     ) and not isMacOS():
         return (False, "macOS only test")
 
-    if os.path.isdir(filename):
-        candidate = os.path.join(filename, "__main__.py")
-
-        if os.path.isfile(candidate):
-            filename = candidate
-        else:
-            filename = os.path.join(filename, getMainProgramFilename(filename))
+    filename = _resolveTestRequirementsFilename(filename)
 
     for line in readSourceCodeFromFilename(None, filename).splitlines():
         if line.startswith("# nuitka-skip-unless-"):
