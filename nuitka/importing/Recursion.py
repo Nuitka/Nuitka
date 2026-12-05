@@ -11,7 +11,6 @@ from nuitka.freezer.ImportDetection import (
     detectEarlyImports,
     detectStdlibAutoInclusionModules,
 )
-from nuitka.importing import ImportCache, StandardLibrary
 from nuitka.ModuleRegistry import (
     addRootModule,
     addUsedModule,
@@ -48,6 +47,7 @@ from nuitka.utils.Importing import (
 )
 from nuitka.utils.ModuleNames import ModuleName
 
+from . import ImportCache, StandardLibrary
 from .FakeModules import getVirtualModuleDescription
 from .Importing import (
     addExtraSysPaths,

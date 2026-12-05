@@ -95,7 +95,8 @@ def _getBiomeBinaryPath(assume_yes_for_downloads):
         download_mode=getDownloadMode(assume_yes_for_downloads),
     )
 
-    addFileExecutablePermission(_biome_path)
+    if _biome_path is not None:
+        addFileExecutablePermission(_biome_path)
 
     return _biome_path
 
