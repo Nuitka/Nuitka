@@ -1532,6 +1532,19 @@ make sure that is intended."""
             "Error, using PGO with '%s' mode is not supported." % getCompilationMode()
         )
 
+    if (
+        isCPgoMode()
+        and options.lto == "no"
+        and isWin32Windows()
+        and isWin32Target()
+        and options.container is None
+        and "CC" not in os.environ
+        and (getMsvcVersion() not in (None, "list") or options.clang)
+    ):
+        return options_logger.sysexit(
+            "Error, '--pgo-c' requires LTO with MSVC and cannot be used with LTO disabled."
+        )
+
     if shallExecuteImmediately() and isDllMode():
         return options_logger.sysexit("""\
 Error, cannot use '--run' with '--mode=dll', a host program is required to \
@@ -2247,6 +2260,14 @@ def _getLtoFlagsFromEnvironment():
                 result.append((variable_name, flag, "yes"))
             elif flag == "-fno-lto":
                 result.append((variable_name, flag, "no"))
+            elif isWin32Windows():
+                flag_upper = flag.upper()
+                if flag_upper in ("/GL", "-GL", "/LTCG", "-LTCG"):
+                    result.append((variable_name, flag, "yes"))
+                elif flag_upper in ("/GL-", "-GL-", "/LTCG:OFF", "-LTCG:OFF"):
+                    result.append((variable_name, flag, "no"))
+                elif flag_upper.startswith(("/LTCG:", "-LTCG:")):
+                    result.append((variable_name, flag, "yes"))
 
     return result
 
