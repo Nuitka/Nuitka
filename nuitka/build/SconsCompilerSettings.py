@@ -309,12 +309,14 @@ def _enableLtoSettings(
         reason = "not known to be supported"
 
     # Do not default to LTO for large compilations, unless asked for it.
+    # MSVC PGO (/GENPROFILE, /USEPROFILE) requires LTO (/GL, /LTCG).
     compiled_module_count_threshold = 250
     if (
         orig_lto_mode == "auto"
         and lto_mode
         and env.compiled_module_count > compiled_module_count_threshold
         and not env.monolithpy
+        and not (env.msvc_mode and pgo_mode in ("generate", "use"))
     ):
         lto_mode = False
         reason = (
@@ -2161,7 +2163,38 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     )
 
 
+def _checkMsvcPgoLtoSettings(env):
+    # MSVC PGO (/GENPROFILE, /USEPROFILE) requires VS 2015 (MSVC 14.0) or later
+    # and is implemented inside /GL + /LTCG.
+    if not env.clangcl_mode and getMsvcVersion(env) < (14,):
+        return scons_logger.sysexit(
+            "Error, '--pgo-c' requires MSVC 14.0 or later.",
+            env=env,
+        )
+
+    if env.lto_mode:
+        return
+
+    if env.orig_lto_mode == "no":
+        return scons_logger.sysexit(
+            "Error, '--pgo-c' requires LTO with MSVC and cannot be used with LTO disabled.",
+            env=env,
+        )
+    elif env.clangcl_32bit_host:
+        return scons_logger.sysexit(
+            "Error, '--pgo-c' requires LTO, which is disabled on 32-bit ClangCL host due to its 2 GB address space limit.",
+            env=env,
+        )
+    else:
+        return scons_logger.sysexit(
+            "Error, '--pgo-c' requires LTO with MSVC, pass '--lto=yes' to enable it.",
+            env=env,
+        )
+
+
 def _enableMsvcPgoGenerateSettings(env):
+    _checkMsvcPgoLtoSettings(env)
+
     env.Append(CCFLAGS=["/GL"])
 
     if env.pgo_pgd_filename is not None:
@@ -2174,6 +2207,8 @@ def _enableMsvcPgoGenerateSettings(env):
 
 
 def _enableMsvcPgoUseSettings(env):
+    _checkMsvcPgoLtoSettings(env)
+
     env.Append(CCFLAGS=["/GL"])
 
     if env.pgo_pgd_filename is not None:
@@ -2199,7 +2234,7 @@ def _enablePgoSettings(env):
             _enableMsvcPgoGenerateSettings(env)
 
         else:
-            scons_logger.sysexit(
+            return scons_logger.sysexit(
                 "Error, PGO not supported for '%s' compiler." % env.the_cc_name
             )
     elif env.pgo_mode == "use":
@@ -2213,7 +2248,7 @@ def _enablePgoSettings(env):
         elif env.msvc_mode:
             _enableMsvcPgoUseSettings(env)
         else:
-            scons_logger.sysexit(
+            return scons_logger.sysexit(
                 "Error, PGO not supported for '%s' compiler." % env.the_cc_name
             )
     else:
