@@ -9896,7 +9896,6 @@ static PyObject *COMPARE_LT_OBJECT_LIST_LIST(PyObject *operand1, PyObject *opera
 #define NUITKA_COMPARE_LIST_RETURN(value) return (value)
 #endif
 
-    bool found = false;
     nuitka_bool res = NUITKA_BOOL_TRUE;
 
     Py_ssize_t i;
@@ -9919,12 +9918,11 @@ static PyObject *COMPARE_LT_OBJECT_LIST_LIST(PyObject *operand1, PyObject *opera
         }
 
         if (res == NUITKA_BOOL_FALSE) {
-            found = true;
             break;
         }
     }
 
-    if (found == false) {
+    if (i >= Py_SIZE(a) || i >= Py_SIZE(b)) {
         bool r = Py_SIZE(a) < Py_SIZE(b);
 
         PyObject *result = BOOL_FROM(r);
@@ -9932,7 +9930,14 @@ static PyObject *COMPARE_LT_OBJECT_LIST_LIST(PyObject *operand1, PyObject *opera
         NUITKA_COMPARE_LIST_RETURN(result);
     }
 
-    PyObject *result = RICH_COMPARE_LT_OBJECT_OBJECT_OBJECT(a->ob_item[i], b->ob_item[i]);
+    PyObject *aa = a->ob_item[i];
+    PyObject *bb = b->ob_item[i];
+
+    Py_INCREF(aa);
+    Py_INCREF(bb);
+    PyObject *result = RICH_COMPARE_LT_OBJECT_OBJECT_OBJECT(aa, bb);
+    Py_DECREF(aa);
+    Py_DECREF(bb);
 
     NUITKA_COMPARE_LIST_RETURN(result);
 }
@@ -10524,7 +10529,6 @@ static nuitka_bool COMPARE_LT_NBOOL_LIST_LIST(PyObject *operand1, PyObject *oper
 #define NUITKA_COMPARE_LIST_RETURN(value) return (value)
 #endif
 
-    bool found = false;
     nuitka_bool res = NUITKA_BOOL_TRUE;
 
     Py_ssize_t i;
@@ -10547,12 +10551,11 @@ static nuitka_bool COMPARE_LT_NBOOL_LIST_LIST(PyObject *operand1, PyObject *oper
         }
 
         if (res == NUITKA_BOOL_FALSE) {
-            found = true;
             break;
         }
     }
 
-    if (found == false) {
+    if (i >= Py_SIZE(a) || i >= Py_SIZE(b)) {
         bool r = Py_SIZE(a) < Py_SIZE(b);
 
         nuitka_bool result = r ? NUITKA_BOOL_TRUE : NUITKA_BOOL_FALSE;
@@ -10560,7 +10563,14 @@ static nuitka_bool COMPARE_LT_NBOOL_LIST_LIST(PyObject *operand1, PyObject *oper
         NUITKA_COMPARE_LIST_RETURN(result);
     }
 
-    nuitka_bool result = RICH_COMPARE_LT_NBOOL_OBJECT_OBJECT(a->ob_item[i], b->ob_item[i]);
+    PyObject *aa = a->ob_item[i];
+    PyObject *bb = b->ob_item[i];
+
+    Py_INCREF(aa);
+    Py_INCREF(bb);
+    nuitka_bool result = RICH_COMPARE_LT_NBOOL_OBJECT_OBJECT(aa, bb);
+    Py_DECREF(aa);
+    Py_DECREF(bb);
 
     NUITKA_COMPARE_LIST_RETURN(result);
 }
