@@ -26,6 +26,7 @@ from nuitka.nodes.ConditionalNodes import makeStatementConditional
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
+    ExpressionDictOperationCopy,
     ExpressionDictOperationIteritems,
     StatementDictOperationSet,
     StatementDictOperationSetKeyValue,
@@ -59,6 +60,7 @@ from nuitka.nodes.VariableRefNodes import (
 from nuitka.PythonVersions import (
     getComplexCallMappingErrorTemplate,
     getComplexCallSequenceErrorTemplate,
+    isPythonWithGil,
     python_version,
 )
 from nuitka.specs.ParameterSpecs import ParameterSpec
@@ -657,6 +659,22 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         ),
     )
 
+    if isPythonWithGil():
+        dict_case = None
+    else:
+        # Without the GIL, the dictionary of the caller can be modified by
+        # other threads while the called function iterates it.
+        dict_case = makeStatementAssignmentVariable(
+            variable=star_dict_variable,
+            source=ExpressionDictOperationCopy(
+                dict_arg=ExpressionVariableRef(
+                    variable=star_dict_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        )
+
     tried = makeStatementConditional(
         condition=ExpressionComparisonIsNot(
             left=ExpressionBuiltinType1(
@@ -671,7 +689,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
             source_ref=internal_source_ref,
         ),
         yes_branch=mapping_case,
-        no_branch=None,
+        no_branch=dict_case,
         source_ref=internal_source_ref,
     )
 
@@ -792,6 +810,22 @@ def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
         exception_cause=None,
         source_ref=internal_source_ref,
     )
+
+
+def _makeStarDictItemsSource(star_dict_variable):
+    result = ExpressionVariableRef(
+        variable=star_dict_variable, source_ref=internal_source_ref
+    )
+
+    if not isPythonWithGil():
+        # Without the GIL, the dictionary of the caller can be modified by
+        # other threads while its items are merged, which CPython does with
+        # the dictionary locked.
+        result = ExpressionDictOperationCopy(
+            dict_arg=result, source_ref=internal_source_ref
+        )
+
+    return result
 
 
 def _makeStarDictArgumentMergeToKwStatement(
@@ -964,8 +998,8 @@ def _makeStarDictArgumentMergeToKwStatement(
             variable=tmp_iter_variable,
             source=ExpressionBuiltinIter1(
                 value=ExpressionDictOperationIteritems(
-                    dict_arg=ExpressionVariableRef(
-                        variable=star_dict_variable, source_ref=internal_source_ref
+                    dict_arg=_makeStarDictItemsSource(
+                        star_dict_variable=star_dict_variable
                     ),
                     source_ref=internal_source_ref,
                 ),
