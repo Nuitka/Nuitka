@@ -287,6 +287,9 @@ def main():
             if not env_var_name:
                 return sys.exit("Error, malformed environment override '%s'." % arg)
 
+            if env_var_name == "NUITKA_EXTRA_OPTIONS":
+                env_var_value = " ".join((os.getenv(env_var_name, ""), env_var_value))
+
             os.environ[env_var_name] = env_var_value
 
             del args[count]
@@ -300,8 +303,13 @@ def main():
     expect_success = hasArg("expect_success")
     expect_failure = hasArg("expect_failure")
     python_debug = hasArg("python_debug") or hasArg("--python-debug")
-    package_mode = hasArg("--mode=package")
-    module_mode = hasArg("--mode=module") or hasArg("--mode=module") or package_mode
+    package_mode = hasArg("--mode=package") or "--mode=package" in extra_options
+    module_mode = (
+        hasArg("--mode=module")
+        or hasArg("--module")
+        or "--mode=module" in extra_options
+        or package_mode
+    )
     module_entry_point = hasArgValue("--module-entry-point")
     coverage_mode = hasArg("coverage")
     two_step_execution = hasArg("two_step_execution")
@@ -385,7 +393,10 @@ def main():
         logger=test_logger, filename_arg=filename, module_mode=module_mode
     )
 
-    if "--mode=module" in project_options:
+    if "--mode=package" in project_options:
+        package_mode = True
+        module_mode = True
+    elif "--mode=module" in project_options:
         module_mode = True
 
     (
@@ -466,6 +477,10 @@ def main():
         extra_options.remove("--mode=standalone")
     if "--mode=onefile" in extra_options:
         extra_options.remove("--mode=onefile")
+    if "--mode=module" in extra_options:
+        extra_options.remove("--mode=module")
+    if "--mode=package" in extra_options:
+        extra_options.remove("--mode=package")
 
     if (
         os.path.normcase(os.environ["PYTHON"]).endswith(
@@ -721,6 +736,7 @@ Taking coverage of '{filename}' using '{python}' with flags {args} ...""".format
             module_name = module_name[:-3]
 
         nuitka_cmd2 = [os.environ["PYTHON"], "-W", "ignore", "-c", mini_script]
+        pdb_filename = None
     else:
         exe_filename = os.path.basename(filename)
 
