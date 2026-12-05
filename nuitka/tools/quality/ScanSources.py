@@ -5,6 +5,7 @@
 
 import os
 
+from nuitka.utils.FileOperations import hasFilenameSuffix
 from nuitka.utils.Shebang import getShebangFromFile
 
 _default_ignore_list = ("inline_copy", "tblib", "__pycache__", "scratch")
@@ -15,7 +16,10 @@ def _isIgnoredDirectoryName(dirname):
 
     return (
         dirname in _default_ignore_list
-        or dirname.endswith((".build", ".onefile-build", ".dist", ".app", ".egg-info"))
+        or hasFilenameSuffix(
+            dirname,
+            (".build", ".onefile-build", ".dist", ".app", ".egg-info", ".secrets"),
+        )
         or dirname.startswith(("CPython", "venv_", ".venv_", "env_", ".env_"))
     )
 

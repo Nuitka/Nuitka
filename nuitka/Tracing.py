@@ -148,7 +148,7 @@ def hasTerminalLinkSupport():
 
     terminal_name = os.getenv("TERM_PROGRAM")
 
-    if terminal_name is not None and terminal_name == "vscode":
+    if terminal_name in ("vscode", "zed"):
         return True
 
     # Windows terminal, in some cases, but not on Windows 11 unfortunately there

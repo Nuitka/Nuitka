@@ -13,6 +13,8 @@
     "**/*.pyd",
     "**/*.pyi",
     "**/*.exe",
+    "**/*.exe.away",
+    "**/*.bin",
     "**/*.dll",
     "**/*.pt",
     "**/*.xml",
@@ -31,10 +33,13 @@
     "**/*.nuitka-pgo",
     "**/*.nuitka-pgo.json",
     "**/.mypy_cache",
+    "**/.ruff_cache",
     "**/Nuitka.egg-info",
     "tests/basics/BigConstants.py",
+    "tests/distutils/venv_*",
     "tests/generated/*Test*.py",
     "tests/PyPI-pytest/venv_*",
+    "tests/reflected/nuitka",
     "**/*.dblite",
     "**/*.pdb",
     "**/releases",
@@ -51,10 +56,12 @@
     "**/*.tmp",
     "**/*.isorted",
     "**/*.away",
+    "**/*.orig",
     "**/*.dat",
     ".vscode/ipch",
     ".vscode/tags",
     ".vscode/.ropeproject",
+    ".vscode/.python_alias_path",
     "check_nuitka",
     "**/*.new",
     "**/*.old",
@@ -69,51 +76,136 @@
     "Python-*/**",
     "Python-*.tgz",
     "tests/scratch",
-    "**/.zcompdump"
+    "**/.zcompdump",
+    "**/.codex"
   ],
   "file_types": {
     "C": [
       "h"
+    ],
+    "Dockerfile": [
+      "Containerfile",
+      "*.containerfile",
+      "*.containerfile.in"
+    ],
+    "Plain Text": [
+      "**/tests/syntax/*Test*.py"
+    ],
+    "Python": [
+      "*.scons"
     ]
   },
+  "hard_tabs": false,
+  "tab_size": 4,
   "languages": {
     "Python": {
+      "tab_size": 4,
       "format_on_save": "on",
+      "code_actions_on_format": {
+        "source.organizeImports.ruff": false
+      },
       "formatter": {
         "external": {
           "command": "git",
           "arguments": [
             "-c",
-            "alias.autoformat-nuitka=!sh bin/autoformat-nuitka-source-stdio-wrapper",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
             "autoformat-nuitka",
+            "--assume-yes-for-downloads",
             "{buffer_path}"
           ]
         }
       }
     },
     "C": {
+      "tab_size": 4,
       "format_on_save": "on",
       "formatter": {
         "external": {
           "command": "git",
           "arguments": [
             "-c",
-            "alias.autoformat-nuitka=!sh bin/autoformat-nuitka-source-stdio-wrapper",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
             "autoformat-nuitka",
+            "--assume-yes-for-downloads",
             "{buffer_path}"
           ]
         }
       }
     },
     "YAML": {
+      "tab_size": 2,
+      "format_on_save": "off",
+      "formatter": {
+        "external": {
+          "command": "git",
+          "arguments": [
+            "-c",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
+            "autoformat-nuitka",
+            "--assume-yes-for-downloads",
+            "{buffer_path}"
+          ]
+        }
+      }
+    },
+    "JSON": {
+      "tab_size": 2,
       "format_on_save": "on",
       "formatter": {
         "external": {
           "command": "git",
           "arguments": [
             "-c",
-            "alias.autoformat-nuitka=!sh bin/autoformat-nuitka-source-stdio-wrapper",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
             "autoformat-nuitka",
+            "--assume-yes-for-downloads",
+            "{buffer_path}"
+          ]
+        }
+      }
+    },
+    "JSONC": {
+      "tab_size": 2,
+      "format_on_save": "on",
+      "formatter": {
+        "external": {
+          "command": "git",
+          "arguments": [
+            "-c",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
+            "autoformat-nuitka",
+            "--assume-yes-for-downloads",
+            "{buffer_path}"
+          ]
+        }
+      }
+    },
+    "Markdown": {
+      "format_on_save": "on",
+      "formatter": {
+        "external": {
+          "command": "git",
+          "arguments": [
+            "-c",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
+            "autoformat-nuitka",
+            "--assume-yes-for-downloads",
+            "{buffer_path}"
+          ]
+        }
+      }
+    },
+    "reStructuredText": {
+      "format_on_save": "on",
+      "formatter": {
+        "external": {
+          "command": "git",
+          "arguments": [
+            "-c",
+            "alias.autoformat-nuitka=!f() { root=.; [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ] || root=$(git rev-parse --show-superproject-working-tree 2>/dev/null); if [ -n \"$root\" ] && [ -f \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" ]; then exec sh \"$root/bin/autoformat-nuitka-source-stdio-wrapper\" \"$@\"; else exec cat; fi; }; f",
+            "autoformat-nuitka",
+            "--assume-yes-for-downloads",
             "{buffer_path}"
           ]
         }
@@ -121,12 +213,28 @@
     }
   },
   "lsp": {
+    "clangd": {
+      "binary": {
+        "arguments": [
+          "--header-insertion=never"
+        ]
+      }
+    },
+    "ruff": {
+      "initialization_options": {
+        "settings": {
+          "organizeImports": false
+        }
+      }
+    },
     "yaml-language-server": {
       "settings": {
         "yaml": {
+          "maxItemsComputed": 20000,
           "schemas": {
             "./nuitka/package_config/nuitka-package-config-schema.json": [
-              "*.nuitka-package.config.yml"
+              "**/*.nuitka-package.config.yml",
+              "**/*.nuitka-package.config.yaml"
             ]
           }
         }
@@ -136,12 +244,11 @@
       "settings": {
         "basedpyright.analysis": {
           "diagnosticMode": "openFilesOnly",
-          "exclude": [
-            "tests"
-          ],
-          "ignore": [
-            "tests"
-          ]
+          "inlayHints": {
+            "variableTypes": false,
+            "functionReturnTypes": false,
+            "genericTypes": false
+          }
         }
       }
     }

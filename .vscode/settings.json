@@ -99,7 +99,7 @@
   },
   "python.analysis.autoSearchPaths": false,
   "python.analysis.extraPaths": [
-    "nuitka/build/inline_copy/lib/scons-3.1.2",
+    "nuitka/build/inline_copy/lib/scons-4.10.1",
     "nuitka/build/inline_copy/clcache"
   ],
   "python.analysis.exclude": [
@@ -572,12 +572,12 @@
       ]
     }
   ],
-  "yaml.maxItemsComputed": 10000,
+  "yaml.maxItemsComputed": 20000,
   "[yaml]": {
     "editor.defaultFormatter": "redhat.vscode-yaml",
     "editor.formatOnSave": false
   },
   "yaml.schemas": {
-    "nuitka/package_config/nuitka-package-config-schema.json": "*.nuitka-package.config.{yml,yaml}"
+    "nuitka/package_config/nuitka-package-config-schema.json": "**/*.nuitka-package.config.{yml,yaml}"
   }
 }

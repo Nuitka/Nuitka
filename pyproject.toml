@@ -6,6 +6,10 @@ requires = ["setuptools>=42", "wheel"]
 [tool.pyright]
 typeCheckingMode = "basic"
 pythonVersion = "3.15"
+extraPaths = [
+    "nuitka/build/inline_copy/lib/scons-4.10.1",
+    "nuitka/build/inline_copy/clcache",
+]
 
 reportAttributeAccessIssue = "none"
 reportMissingModuleSource = "none"
