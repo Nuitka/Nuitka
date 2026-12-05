@@ -3,12 +3,41 @@
 
 # Zed project settings cannot select a different formatter command per OS, so
 # this wrapper is invoked through Git's POSIX shell on all platforms.
-case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*)
-        exec cmd.exe //c "$(cygpath -w "$(pwd)/bin/autoformat-nuitka-source-stdio.cmd")" "$@"
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+script="$script_dir/autoformat-nuitka-source-stdio"
+
+case "${OS:-$(uname -s)}" in
+    Windows_NT | MINGW* | MSYS* | CYGWIN*)
+        script_win=$(cygpath -w "$script")
+        alias_file="$script_dir/../.vscode/.python_alias_path"
+
+        if [ -f "$alias_file" ]; then
+            IFS= read -r alias_python < "$alias_file"
+            cr=$(printf '\r')
+            alias_python=${alias_python%"$cr"}
+
+            if [ -n "$alias_python" ] && [ -f "$alias_python" ]; then
+                exec "$alias_python" "$script_win" "$@"
+            fi
+        fi
+
+        if python3 -c "" >/dev/null 2>&1; then
+            exec python3 "$script_win" "$@"
+        fi
+
+        if py -3 -c "" >/dev/null 2>&1; then
+            exec py -3 "$script_win" "$@"
+        fi
+
+        if python -c "" >/dev/null 2>&1; then
+            exec python "$script_win" "$@"
+        fi
+
+        echo "Error: Python not found. Please run 'misc/vscode_config_gen.py' or add Python to PATH." >&2
+        exit 1
         ;;
     *)
-        exec bin/autoformat-nuitka-source-stdio "$@"
+        exec "$script" "$@"
         ;;
 esac
 
