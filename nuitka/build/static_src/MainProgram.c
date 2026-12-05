@@ -16,11 +16,13 @@
 #include <windows.h>
 #endif
 
+#include "nuitka/prelude.h"
+
 #if defined(__APPLE__)
+// MonolithPy's VFS shim must be included before the macOS POSIX declarations.
 #include <unistd.h>
 #endif
 
-#include "nuitka/prelude.h"
 #include "nuitka/unfreezing.h"
 
 #if !defined(_WIN32)
