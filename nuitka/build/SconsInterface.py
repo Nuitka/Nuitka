@@ -660,6 +660,7 @@ def cleanSconsDirectory(source_dir):
         ".cpp",
         ".exp",
         ".h",
+        ".ld",
         ".lib",
         ".manifest",
         ".o",
