@@ -7,18 +7,23 @@ from __future__ import print_function
 
 import gc
 import threading
+import time
 
 COLLECTIONS = 20
+MINIMUM_ITERATIONS = 1000
 
 finished = False
+iterations = 0
 
 
-def spinner(started):
-    started.set()
+def spinner():
+    global iterations
 
     while True:
         if finished:
             break
+
+        iterations += 1
 
         try:
             int("x")
@@ -29,10 +34,13 @@ def spinner(started):
 def main():
     global finished
 
-    started = threading.Event()
-    thread = threading.Thread(target=spinner, args=(started,))
+    thread = threading.Thread(target=spinner)
     thread.start()
-    started.wait()
+
+    # The operating system may run the thread late, and the collections must
+    # not be over before its loop got going.
+    while iterations < MINIMUM_ITERATIONS:
+        time.sleep(0.001)
 
     # Without the GIL, a collection has to stop all other threads first.
     for _i in range(COLLECTIONS):
