@@ -34,7 +34,20 @@ then
         echo "$mode_changes"
         echo "This check is only intended to catch accidental changes."
         echo "If this change is intended, use 'GIT_COMMIT=unchecked git commit ...'."
-        echo "To restore the mode instead, use 'git update-index --chmod=+x <file>' or '--chmod=-x <file>'."
+        echo "To restore the repository mode instead, use:"
+
+        printf '%s\n' "$mode_changes" | while IFS= read -r mode_change
+        do
+            case "$mode_change" in
+                " mode change 100755 => 100644 "*)
+                    echo "git update-index --chmod=+x '${mode_change# mode change 100755 => 100644 }'"
+                    ;;
+                " mode change 100644 => 100755 "*)
+                    echo "git update-index --chmod=-x '${mode_change# mode change 100644 => 100755 }'"
+                    ;;
+            esac
+        done
+
         exit 1
     fi
 fi
