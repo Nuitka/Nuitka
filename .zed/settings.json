@@ -66,10 +66,16 @@
     "**/*.AppImage",
     ".vscode/c_cpp_properties.json",
     "**/.clangd",
-    "Python-*",
+    "Python-*/**",
+    "Python-*.tgz",
     "tests/scratch",
     "**/.zcompdump"
   ],
+  "file_types": {
+    "C": [
+      "h"
+    ]
+  },
   "languages": {
     "Python": {
       "format_on_save": "on",
