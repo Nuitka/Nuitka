@@ -3,12 +3,15 @@
 
 """A dictionary merged into others by threads while another thread modifies it."""
 
+import sysconfig
 import threading
 
-WRITER_ITERATIONS = 20000
+WRITER_ITERATIONS = 5000
+READER_ITERATIONS = 100
 
 writers_active = True
 errors = []
+reader_iterations = []
 
 
 class Payload(object):
@@ -25,60 +28,70 @@ def check(value):
 shared_dict = {"a": Payload(0), "b": Payload(1)}
 
 
-def update_reader():
-    d = shared_dict
+def check_merged(merged):
+    # The writer never removes these two, so every merge has to deliver them.
+    assert "a" in merged and "b" in merged, sorted(merged)
 
-    while writers_active:
-        snapshot = {}
-
-        # CPython may notice the modification and raise.
-        try:
-            snapshot.update(d)
-        except RuntimeError:
-            pass
-
-        for value in snapshot.values():
-            check(value)
-
-
-def unpack_reader():
-    d = shared_dict
-
-    while writers_active:
-        try:
-            merged = {"z": Payload(0), **d}
-        except RuntimeError:
-            merged = {}
-
-        for value in merged.values():
-            check(value)
-
-
-def star_dict_target(**kw):
-    for value in kw.values():
+    for value in merged.values():
         check(value)
 
 
-def star_dict_reader():
-    d = shared_dict
+def update_reader():
+    snapshot = {}
+    snapshot.update(shared_dict)
 
-    while writers_active:
-        try:
-            star_dict_target(**d)
-        except RuntimeError:
-            pass
+    check_merged(snapshot)
+
+
+def unpack_reader():
+    check_merged({"z": Payload(0), **shared_dict})
+
+
+def star_dict_target(**kw):
+    check_merged(kw)
+
+
+def star_dict_reader():
+    star_dict_target(**shared_dict)
+
+
+def star_dict_keyword_reader():
+    star_dict_target(z=Payload(0), **shared_dict)
+
+
+def readers_behind():
+    return min(reader_iterations) < READER_ITERATIONS
 
 
 def writer():
     d = shared_dict
+    i = 0
 
-    for i in range(WRITER_ITERATIONS):
+    while i < WRITER_ITERATIONS or readers_behind():
         d["a"] = Payload(i)
         d["k%d" % (i % 40)] = Payload(i)
         d.pop("k%d" % ((i + 20) % 40), None)
+        i += 1
 
 
-def guarded(function, start_event):
+def reading(function, index, start_event):
+    def run():
+        start_event.wait()
+
+        try:
+            while writers_active:
+                function()
+                reader_iterations[index] += 1
+        except BaseException as e:  # pylint: disable=broad-except
+            errors.append("%s: %r" % (function.__name__, e))
+        finally:
+            # The writer waits for the readers, also for one that gave up.
+            reader_iterations[index] = READER_ITERATIONS
+
+    return run
+
+
+def writing(function, start_event):
     def run():
         start_event.wait()
 
@@ -95,11 +108,21 @@ def main():
 
     start_event = threading.Event()
 
+    reader_functions = (update_reader, unpack_reader, star_dict_reader) * 2
+
+    # With the GIL, compiled code merges the dictionary of a call that has
+    # keyword arguments too in a loop that other threads can interrupt, and
+    # can then raise where CPython does not.
+    if sysconfig.get_config_var("Py_GIL_DISABLED") == 1:
+        reader_functions += (star_dict_keyword_reader,) * 2
+
+    reader_iterations.extend([0] * len(reader_functions))
+
     readers = [
-        threading.Thread(target=guarded(function, start_event))
-        for function in (update_reader, unpack_reader, star_dict_reader) * 2
+        threading.Thread(target=reading(function, index, start_event))
+        for index, function in enumerate(reader_functions)
     ]
-    writer_thread = threading.Thread(target=guarded(writer, start_event))
+    writer_thread = threading.Thread(target=writing(writer, start_event))
 
     for thread in readers + [writer_thread]:
         thread.start()

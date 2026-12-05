@@ -812,6 +812,22 @@ def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
     )
 
 
+def _makeStarDictItemsSource(star_dict_variable):
+    result = ExpressionVariableRef(
+        variable=star_dict_variable, source_ref=internal_source_ref
+    )
+
+    if not isPythonWithGil():
+        # Without the GIL, the dictionary of the caller can be modified by
+        # other threads while its items are merged, which CPython does with
+        # the dictionary locked.
+        result = ExpressionDictOperationCopy(
+            dict_arg=result, source_ref=internal_source_ref
+        )
+
+    return result
+
+
 def _makeStarDictArgumentMergeToKwStatement(
     result, called_variable, kw_variable, star_dict_variable
 ):
@@ -982,8 +998,8 @@ def _makeStarDictArgumentMergeToKwStatement(
             variable=tmp_iter_variable,
             source=ExpressionBuiltinIter1(
                 value=ExpressionDictOperationIteritems(
-                    dict_arg=ExpressionVariableRef(
-                        variable=star_dict_variable, source_ref=internal_source_ref
+                    dict_arg=_makeStarDictItemsSource(
+                        star_dict_variable=star_dict_variable
                     ),
                     source_ref=internal_source_ref,
                 ),
