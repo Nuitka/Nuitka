@@ -7,11 +7,13 @@ from __future__ import print_function
 
 
 class ClearingItem(object):
-    def __init__(self, owner):
-        self.owner = owner
+    def __init__(self, *owners):
+        self.owners = owners
 
     def __eq__(self, other):
-        del self.owner[:]
+        for owner in self.owners:
+            del owner[:]
+
         return False
 
     def __ne__(self, other):
@@ -62,11 +64,17 @@ def bothCleared():
     left = []
     right = []
 
-    left.append(ClearingItem(right))
-    right.append(ClearingItem(left))
+    left.append(ClearingItem(left, right))
+    right.append(object())
     print("both cleared <", left < right, len(left), len(right))
-    left.append(ClearingItem(right))
-    right.append(ClearingItem(left))
+    left.append(ClearingItem(left, right))
+    right.append(object())
+    print("both cleared <=", left <= right, len(left), len(right))
+    left.append(ClearingItem(left, right))
+    right.append(object())
+    print("both cleared >", left > right, len(left), len(right))
+    left.append(ClearingItem(left, right))
+    right.append(object())
     print("both cleared >=", left >= right, len(left), len(right))
 
 
