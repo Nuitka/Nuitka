@@ -7,6 +7,7 @@ import ctypes
 import os
 import sys
 
+from nuitka.build.SconsUtils import getSconsCompilerUsed
 from nuitka.freezer.Dll import createDllHeaderFiles
 from nuitka.freezer.LinuxApp import createLinuxAppFiles
 from nuitka.freezer.MacOSApp import (
@@ -26,6 +27,7 @@ from nuitka.options.Options import (
     isDllMode,
     isOnefileMode,
     isStandaloneMode,
+    isUnstripped,
     shallAskForWindowsAdminRights,
     shallAskForWindowsUIAccessRights,
     shallCreateAppBundle,
@@ -51,6 +53,7 @@ from nuitka.plugins.Hooks import onPostProcessingResources
 from nuitka.PythonFlavors import isSelfCompiledPythonUninstalled
 from nuitka.PythonVersions import getTargetPythonDLLPath, python_version
 from nuitka.States import states
+from nuitka.targets.Targets import isMachOTarget
 from nuitka.Tracing import postprocessing_logger
 from nuitka.utils.Execution import wrapCommandForDebuggerForSubprocess
 from nuitka.utils.FileOperations import (
@@ -72,6 +75,9 @@ from nuitka.utils.SharedLibraries import (
     cleanupHeaderForAndroid,
     getOtoolDependencyOutput,
     parseOtoolListingOutput,
+    removeMacOSUnwindTableSections,
+    shallRemoveMacOSUnwindTableSections,
+    stripMacOSBinarySymbols,
 )
 from nuitka.utils.Signing import addMacOSCodeSignature
 from nuitka.utils.Utils import (
@@ -504,6 +510,27 @@ Please report the module code in an issue report.""" % (str(e)))
     putTextFileContents(pyi_filename, contents, encoding="utf-8")
 
 
+def _stripMacOSZigBinarySymbols(filename):
+    """Strip a Mach-O binary built by Zig."""
+    stripMacOSBinarySymbols(filename)
+
+
+def stripMacOSZigBinarySymbols(filename, source_dir):
+    """Strip a Mach-O binary built by Zig when applicable.
+
+    Notes:
+        Zig's Mach-O linker leaves local range-extension thunk symbols in
+        place despite the '-x' linker option, so remove them afterwards.
+    """
+    if (
+        isMacOS()
+        and isMachOTarget()
+        and not isUnstripped()
+        and getSconsCompilerUsed(source_dir) == "zig"
+    ):
+        _stripMacOSZigBinarySymbols(filename)
+
+
 def executePostProcessing(result_filename):
     """Postprocessing of the resulting binary.
 
@@ -532,6 +559,14 @@ def executePostProcessing(result_filename):
             updateWindowsPECheckSum(
                 filename=result_filename, logger=postprocessing_logger
             )
+
+    if shallRemoveMacOSUnwindTableSections():
+        removeMacOSUnwindTableSections(result_filename)
+
+    stripMacOSZigBinarySymbols(
+        filename=result_filename,
+        source_dir=getSourceDirectoryPath(onefile=False, create=False),
+    )
 
     # On macOS, we update the executable path for searching the "libpython"
     # library.

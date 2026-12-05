@@ -38,6 +38,7 @@ from nuitka.utils.PrivatePipSpace import getZigBinaryPath
 from nuitka.utils.Utils import (
     getArchCommandPrefix,
     isAIX,
+    isAlpineLinux,
     isFedoraBasedLinux,
     isLinux,
     isMacOS,
@@ -402,6 +403,7 @@ slower without it.
     env.lto_mode = lto_mode
     env.orig_lto_mode = orig_lto_mode
     env.pgo_mode = pgo_mode
+    env.linux_clang_ld_path = linux_clang_ld_path if lto_mode else None
 
     _enablePgoSettings(env)
 
@@ -1980,6 +1982,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         _enableElfTargetSettings(env)
 
     _enableFortifySourceSettings(env)
+    _enableUnwindTableSettings(env)
 
     # MinGW64 requires auto-import for data symbols imported from DLLs without
     # '__declspec(dllimport)'.
@@ -2288,6 +2291,203 @@ def _enableElfTargetSettings(env):
         env.Append(CCFLAGS=["-fno-plt"])
 
 
+def _classifyElfLinkerExecutable(ld_path):
+    """Return 'bfd' for GNU ld.bfd, 'lld' for LLVM lld >= 15, or None."""
+    try:
+        process_result = executeProcess((ld_path, "--version"))
+    except OSError:
+        return None
+
+    if process_result.exit_code != 0:
+        return None
+
+    stdout = process_result.stdout
+    if str is not bytes and type(stdout) is bytes:
+        stdout = decodeData(stdout)
+
+    lines = stdout.splitlines()
+    if not lines:
+        return None
+
+    first_line = lines[0]
+    if first_line.startswith("GNU ld") and "gold" not in first_line:
+        return "bfd"
+
+    lld_match = re.search(r"\bLLD\s+([0-9]+)\.[0-9]+", first_line)
+    if lld_match is not None and int(lld_match.group(1)) >= 15:
+        return "lld"
+
+    return None
+
+
+def _findClangDefaultElfLinkerPath(compiler_command):
+    process_result = executeProcess(
+        compiler_command
+        + (
+            "-###",
+            "-x",
+            "c",
+            os.devnull,
+            "-o",
+            os.devnull,
+        )
+    )
+    if process_result.exit_code != 0:
+        return None
+
+    stderr = process_result.stderr
+    if str is not bytes and type(stderr) is bytes:
+        stderr = decodeData(stderr)
+
+    matches = re.findall(r'^\s*"([^"]+)"', stderr, re.MULTILINE)
+    if matches and os.path.isfile(matches[-1]):
+        return matches[-1]
+
+    return None
+
+
+def _findGccDefaultElfLinkerPath(compiler_command, env):
+    process_result = executeProcess(compiler_command + ("-print-prog-name=ld",))
+    if process_result.exit_code != 0:
+        return None
+
+    stdout = process_result.stdout
+    if str is not bytes and type(stdout) is bytes:
+        stdout = decodeData(stdout)
+
+    ld_name = stdout.strip()
+    if not ld_name:
+        return None
+
+    return getExecutablePath(ld_name, env=env)
+
+
+def _findDefaultElfLinkerPath(env):
+    command = splitCompilerCommand(env.subst(env["CC"]))
+    if not command:
+        return None
+
+    compiler_path = getExecutablePath(command[0], env=env)
+    if compiler_path is None:
+        return None
+
+    compiler_command = (compiler_path,) + tuple(command[1:])
+    if env.clang_mode:
+        return _findClangDefaultElfLinkerPath(compiler_command)
+
+    return _findGccDefaultElfLinkerPath(compiler_command, env=env)
+
+
+def _isLinkerScriptOrOverrideFlag(flag):
+    # spell-checker: ignore omagic
+    return flag in (
+        "-B",
+        "-T",
+        "--script",
+        "-dT",
+        "--default-script",
+        "--omagic",
+        "-N",
+    ) or flag.startswith(
+        (
+            "-fuse-ld=",
+            "--ld-path=",
+            "-B",
+            "-specs=",
+            "-T",
+            "--script=",
+            "-dT",
+            "--default-script=",
+        )
+    )
+
+
+def _hasCustomLinkerOrScriptLdFlags(ld_flags):
+    if not ld_flags:
+        return False
+
+    for token in splitCompilerCommand(ld_flags):
+        if _isLinkerScriptOrOverrideFlag(token):
+            return True
+
+        if token.startswith("-Wl,"):
+            for sub_flag in token[4:].split(","):
+                if _isLinkerScriptOrOverrideFlag(sub_flag):
+                    return True
+
+    return False
+
+
+def _detectElfLinkerKind(env):
+    if env.zig_mode:
+        return "lld"
+
+    if _hasCustomLinkerOrScriptLdFlags(os.getenv("LDFLAGS") or ""):
+        return None
+
+    if env.linux_clang_ld_path is not None:
+        return _classifyElfLinkerExecutable(env.linux_clang_ld_path)
+
+    ld_path = _findDefaultElfLinkerPath(env)
+    if ld_path is not None:
+        return _classifyElfLinkerExecutable(ld_path)
+
+    return None
+
+
+def _enableUnwindTableSettings(env):
+    if (
+        not env.unstripped_mode
+        and env.c11_mode
+        and (env.gcc_mode or env.zig_mode)
+        and env.binary_format in ("elf", "macho")
+        and env.target_os != "SunOS"
+    ):
+        env.Append(
+            CCFLAGS=[
+                "-fno-asynchronous-unwind-tables",
+                "-fno-unwind-tables",
+            ]
+        )
+
+        # TODO: Re-evaluate MonolithPy once its static package closure's C++
+        # unwind requirements are known.
+        # On Alpine/musl, GCC crtbeginS.o references '.eh_frame' directly from
+        # '.text', so GNU ld rejects discarding '.eh_frame'.
+        if env.binary_format == "elf" and not env.monolithpy and not isAlpineLinux():
+            elf_linker_kind = _detectElfLinkerKind(env)
+
+            # GNU ld.bfd needs 'INSERT AFTER' to augment its default script, whereas
+            # LLD >= 15 rejects 'INSERT AFTER' for '/DISCARD/' and uses 'OVERWRITE_SECTIONS'.
+            if elf_linker_kind == "bfd":
+                linker_script_contents = """\
+SECTIONS {
+    /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.comment) }
+} INSERT AFTER .rodata;
+"""
+            elif elf_linker_kind == "lld":
+                linker_script_contents = """\
+OVERWRITE_SECTIONS {
+    /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.comment) }
+}
+"""
+            else:
+                linker_script_contents = None
+
+            if linker_script_contents is not None:
+                linker_script_filename = getNormalizedPathJoin(
+                    env.source_dir,
+                    "discard_sections.ld",
+                )
+                putTextFileContents(
+                    filename=linker_script_filename,
+                    contents=linker_script_contents,
+                )
+                env.Append(
+                    LINKFLAGS=["-Xlinker", "-T", "-Xlinker", linker_script_filename]
+                )
+
+
 def _enableFortifySourceSettings(env):
     if (
         env.debug_mode
@@ -2481,13 +2681,19 @@ def _enableDebugSystemSettings(env):
             env.Append(LINKFLAGS=["/DEBUG", "/PDBALTPATH:%_PDB%"])
     else:
         if env.gcc_mode or env.zig_mode:
-            if isMacOS():
+            if env.binary_format == "macho":
                 env.Append(LINKFLAGS=["-Wno-deprecated-declarations"])
 
                 # The deprecated '-s' removes the entire Mach-O symbol table,
                 # so debug and non-global symbols are stripped separately,
                 # while globals remain available to the dynamic loader.
-                env.Append(LINKFLAGS=["-Wl,-S", "-Wl,-x"])
+                if env.zig_mode:
+                    # Zig's Mach-O linker mishandles '-x' for thunks and leaves
+                    # a symbol table that Apple 'strip' rejects, so local
+                    # symbols are removed after linking instead.
+                    env.Append(LINKFLAGS=["-Wl,-S"])
+                else:
+                    env.Append(LINKFLAGS=["-Wl,-S", "-Wl,-x"])
             elif not env.clangcl_mode:
                 env.Append(LINKFLAGS=["-s"])
 
