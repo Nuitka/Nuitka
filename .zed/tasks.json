@@ -1,0 +1,144 @@
+[
+  {
+    "label": "Nuitka: Configure C / clangd & Python",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "misc/vscode_config_gen.py"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "Nuitka: Autoformat (Unpushed)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/autoformat-nuitka-source",
+      "--un-pushed",
+      "--assume-yes-for-downloads"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: PyLint (Unpushed)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-pylint",
+      "--un-pushed"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: PyLint (Current File)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-pylint",
+      "$ZED_FILE"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "current"
+  },
+  {
+    "label": "Nuitka: PyLint Monitor (Unpushed --watch)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-pylint",
+      "--un-pushed",
+      "--watch"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true
+  },
+  {
+    "label": "Nuitka: Codespell (Unpushed)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-codespell",
+      "--un-pushed"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: Clangd (Unpushed)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-clangd",
+      "--un-pushed",
+      "--assume-yes-for-downloads"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: Ruff (Current File)",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/check-nuitka-with-ruff",
+      "$ZED_FILE"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "current"
+  },
+  {
+    "label": "Nuitka: Generate Specialized C Code",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/generate-specialized-c-code"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: Generate Specialized Python Code",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/generate-specialized-python-code"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "all"
+  },
+  {
+    "label": "Nuitka: Compare Current File with CPython",
+    "command": "git",
+    "args": [
+      "-c",
+      "alias.nuitka-run=!sh bin/nuitka-tool-wrapper",
+      "nuitka-run",
+      "bin/compare_with_cpython",
+      "$ZED_FILE"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "save": "current"
+  }
+]

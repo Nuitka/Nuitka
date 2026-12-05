@@ -254,6 +254,15 @@ def main():
         plugin_include_paths=plugin_include_paths,
     )
 
+    vscode_dir = os.path.join(repo_root, ".vscode")
+
+    if not os.path.isdir(vscode_dir):
+        os.makedirs(vscode_dir)
+
+    python_alias_path = os.path.join(vscode_dir, ".python_alias_path")
+    putTextFileContents(python_alias_path, sys.executable + "\n")
+    print("Successfully generated %s" % python_alias_path)
+
     compiler_path, sdk_version, intelliSenseMode = getCompilerInfo()
 
     if not compiler_path:
@@ -271,11 +280,6 @@ def main():
         + getPathWithForwardSlashes(os.path.relpath(path, repo_root))
         for path in plugin_include_paths
     ]
-
-    vscode_dir = os.path.join(repo_root, ".vscode")
-
-    if not os.path.isdir(vscode_dir):
-        os.makedirs(vscode_dir)
 
     template_path = os.path.join(vscode_dir, "c_cpp_properties.json.j2")
 
@@ -300,11 +304,6 @@ def main():
         putTextFileContents(output_path, output)
 
         print(f"Successfully generated {output_path}")
-
-    # Also generate .python_alias_path for the bin/*.cmd launchers on Windows.
-    python_alias_path = os.path.join(vscode_dir, ".python_alias_path")
-    putTextFileContents(python_alias_path, sys.executable + "\n")
-    print("Successfully generated %s" % python_alias_path)
 
     return 0
 
