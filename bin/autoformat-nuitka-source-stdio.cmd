@@ -5,20 +5,34 @@ setlocal
 
 set "SCRIPT=%~dp0autoformat-nuitka-source-stdio"
 
+if exist "%~dp0..\.vscode\.python_alias_path" (
+    for /f "usebackq delims=" %%p in ("%~dp0..\.vscode\.python_alias_path") do (
+        if exist "%%p" (
+            "%%p" "%SCRIPT%" %*
+            exit /b
+        )
+    )
+)
+
+python -c "import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)" >nul 2>nul
+if not errorlevel 1 (
+    python "%SCRIPT%" %*
+    exit /b
+)
+
+py -3 -c "" >nul 2>nul
+if not errorlevel 1 (
+    py -3 "%SCRIPT%" %*
+    exit /b
+)
+
 python -c "" >nul 2>nul
 if not errorlevel 1 (
     python "%SCRIPT%" %*
     exit /b
 )
 
-if exist "%~dp0..\.vscode\.python_alias_path" (
-    for /f "usebackq delims=" %%p in ("%~dp0..\.vscode\.python_alias_path") do (
-        "%%p" "%SCRIPT%" %*
-        exit /b
-    )
-)
-
-echo Error: Python not found. Please run 'misc/vscode_config_gen.py' or add Python to PATH.
+>&2 echo Error: Python not found. Please run 'misc/vscode_config_gen.py' or add Python to PATH.
 exit /b 1
 
 rem     Part of "Nuitka", an optimizing Python compiler that is compatible and
