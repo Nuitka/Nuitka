@@ -47,7 +47,7 @@ from nuitka.utils.Utils import (
 
 from .AIXObjGenerator import generateAIXXcoffObject
 from .DataComposerInterface import getConstantBlobSymbolName
-from .SconsCaching import enableCcache, enableClcache
+from .SconsCaching import enableCcache, enableClcache, enableZigCache
 from .SconsControl import setupScons
 from .SconsHacks import getEnhancedToolDetect, myDetectVersion
 from .SconsProgress import enableSconsProgressBar
@@ -1662,7 +1662,9 @@ def createNuitkaSconsEnvironment(needs_source_dir=True):
     if needs_source_dir:
         setupScons(env, source_dir)
 
-        if env.gcc_mode:
+        if env.zig_mode:
+            enableZigCache(env=env)
+        elif env.gcc_mode:
             enableCcache(
                 env=env,
                 source_dir=source_dir,

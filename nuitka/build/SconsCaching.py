@@ -214,7 +214,9 @@ def _getCompilerOptions(env):
 
 
 def enableCcache(env, source_dir, python_prefix):
-    inject_ccache = not env.disable_ccache and not env.zig_mode
+    assert not env.zig_mode
+
+    inject_ccache = not env.disable_ccache
 
     if inject_ccache:
         # The ccache needs absolute path, otherwise it will not work.
@@ -272,36 +274,33 @@ def enableCcache(env, source_dir, python_prefix):
             download_mode=env.download_mode,
         )
 
-    if env.zig_mode:
-        cc_path = getExecutablePath(env.the_compiler, env=env)
 
-        env["CC"] = '"%s" "%s"' % (
-            cc_path,
-            "cc",
-        )
-        env["CXX"] = '"%s" "%s"' % (
-            cc_path,
-            "c++",
-        )
+def enableZigCache(env):
+    cc_path = getExecutablePath(env.the_compiler, env=env)
 
-        if "CCACHE_DIR" not in os.environ:
-            zig_cache_dir = getCacheDir("zig", create=True)
+    env["CC"] = '"%s" "%s"' % (
+        cc_path,
+        "cc",
+    )
+    env["CXX"] = '"%s" "%s"' % (
+        cc_path,
+        "c++",
+    )
 
-            if not os.getenv("ZIG_LOCAL_CACHE_DIR"):
-                zig_cache_dir = getExternalUsePath(zig_cache_dir)
-                setEnvironmentVariable(
-                    env,
-                    "ZIG_LOCAL_CACHE_DIR",
-                    getNormalizedPathJoin(zig_cache_dir, "local"),
-                )
+    zig_cache_dir = None
 
-            if not os.getenv("ZIG_GLOBAL_CACHE_DIR"):
-                zig_cache_dir = getExternalUsePath(zig_cache_dir)
-                setEnvironmentVariable(
-                    env,
-                    "ZIG_GLOBAL_CACHE_DIR",
-                    getNormalizedPathJoin(zig_cache_dir, "global"),
-                )
+    if not os.getenv("ZIG_LOCAL_CACHE_DIR"):
+        zig_cache_dir = getExternalUsePath(getCacheDir("zig", create=True))
+        zig_local_cache_dir = getNormalizedPathJoin(zig_cache_dir, "local")
+        setEnvironmentVariable(env, "ZIG_LOCAL_CACHE_DIR", zig_local_cache_dir)
+        env["ZIG_LOCAL_CACHE_DIR"] = zig_local_cache_dir
+
+    if not os.getenv("ZIG_GLOBAL_CACHE_DIR"):
+        if zig_cache_dir is None:
+            zig_cache_dir = getExternalUsePath(getCacheDir("zig", create=True))
+        zig_global_cache_dir = getNormalizedPathJoin(zig_cache_dir, "global")
+        setEnvironmentVariable(env, "ZIG_GLOBAL_CACHE_DIR", zig_global_cache_dir)
+        env["ZIG_GLOBAL_CACHE_DIR"] = zig_global_cache_dir
 
 
 def enableClcache(env, source_dir):

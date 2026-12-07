@@ -638,7 +638,15 @@ def _getCacheFilename(
                 key + value
                 for key, value in iterItems(readSconsReport(source_dir=source_dir))
                 # Ignore values, that are variable per compilation.
-                if key not in ("CLCACHE_STATS", "CCACHE_LOGFILE", "CCACHE_DIR")
+                if key
+                not in (
+                    "CLCACHE_STATS",
+                    "CLCACHE_DIR",
+                    "CCACHE_LOGFILE",
+                    "CCACHE_DIR",
+                    "ZIG_LOCAL_CACHE_DIR",
+                    "ZIG_GLOBAL_CACHE_DIR",
+                )
             )
         )
     else:

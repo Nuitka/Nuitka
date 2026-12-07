@@ -1830,6 +1830,8 @@ to make Nuitka store some of these caches in an entirely separate space.
 +------------------+-----------------------------------+----------------------------------------+
 | clcache          | NUITKA_CACHE_DIR_CLCACHE          | Object files created by MSVC           |
 +------------------+-----------------------------------+----------------------------------------+
+| zig              | NUITKA_CACHE_DIR_ZIG              | Object files created by zig            |
++------------------+-----------------------------------+----------------------------------------+
 | bytecode         | NUITKA_CACHE_DIR_BYTECODE         | Bytecode of demoted modules            |
 +------------------+-----------------------------------+----------------------------------------+
 | dll-dependencies | NUITKA_CACHE_DIR_DLL_DEPENDENCIES | DLL dependencies                       |
