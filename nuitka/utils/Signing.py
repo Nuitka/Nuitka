@@ -466,19 +466,58 @@ def addMacOSCodeSignature(filenames, entitlements_filename):
             command.append("--options=runtime")
 
         assert type(filenames) is not str
-        command.extend(filenames)
 
         with withMadeWritableFileMode(filenames):
-            executeToolChecked(
-                logger=postprocessing_logger,
-                command=command,
-                absence_message=_macos_codesign_usage,
-                stderr_filter=_filterCodesignErrorOutput,
-                context={
-                    "signing_identity": signing_identity_display,
-                    "signing_keychain_filename": signing_keychain_filename,
-                },
-            )
+            # Large standalone programs can have more files than fit on one
+            # command line, so sign in batches, keeping the given order.
+            for batch in _splitCommandArguments(command, filenames):
+                executeToolChecked(
+                    logger=postprocessing_logger,
+                    command=command + batch,
+                    absence_message=_macos_codesign_usage,
+                    stderr_filter=_filterCodesignErrorOutput,
+                    context={
+                        "signing_identity": signing_identity_display,
+                        "signing_keychain_filename": signing_keychain_filename,
+                    },
+                )
+
+
+def _splitCommandArguments(command, arguments):
+    """Split arguments into batches that fit on a command line with command.
+
+    Args:
+        command - The fixed part of the command line.
+        arguments - The arguments to distribute over the batches, in order.
+
+    Returns:
+        List of argument lists, each fitting together with command.
+    """
+    try:
+        arg_max = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        arg_max = 262144
+
+    # The environment counts against the limit too, and leave some slack.
+    budget = arg_max - sum(len(k) + len(v) + 2 for k, v in os.environ.items())
+    budget = max(budget // 2, 32768) - sum(len(part) + 1 for part in command)
+
+    batches = []
+    batch = []
+    size = 0
+    for argument in arguments:
+        argument_size = len(argument) + 1
+        if batch and size + argument_size > budget:
+            batches.append(batch)
+            batch = []
+            size = 0
+        batch.append(argument)
+        size += argument_size
+
+    if batch or not batches:
+        batches.append(batch)
+
+    return batches
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
