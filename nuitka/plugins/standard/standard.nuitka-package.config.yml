@@ -6611,6 +6611,11 @@
         'runAsAdmin': "'''raise RuntimeError('Nuitka: Needs to be elevated already, use --windows-uac-admin')'''"
       when: 'win32'
 
+- module-name: 'pyvisa' # checksum: 69871227
+  implicit-imports:
+    - depends:
+        - 'pyvisa_py'
+
 - module-name: 'pyvista' # checksum: e4ffea88
   anti-bloat:
     - description: 'remove IPython reference'
