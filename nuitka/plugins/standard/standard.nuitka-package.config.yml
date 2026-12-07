@@ -5521,6 +5521,13 @@
     - patterns:
         - '*.oa'
 
+- module-name: 'pyexcel_io' # checksum: 2dcd6c9c
+  implicit-imports:
+    - depends:
+        - 'pyexcel_io.readers'
+        - 'pyexcel_io.writers'
+        - 'pyexcel_io.database'
+
 - module-name: 'pyface' # checksum: a2a403b1
   data-files:
     - include-metadata:
