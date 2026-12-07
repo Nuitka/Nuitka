@@ -651,6 +651,43 @@ def _getToolCommand(command):
     return command
 
 
+def splitCommandArguments(command, arguments):
+    """Split arguments into batches that fit on a command line with command.
+
+    Args:
+        command: The fixed part of the command line.
+        arguments: The arguments to distribute over the batches, in order.
+
+    Returns:
+        List of argument lists, each fitting together with command.
+    """
+    try:
+        arg_max = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        arg_max = 262144
+
+    # The environment counts against the limit too, and leave some slack.
+    budget = arg_max - sum(len(k) + len(v) + 2 for k, v in os.environ.items())
+    budget = max(budget // 2, 32768) - sum(len(part) + 1 for part in command)
+
+    batches = []
+    batch = []
+    size = 0
+    for argument in arguments:
+        argument_size = len(argument) + 1
+        if batch and size + argument_size > budget:
+            batches.append(batch)
+            batch = []
+            size = 0
+        batch.append(argument)
+        size += argument_size
+
+    if batch or not batches:
+        batches.append(batch)
+
+    return batches
+
+
 def executeToolChecked(
     logger,
     command,
@@ -731,6 +768,36 @@ def executeToolChecked(
         stdout = stdout.decode("utf8")
 
     return stdout
+
+
+def executeToolBatchChecked(
+    logger,
+    command,
+    batch_arguments,
+    absence_message,
+    stderr_filter=None,
+    optional=False,
+    context=None,
+    stderr_is_fatal=True,
+):
+    """Execute external tool with its arguments split into command line batches.
+
+    Notes:
+        This does not return the tool output.
+
+    Args:
+        batch_arguments: Arguments to distribute over the executions.
+    """
+    for batch in splitCommandArguments(command, batch_arguments):
+        executeToolChecked(
+            logger=logger,
+            command=command + batch,
+            absence_message=absence_message,
+            stderr_filter=stderr_filter,
+            optional=optional,
+            context=context,
+            stderr_is_fatal=stderr_is_fatal,
+        )
 
 
 def _checkEnvironment(env):
