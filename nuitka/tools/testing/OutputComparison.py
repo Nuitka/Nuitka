@@ -210,6 +210,8 @@ def makeDiffable(output, ignore_warnings, syntax_errors):
             "Nuitka-Options:WARNING: You did not specify to follow or include"
         ):
             continue
+        if line.startswith("Nuitka-Options:WARNING: Using system 'patchelf' version"):
+            continue
         if line.startswith("Nuitka:WARNING: Using very slow fallback for ordered sets"):
             continue
         if line.startswith("Nuitka:WARNING: On Windows, support for input/output"):

@@ -977,27 +977,20 @@ def getZigBinaryPath(logger, download_mode, reject_message):
     return None
 
 
-def getPatchElfBinaryPath(
+def downloadPatchElfBinaryPath(
     logger, check_binary, assume_yes_for_downloads, reject_message
 ):
-    """Get a 'patchelf' binary, downloading one if the system version is unsuitable.
+    """Download a 'patchelf' binary into the private pip space.
 
     Args:
         check_binary: Callable taking 'logger' and 'binary_path', returning a
             tuple of bool and reason for rejection.
-        reject_message: Error message to use if the download is not permitted.
+        reject_message: Error message to use if the download is not permitted,
+            or None to return None instead of exiting.
 
     Returns:
         Path of the binary, or None if no suitable binary could be obtained.
     """
-    binary_path = getExecutablePath("patchelf")
-
-    if binary_path is not None:
-        ok, _message = check_binary(logger=logger, binary_path=binary_path)
-
-        if ok:
-            return binary_path
-
     # The PyPI package version uses a fourth component, while the binary
     # reports e.g. 0.19.3. Release 0.18.0 is known to be broken, and newer
     # releases require Python 3.7, so older Python uses 0.17.2.1.
@@ -1024,6 +1017,35 @@ def getPatchElfBinaryPath(
                     return possible
 
     return None
+
+
+def getPatchElfBinaryPath(
+    logger, check_binary, assume_yes_for_downloads, reject_message
+):
+    """Get a 'patchelf' binary, downloading one if the system version is unsuitable.
+
+    Args:
+        check_binary: Callable taking 'logger' and 'binary_path', returning a
+            tuple of bool and reason for rejection.
+        reject_message: Error message to use if the download is not permitted.
+
+    Returns:
+        Path of the binary, or None if no suitable binary could be obtained.
+    """
+    binary_path = getExecutablePath("patchelf")
+
+    if binary_path is not None:
+        ok, _message = check_binary(logger=logger, binary_path=binary_path)
+
+        if ok:
+            return binary_path
+
+    return downloadPatchElfBinaryPath(
+        logger=logger,
+        check_binary=check_binary,
+        assume_yes_for_downloads=assume_yes_for_downloads,
+        reject_message=reject_message,
+    )
 
 
 def getClangFormatBinaryPath(logger, assume_yes_for_downloads, reject_message):

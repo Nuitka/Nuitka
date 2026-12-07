@@ -15,6 +15,7 @@ from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.options.Options import (
+    assumeYesForDownloads,
     getCompilationMode,
     getMacOSTargetArch,
     isShowInclusion,
@@ -51,20 +52,17 @@ from .FileOperations import (
     withTemporaryFilename,
 )
 from .InlineCopies import importFromInlineCopy
-from .PrivatePipSpace import getPatchElfBinaryPath
+from .PrivatePipSpace import downloadPatchElfBinaryPath, getPatchElfBinaryPath
 from .Utils import (
     getOS,
     isAlpineLinux,
     isAndroidBasedLinux,
     isBSD,
     isCoffUsingPlatform,
-    isDebianBasedLinux,
     isElfUsingPlatform,
-    isFedoraBasedLinux,
     isLinux,
     isMacOS,
     isPosixWindows,
-    isSuseBasedLinux,
     isWin32OrPosixWindows,
     isWin32Windows,
     raiseWindowsError,
@@ -974,33 +972,48 @@ def getPatchElfVersion(logger):
     return result
 
 
-def _isPatchElfVersionUsable(version_tuple):
-    # These distributions have backports or a safe enough package build by now.
-    return not (
-        version_tuple == (0, 18, 0)
-        and not isDebianBasedLinux()
-        and not isAndroidBasedLinux()
-        and not isFedoraBasedLinux()
-        and not isSuseBasedLinux()
-    )
-
-
-def _checkPatchElfBinaryForQt(logger, binary_path):
+def _getPatchElfVersionOfBinary(binary_path):
     try:
         output = check_output((binary_path, "--version"))
     except (OSError, NuitkaCalledProcessError):
+        return None, None
+
+    return _parsePatchElfVersionOutput(output)
+
+
+def _checkPatchElfBinaryForStandalone(logger, binary_path):
+    version, version_tuple = _getPatchElfVersionOfBinary(binary_path)
+    if version is None:
         return False, None
 
-    version, version_tuple = _parsePatchElfVersionOutput(output)
+    # Patchelf 0.18.0 corrupts some small ELF shared libraries when adding an
+    # RPATH. Ubuntu's 0.18.0-1.4build1 package is affected.
+    if version_tuple == (0, 18, 0):
+        logger.info(
+            "Rejecting 'patchelf' binary '%s' with version '%s' for standalone mode."
+            % (binary_path, version)
+        )
+
+        return (
+            False,
+            "patchelf version %s corrupts some ELF shared libraries." % version,
+        )
+
+    return True, None
+
+
+def _checkPatchElfBinaryForQt(logger, binary_path):
+    version, version_tuple = _getPatchElfVersionOfBinary(binary_path)
+    if version is None:
+        return False, None
 
     # Qt reads plugin metadata from ELF notes, which patchelf before 0.12
     # can move out of the note segment when rewriting the RPATH.
-    if version_tuple < (0, 12) or not _isPatchElfVersionUsable(version_tuple):
-        if logger is not None:
-            logger.info(
-                "Rejecting 'patchelf' binary '%s' with version '%s' for Qt plugins."
-                % (binary_path, version)
-            )
+    if version_tuple < (0, 12) or version_tuple == (0, 18, 0):
+        logger.info(
+            "Rejecting 'patchelf' binary '%s' with version '%s' for Qt plugins."
+            % (binary_path, version)
+        )
 
         return False, "patchelf version %s is not usable for Qt plugins." % version
 
@@ -1043,13 +1056,68 @@ downloading it into the private pip space was not allowed. Use patchelf \
 def checkPatchElfPresenceAndUsability(logger):
     """Checks if patchelf is present and usable."""
 
-    version, version_tuple = getPatchElfVersion(logger)
+    # Singleton, pylint: disable=global-statement
+    global _patch_elf_path, _patch_elf_version
 
-    if not _isPatchElfVersionUsable(version_tuple):
-        return logger.sysexit(
-            "Error, patchelf version %s is a known buggy release and cannot be used. Please upgrade or downgrade it."
-            % version
+    fallback_binary_path = None
+    fallback_version = None
+
+    system_binary_path = getExecutablePath("patchelf")
+    if system_binary_path is not None:
+        system_version, system_version_tuple = _getPatchElfVersionOfBinary(
+            system_binary_path
         )
+
+        if system_version is not None:
+            if system_version_tuple != (0, 18, 0):
+                _patch_elf_path = system_binary_path
+                _patch_elf_version = (system_version, system_version_tuple)
+                return
+
+            logger.info(
+                "Rejecting 'patchelf' binary '%s' with version '%s' for standalone mode."
+                % (system_binary_path, system_version)
+            )
+
+            fallback_binary_path = system_binary_path
+            fallback_version = system_version
+
+    assume_yes = assumeYesForDownloads()
+
+    _patch_elf_path = downloadPatchElfBinaryPath(
+        logger=logger,
+        check_binary=_checkPatchElfBinaryForStandalone,
+        assume_yes_for_downloads=assume_yes,
+        reject_message=(
+            None
+            if fallback_binary_path is not None
+            else """\
+Error, needs 'patchelf' on your system, to modify 'RPATH' settings that \
+need to be updated. Please install 'patchelf', or allow downloading one with \
+'--assume-yes-for-downloads'."""
+        ),
+    )
+    _patch_elf_version = None
+
+    if _patch_elf_path is None and fallback_binary_path is not None:
+        if assume_yes:
+            logger.warning("""\
+Using system 'patchelf' version '%s' ('%s') because downloading a newer \
+version failed, which may cause ELF corruption bugs. Consider upgrading \
+'patchelf'.""" % (fallback_version, fallback_binary_path))
+        else:
+            logger.warning("""\
+Using system 'patchelf' version '%s' ('%s'), which may cause ELF corruption \
+bugs. Consider upgrading 'patchelf' or allowing downloads with \
+'--assume-yes-for-downloads'.""" % (fallback_version, fallback_binary_path))
+
+        _patch_elf_path = fallback_binary_path
+        _patch_elf_version = (fallback_version, (0, 18, 0))
+
+    if _patch_elf_path is None:
+        return logger.sysexit("""\
+Error, no usable 'patchelf' binary found. Please install one, or allow \
+downloading it with '--assume-yes-for-downloads'.""")
 
 
 def _setSharedLibraryRPATHElf(filename, rpath):
