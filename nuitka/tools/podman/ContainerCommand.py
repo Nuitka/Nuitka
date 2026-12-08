@@ -9,7 +9,6 @@ spell-checker: ignore Containerfile
 """
 
 import os
-import re
 import shlex
 import sys
 
@@ -41,7 +40,12 @@ from nuitka.utils.FileOperations import (
     withTemporaryDirectory,
 )
 
-from .Container import getContainerPython, makeCompileCommand, runContainer
+from .Container import (
+    checkContainerPythonVersion,
+    getContainerPython,
+    makeCompileCommand,
+    runContainer,
+)
 from .Podman import getPodmanExecutablePath
 
 _container_wheels_dir = "/Nuitka-wheels"
@@ -186,12 +190,10 @@ def runNuitkaInContainer(container_name, container_command):
 
     container_python_version = getContainerPythonVersion()
 
-    if container_python_version is not None and not re.match(
-        r"^\d+\.\d+\.\d+$", container_python_version
-    ):
-        return containers_logger.sysexit(
-            "Error, '--container-python-version' must be a full version like '3.12.3'."
-        )
+    checkContainerPythonVersion(
+        container_name=container_name,
+        container_python_version=container_python_version,
+    )
 
     if container_command is None:
         container_command = makeCompileCommand(

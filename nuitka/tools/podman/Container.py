@@ -47,6 +47,26 @@ def isTermuxContainer(container_name):
     return "termux" in container_name.lower()
 
 
+def isPyPAContainer(container_name):
+    name_lower = container_name.lower()
+    return "manylinux" in name_lower or "musllinux" in name_lower
+
+
+def checkContainerPythonVersion(container_name, container_python_version):
+    if container_python_version is None:
+        return
+
+    if isPyPAContainer(container_name):
+        if not re.match(r"^\d+\.\d+(?:\.\d+|t)?$", container_python_version):
+            return containers_logger.sysexit(
+                "Error, '--container-python-version' for PyPA containers must be like '3.14', '3.14t', or '3.14.4'."
+            )
+    elif not re.match(r"^\d+\.\d+\.\d+$", container_python_version):
+        return containers_logger.sysexit(
+            "Error, '--container-python-version' must be a full version like '3.12.3'."
+        )
+
+
 def _copyContainerReferences(container_content, repo_root, build_context_dir):
     for match in re.finditer(
         r"^\s*COPY\s+(?:--[a-z-]+\S+\s+)*([^\s]+)", container_content, re.MULTILINE
@@ -72,6 +92,18 @@ def getContainerPython(container_name, container_python_version):
         return "python"
 
     if container_python_version is not None:
+        if isPyPAContainer(container_name):
+            free_threaded = container_python_version.endswith("t")
+            version_str = (
+                container_python_version[:-1]
+                if free_threaded
+                else container_python_version
+            )
+            parts = version_str.split(".")
+            cp_tag = "cp%s%s" % (parts[0], parts[1])
+            abi_tag = cp_tag + ("t" if free_threaded else "")
+            return "/opt/python/%s-%s/bin/python" % (cp_tag, abi_tag)
+
         python_binary = (
             "python2" if container_python_version.startswith("2.") else "python3"
         )
@@ -349,12 +381,10 @@ def updateContainer(
 ):
     containers_logger.info("Updating container '%s'..." % container_tag_name)
 
-    if container_python_version is not None and not re.match(
-        r"^\d+\.\d+\.\d+$", container_python_version
-    ):
-        return containers_logger.sysexit(
-            "Error, '--container-python-version' must be a full version like '3.12.3'."
-        )
+    checkContainerPythonVersion(
+        container_name=container_tag_name,
+        container_python_version=container_python_version,
+    )
 
     container_content = getFileContents(container_file_path)
 
@@ -668,7 +698,11 @@ def runContainer(
 
     branch_tag = getBranchRemoteIdentifier() + "-" + getBranchName()
 
-    if container_python_version is None:
+    build_python_version = (
+        None if isPyPAContainer(container_name) else container_python_version
+    )
+
+    if build_python_version is None:
         container_tag_name = "nuitka-build-%s-%s:latest" % (
             container_name.lower(),
             branch_tag,
@@ -676,7 +710,7 @@ def runContainer(
     else:
         container_tag_name = "nuitka-build-%s-python%s-%s:latest" % (
             container_name.lower(),
-            container_python_version,
+            build_python_version,
             branch_tag,
         )
 
@@ -688,7 +722,7 @@ def runContainer(
             container_tag_name=container_tag_name,
             container_file_path=container_file_path,
             quiet=quiet,
-            container_python_version=container_python_version,
+            container_python_version=build_python_version,
         )
 
     run_command = _makePodmanRunCommand(
