@@ -5,13 +5,14 @@
 import os
 import shutil
 import sys
+import time
 
 from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.tools.release.DebianPackage import (
     checkChangeLog,
     cleanupTarfileForDebian,
     copySourceForDebianBuild,
-    fixupPermissionsInplace,
+    fixupPermissionsCopy,
     runPy2dsc,
     shallNotIncludeInlineCopy,
 )
@@ -22,9 +23,14 @@ from nuitka.tools.release.Release import (
     syncTime,
 )
 from nuitka.Tracing import my_print, tools_logger
-from nuitka.utils.Execution import check_call, withEnvironmentVarOverridden
+from nuitka.utils.Execution import (
+    callProcess,
+    check_call,
+    withEnvironmentVarOverridden,
+)
 from nuitka.utils.FileOperations import (
-    copyTree,
+    deleteFile,
+    getFileContents,
     getFileList,
     listDir,
     putTextFileContents,
@@ -72,15 +78,103 @@ Where the package source resides. Default %default.""",
     return options, codename
 
 
-def fixupPermissionsCopy(source_path, dest_path, ignore_filenames=()):
-    copyTree(source_path=source_path, dest_path=dest_path)
+def _isTransientNetworkFailure(log_filename):
+    """Check if a pbuilder log file shows a failed package download.
 
-    fixupPermissionsInplace(
-        dest_path=dest_path,
-        file_perm=int("600", 8),
-        dir_perm=int("700", 8),
-        ignore_filenames=ignore_filenames,
+    Notes:
+        Only fatal apt download errors of the package fetching phase are
+        considered. Recovered failures stay in the log as 'Err:' lines, and
+        anything after 'I: Building the package' is build or test output,
+        where repeating the build is not desirable.
+
+    Args:
+        log_filename: File that received the pbuilder output.
+
+    Returns:
+        bool: True if a transient package download error was logged.
+    """
+
+    if not os.path.exists(log_filename):
+        return False
+
+    log_contents = getFileContents(log_filename, "rb")
+
+    build_phase_position = log_contents.find(b"I: Building the package")
+
+    if build_phase_position != -1:
+        log_contents = log_contents[:build_phase_position]
+
+    transient_download_reasons = (
+        b"Connection failed",
+        b"Connection refused",
+        b"Connection timed out",
+        b"Connection reset by peer",
+        b"Could not connect",
+        b"Could not resolve",
+        b"Temporary failure resolving",
+        b"Network is unreachable",
+        b"Read error",
+        b"Service Unavailable",
+        b"Bad Gateway",
+        b"Gateway Timeout",
+        b"Internal Server Error",
+        b"Too Many Requests",
     )
+
+    return any(
+        b"E: Failed to fetch " in line
+        and any(reason in line for reason in transient_download_reasons)
+        for line in log_contents.splitlines()
+    )
+
+
+def _executePbuilderCommand(command, log_filename):
+    """Execute a pbuilder command, retrying transient network failures.
+
+    Notes:
+        pbuilder keeps downloaded package archives in its apt cache across
+        attempts, so a retry only downloads what is still missing.
+
+    Args:
+        command: Command sequence to execute.
+        log_filename: File that pbuilder logs its output to.
+    """
+
+    attempts = 3
+    retry_delay = 60
+
+    attempt = 1
+
+    while True:
+        deleteFile(log_filename, must_exist=False)
+
+        exit_code = callProcess(command)
+
+        if exit_code == 0:
+            return
+
+        if not _isTransientNetworkFailure(log_filename):
+            return tools_logger.sysexit(
+                "The pbuilder command failed, see the output above for the reason.",
+                exit_code=exit_code,
+            )
+
+        if attempt == attempts:
+            return tools_logger.sysexit(
+                """\
+The pbuilder command failed in %d attempts, the package mirror seems to be unavailable."""
+                % attempts,
+                exit_code=exit_code,
+            )
+
+        tools_logger.warning(
+            """\
+The pbuilder command failed in attempt %d of %d, retrying in %d seconds."""
+            % (attempt, attempts, retry_delay)
+        )
+
+        time.sleep(retry_delay)
+        attempt += 1
 
 
 def main():
@@ -201,17 +295,31 @@ def main():
     basetgz_filename = "/pbuilder/%s.tgz" % codename
 
     if options.update_pbuilder:
-        command = """\
-sudo /usr/sbin/pbuilder --update --basetgz %s""" % (basetgz_filename)
+        update_log_filename = os.path.join(
+            "/var/tmp", "pbuilder-%s-update.log" % codename
+        )
 
-        check_call(
-            ["sudo", "/usr/sbin/pbuilder", "--update", "--basetgz", basetgz_filename]
+        _executePbuilderCommand(
+            [
+                "sudo",
+                "/usr/sbin/pbuilder",
+                "--update",
+                "--basetgz",
+                basetgz_filename,
+                "--hookdir",
+                "debian/pbuilder-hookdir",
+                "--logfile",
+                update_log_filename,
+            ],
+            log_filename=update_log_filename,
         )
 
     (dsc_filename,) = resolveShellPatternToFilenames("dist/deb_dist/*.dsc")
 
     # Execute the package build in the pbuilder with tests.
     # spell-checker: ignore buildresult,debemail,hookdir
+    pbuilder_log_filename = os.path.join("/var/tmp", "pbuilder-%s.log" % codename)
+
     command = (
         "sudo",
         "/usr/sbin/pbuilder",
@@ -224,10 +332,12 @@ sudo /usr/sbin/pbuilder --update --basetgz %s""" % (basetgz_filename)
         "Kay Hayen <kay.hayen@gmail.com>",
         "--buildresult",
         "package",
+        "--logfile",
+        pbuilder_log_filename,
         dsc_filename,
     )
 
-    check_call(command, shell=False)
+    _executePbuilderCommand(command, log_filename=pbuilder_log_filename)
 
     # Cleanup the build directory, not needed anymore.
     shutil.rmtree("build", ignore_errors=True)

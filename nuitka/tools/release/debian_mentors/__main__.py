@@ -8,15 +8,18 @@ from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.tools.release.DebianPackage import (
     cleanupTarfileForDebian,
     copySourceForDebianBuild,
+    fixupPermissionsCopy,
     runPy2dsc,
 )
 from nuitka.tools.release.Documentation import checkReleaseDocumentation
 from nuitka.tools.release.Release import (
     checkBranchName,
     cleanupSourceDistributionState,
+    syncTime,
 )
 from nuitka.Tracing import my_print, tools_logger
-from nuitka.utils.FileOperations import listDir
+from nuitka.utils.Execution import check_call
+from nuitka.utils.FileOperations import listDir, withDirectoryChange
 
 
 def parseArgs():
@@ -42,6 +45,10 @@ Allow download and execution of tools if needed. Default is %default.""",
 
 
 def main():
+    # The WSL clock can be skewed, which breaks builds and package signing, so
+    # update it before starting.
+    syncTime()
+
     options = parseArgs()
 
     branch_name = checkBranchName()
@@ -89,14 +96,21 @@ def main():
     else:
         assert False
 
-    os.chdir("deb_dist")
-    os.chdir(entry)
+    # Copy the gnupg folder to control the permissions, the mounted original is
+    # read-only, and gpg-agent cannot create its sockets there.
+    fixupPermissionsCopy(source_path="/root/.gnupg", dest_path="/root/.gnupg2")
+    os.environ["GNUPGHOME"] = "/root/.gnupg2"
 
-    # Build the debian package, but disable the running of tests, will be done later
-    # in the pbuilder test steps.
-    assert os.system("debuild --set-envvar=DEB_BUILD_OPTIONS=nocheck") == 0
+    with withDirectoryChange(os.path.join("deb_dist", entry)):
+        check_call(
+            [
+                "debuild",
+                "--set-envvar=DEB_BUILD_OPTIONS=nocheck",
+                "--set-envvar=GNUPGHOME=%s" % os.environ["GNUPGHOME"],
+            ]
+        )
 
-    os.chdir("../../..")
+    os.chdir("..")
     assert os.path.exists("dist/deb_dist")
 
     # Cleanup the build directory, not needed anymore.

@@ -400,11 +400,14 @@
           - 'AutoIt'
       when: 'win32'
 
-- module-name: 'av' # checksum: 1bc92d85
+- module-name: 'av' # checksum: 5c8ba690
   anti-bloat:
     - description: 'remove cython usage'
       no-auto-follow:
         'cython': 'ignore'
+  implicit-imports:
+    - depends:
+        - 'av._cyutil'
 
 - module-name: 'av.audio.frame' # checksum: f3ef0d81
   implicit-imports:
@@ -5518,6 +5521,13 @@
     - patterns:
         - '*.oa'
 
+- module-name: 'pyexcel_io' # checksum: 2dcd6c9c
+  implicit-imports:
+    - depends:
+        - 'pyexcel_io.readers'
+        - 'pyexcel_io.writers'
+        - 'pyexcel_io.database'
+
 - module-name: 'pyface' # checksum: a2a403b1
   data-files:
     - include-metadata:
@@ -6607,6 +6617,11 @@
     - change_function:
         'runAsAdmin': "'''raise RuntimeError('Nuitka: Needs to be elevated already, use --windows-uac-admin')'''"
       when: 'win32'
+
+- module-name: 'pyvisa' # checksum: 69871227
+  implicit-imports:
+    - depends:
+        - 'pyvisa_py'
 
 - module-name: 'pyvista' # checksum: e4ffea88
   anti-bloat:
