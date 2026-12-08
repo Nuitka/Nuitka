@@ -152,6 +152,226 @@ static PyMethodDef _method_def_types_coroutine_replacement = {"coroutine", CAST_
 
 #endif
 
+#if PYTHON_VERSION >= 0x3b0 && PYTHON_VERSION < 0x3d0
+
+// CPython 3.11 and 3.12 "BaseExceptionGroup.split()" and ".subgroup()" check
+// "PyFunction_Check()" for predicate functions, which rejects compiled
+// functions. Patch both method descriptors to handle compiled functions.
+
+static PyCFunction orig_base_exception_group_split = NULL;
+static PyCFunction orig_base_exception_group_subgroup = NULL;
+
+static PyMethodDef base_exception_group_split_method_def;
+static PyMethodDef base_exception_group_subgroup_method_def;
+
+static int _splitExceptionGroupByPredicate(PyThreadState *tstate, PyObject *exc, PyObject *predicate,
+                                           bool construct_rest, PyObject **match, PyObject **rest) {
+    *match = NULL;
+    *rest = NULL;
+
+    PyObject *exc_matches = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, predicate, exc);
+
+    if (unlikely(exc_matches == NULL)) {
+        return -1;
+    }
+
+    int is_match = CHECK_IF_TRUE(exc_matches);
+    Py_DECREF(exc_matches);
+
+    if (unlikely(is_match < 0)) {
+        return -1;
+    }
+
+    if (is_match) {
+        *match = Py_NewRef(exc);
+        return 0;
+    }
+
+    if (!_PyBaseExceptionGroup_Check(exc)) {
+        if (construct_rest) {
+            *rest = Py_NewRef(exc);
+        }
+
+        return 0;
+    }
+
+    PyBaseExceptionGroupObject *eg = (PyBaseExceptionGroupObject *)exc;
+    assert(PyTuple_CheckExact(eg->excs));
+
+    Py_ssize_t num_excs = PyTuple_GET_SIZE(eg->excs);
+    assert(num_excs > 0);
+
+    PyObject *match_list = MAKE_LIST_EMPTY(tstate, 0);
+    if (unlikely(match_list == NULL)) {
+        return -1;
+    }
+
+    PyObject *rest_list = NULL;
+    if (construct_rest) {
+        rest_list = MAKE_LIST_EMPTY(tstate, 0);
+        if (unlikely(rest_list == NULL)) {
+            Py_DECREF(match_list);
+            return -1;
+        }
+    }
+
+    int retval = -1;
+
+    for (Py_ssize_t i = 0; i < num_excs; i++) {
+        PyObject *element = PyTuple_GET_ITEM(eg->excs, i);
+        PyObject *rec_match = NULL;
+        PyObject *rec_rest = NULL;
+
+        if (unlikely(Py_EnterRecursiveCall((char *)" in exceptiongroup_split_recursive"))) {
+            goto done;
+        }
+
+        int res = _splitExceptionGroupByPredicate(tstate, element, predicate, construct_rest, &rec_match, &rec_rest);
+
+        Py_LeaveRecursiveCall();
+
+        if (unlikely(res < 0)) {
+            assert(rec_match == NULL);
+            assert(rec_rest == NULL);
+            goto done;
+        }
+
+        if (rec_match != NULL) {
+            if (unlikely(LIST_APPEND1(match_list, rec_match) == false)) {
+                Py_XDECREF(rec_rest);
+                goto done;
+            }
+        }
+
+        if (rec_rest != NULL) {
+            assert(construct_rest);
+            if (unlikely(LIST_APPEND1(rest_list, rec_rest) == false)) {
+                goto done;
+            }
+        }
+    }
+
+    if (unlikely(_makeExceptionGroupSubset(tstate, exc, match_list, match) < 0)) {
+        goto done;
+    }
+
+    if (construct_rest) {
+        if (unlikely(_makeExceptionGroupSubset(tstate, exc, rest_list, rest) < 0)) {
+            Py_CLEAR(*match);
+            goto done;
+        }
+    }
+
+    retval = 0;
+
+done:
+    Py_DECREF(match_list);
+    Py_XDECREF(rest_list);
+
+    return retval;
+}
+
+static PyObject *Nuitka_BaseExceptionGroup_split(PyObject *self, PyObject *args) {
+    CHECK_OBJECT(args);
+    assert(PyTuple_Check(args));
+
+    if (PyTuple_GET_SIZE(args) == 1) {
+        PyObject *matcher_value = PyTuple_GET_ITEM(args, 0);
+
+        if (Nuitka_Function_Check(matcher_value)) {
+            assert(_PyBaseExceptionGroup_Check(self));
+
+            PyThreadState *tstate = PyThreadState_GET();
+            PyObject *match = NULL;
+            PyObject *rest = NULL;
+
+            if (unlikely(_splitExceptionGroupByPredicate(tstate, self, matcher_value, true, &match, &rest) < 0)) {
+                return NULL;
+            }
+
+            if (match == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                match = Py_None;
+            }
+
+            if (rest == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                rest = Py_None;
+            }
+
+            return MAKE_TUPLE2_0(tstate, match, rest);
+        }
+    }
+
+    return orig_base_exception_group_split(self, args);
+}
+
+static PyObject *Nuitka_BaseExceptionGroup_subgroup(PyObject *self, PyObject *args) {
+    CHECK_OBJECT(args);
+    assert(PyTuple_Check(args));
+
+    if (PyTuple_GET_SIZE(args) == 1) {
+        PyObject *matcher_value = PyTuple_GET_ITEM(args, 0);
+
+        if (Nuitka_Function_Check(matcher_value)) {
+            assert(_PyBaseExceptionGroup_Check(self));
+
+            PyThreadState *tstate = PyThreadState_GET();
+            PyObject *match = NULL;
+            PyObject *rest = NULL;
+
+            if (unlikely(_splitExceptionGroupByPredicate(tstate, self, matcher_value, false, &match, &rest) < 0)) {
+                return NULL;
+            }
+
+            assert(rest == NULL);
+
+            if (match == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                return Py_None;
+            }
+
+            return match;
+        }
+    }
+
+    return orig_base_exception_group_subgroup(self, args);
+}
+
+static void patchExceptionGroupMethod(char const *attribute_name, PyCFunction replacement, PyCFunction *original,
+                                      PyMethodDef *method_def) {
+    PyObject *descr = PyObject_GetAttrString(PyExc_BaseExceptionGroup, attribute_name);
+
+    CHECK_OBJECT(descr);
+    assert(Py_TYPE(descr) == &PyMethodDescr_Type);
+
+    PyMethodDescrObject *method_descr = (PyMethodDescrObject *)descr;
+    PyMethodDef *original_def = method_descr->d_method;
+
+    assert(original_def != NULL);
+    assert(original_def->ml_flags == METH_VARARGS);
+    assert(original_def->ml_meth != replacement);
+
+    *original = original_def->ml_meth;
+    *method_def = *original_def;
+    method_def->ml_meth = replacement;
+
+    method_descr->d_method = method_def;
+
+    Py_DECREF(descr);
+}
+
+static void patchExceptionGroupMethods(void) {
+    patchExceptionGroupMethod("split", Nuitka_BaseExceptionGroup_split, &orig_base_exception_group_split,
+                              &base_exception_group_split_method_def);
+    patchExceptionGroupMethod("subgroup", Nuitka_BaseExceptionGroup_subgroup, &orig_base_exception_group_subgroup,
+                              &base_exception_group_subgroup_method_def);
+
+    PyType_Modified((PyTypeObject *)PyExc_BaseExceptionGroup);
+}
+
+#endif
+
 #if PYTHON_VERSION >= 0x3c0
 
 static char *kw_list_depth[] = {(char *)"depth", NULL};
@@ -864,6 +1084,10 @@ inspect._get_code_position=_get_code_position\n\
 
 #endif
 
+#endif
+
+#if PYTHON_VERSION >= 0x3b0 && PYTHON_VERSION < 0x3d0
+    patchExceptionGroupMethods();
 #endif
 
 #if PYTHON_VERSION >= 0x3c0

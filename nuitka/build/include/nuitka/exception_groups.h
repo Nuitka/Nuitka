@@ -260,8 +260,8 @@ static int _makeExceptionGroupSubset(PyThreadState *tstate, PyObject *orig, PyOb
     }
 
     if (unlikely(!_PyBaseExceptionGroup_Check(eg))) {
-        SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(
-            PyExc_TypeError, "derive must return an instance of BaseExceptionGroup, got %s", Py_TYPE(eg)->tp_name);
+        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
+                                        "derive must return an instance of BaseExceptionGroup");
         Py_DECREF(eg);
         return -1;
     }
