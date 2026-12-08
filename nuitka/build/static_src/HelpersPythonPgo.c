@@ -345,18 +345,27 @@ static bool PGO_serializeGlobal(PyThreadState *tstate, PyObject *value) {
     }
 
     uint32_t module_id;
-    uint32_t qualname_id;
-    bool result =
-        PGO_getStringIDFromTextObject(module, &module_id) && PGO_getStringIDFromTextObject(qualname, &qualname_id);
 
-    Py_DECREF(module);
-    Py_DECREF(qualname);
-
-    if (!result) {
+    if (!PGO_getStringIDFromTextObject(module, &module_id)) {
+        Py_DECREF(module);
+        Py_DECREF(qualname);
         DROP_ERROR_OCCURRED(tstate);
 
         return false;
     }
+
+    uint32_t qualname_id;
+
+    if (!PGO_getStringIDFromTextObject(qualname, &qualname_id)) {
+        Py_DECREF(module);
+        Py_DECREF(qualname);
+        DROP_ERROR_OCCURRED(tstate);
+
+        return false;
+    }
+
+    Py_DECREF(module);
+    Py_DECREF(qualname);
 
     PGO_valueOpsAppendByte(PGO_VALUE_OP_TAG);
     PGO_valueOpsAppendByte(NUITKA_PGO_VALUE_TAG_GLOBAL);
