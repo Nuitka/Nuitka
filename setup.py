@@ -145,8 +145,9 @@ addInlineCopy("pkg_resources")
 addInlineCopy("bin")
 
 # Needs to match the version dispatch in "nuitka/build/inline_copy/bin/scons.py".
-# Scons may be executed with a different Python than the one used
-# to install Nuitka, so include the supported inline copies regardless.
+# Scons may be executed with a different Python than the one used to install
+# Nuitka (Python 3.4 and Windows Python < 3.5 cannot run Scons themselves, and
+# --python-for-scons may select Python 3.7+), so always include scons-4.10.1.
 
 
 def addSconsInlineCopy(name, condition, do_byte_compile):
@@ -154,18 +155,14 @@ def addSconsInlineCopy(name, condition, do_byte_compile):
         addInlineCopy(name, do_byte_compile=do_byte_compile)
 
 
-# On Windows Scons is always executed with Python 3.5 or higher, regardless of
-# the Python version used to install Nuitka, so include the Scons versions for
-# those Python versions unconditionally there.
-addSconsInlineCopy(
-    "lib/scons-4.3.0",
-    condition=os.name == "nt",
-    do_byte_compile=(3, 5) <= sys.version_info < (3, 7),
+addInlineCopy(
+    "lib/scons-4.10.1",
+    do_byte_compile=sys.version_info >= (3, 7),
 )
 addSconsInlineCopy(
-    "lib/scons-4.10.1",
-    condition=os.name == "nt" or sys.version_info >= (3, 7),
-    do_byte_compile=sys.version_info >= (3, 7),
+    "lib/scons-4.3.0",
+    condition=os.name == "nt" and sys.version_info < (3, 7),
+    do_byte_compile=(3, 5) <= sys.version_info < (3, 7),
 )
 addSconsInlineCopy(
     "lib/scons-2.3.2",
