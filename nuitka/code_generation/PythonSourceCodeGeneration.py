@@ -342,16 +342,8 @@ def _generateFrozendictConstantSource(expression):
 
 def _getImportedAttributePath(node):
     """Return dotted module/attribute path represented by an import node, or 'None'."""
-    if (
-        node.isExpressionImportModuleHard()
-        or node.isExpressionImportModuleFixed()
-        or node.isExpressionImportModuleBuiltin()
-    ):
-        value_name = (
-            node.getValueName()
-            if hasattr(node, "getValueName")
-            else node.getModuleName()
-        )
+    if node.isExpressionImportModule():
+        value_name = node.getValueName()
         return value_name.asString() if hasattr(value_name, "asString") else value_name
     elif node.isExpressionImportName():
         parent_path = _getImportedAttributePath(node.subnode_module)
@@ -3565,8 +3557,10 @@ _expression_source_dispatch = {
     "EXPRESSION_MODULE_ATTRIBUTE_SPEC_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_RUNTIME_PATH": _generateRuntimePathSource,
     "EXPRESSION_IMPORT_NAME": _generateImportNameSource,
+    "EXPRESSION_IMPORT_NAME_LAZY": _generateImportNameSource,
     "EXPRESSION_IMPORT_MODULE_HARD": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_FIXED": _generateImportModuleHardSource,
+    "EXPRESSION_IMPORT_MODULE_FIXED_LAZY": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_BUILTIN": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_NAME_HARD_EXISTS": _generateImportModuleNameHardSource,
     "EXPRESSION_IMPORT_MODULE_NAME_HARD_MAYBE_EXISTS": _generateImportModuleNameHardSource,

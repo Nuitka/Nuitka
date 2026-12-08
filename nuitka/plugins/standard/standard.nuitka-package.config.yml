@@ -8354,6 +8354,14 @@
         - 'sqlfluff.core.plugin.*'
         - 'sqlfluff.rules.*'
 
+- module-name: 'sqlfluff.core.templaters.builtins.dbt' # checksum: 976f52e2
+  anti-bloat:
+    - description: 'defer optional yaml import for dbt YAML builtins'
+      no-auto-follow:
+        'yaml': 'dbt YAML builtins (fromyaml/toyaml) will not be available unless you do "--include-module=yaml"'
+      lazy-imports:
+        - 'yaml'
+
 - module-name: 'sqlglot.dialects' # checksum: b0ad4de6
   implicit-imports:
     - depends:

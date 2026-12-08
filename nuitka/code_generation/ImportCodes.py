@@ -12,6 +12,7 @@ from nuitka.HardImportRegistry import isHardModule, isHardModuleDynamic
 from nuitka.ModuleRegistry import getModuleByName
 from nuitka.nodes.LocalsScopes import GlobalsDictHandle
 from nuitka.PythonVersions import python_version
+from nuitka.Tracing import code_generation_logger
 from nuitka.utils.ModuleNames import ModuleName
 
 from .CodeHelpers import (
@@ -316,6 +317,32 @@ if (%(res_name)s == 0) {
 
         if fromlist_module is not None:
             _emitParentModuleBindings(fromlist_module, emit=emit, context=context)
+
+
+def generateImportModuleFixedLazyCode(to_name, expression, emit, context):
+    owner = context.getEntryPoint()
+
+    while owner.isExpressionClassBodyBase():
+        owner = owner.getParentVariableProvider().getEntryPoint()
+
+    if owner.isCompiledPythonModule():
+        return code_generation_logger.sysexit(
+            """\
+Error, lazy-imports configuration for '%s' in module '%s' does not work for \
+module-level usage at %s."""
+            % (
+                expression.getModuleName(),
+                owner.getFullName(),
+                expression.getSourceReference().getAsString(),
+            )
+        )
+
+    return generateImportModuleFixedCode(
+        to_name=to_name,
+        expression=expression,
+        emit=emit,
+        context=context,
+    )
 
 
 def generateImportModuleFixedCode(to_name, expression, emit, context):

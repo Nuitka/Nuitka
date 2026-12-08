@@ -682,6 +682,15 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None
 
+    def getLazyImportTargets(self, module_name):
+        """Return opt-in lazy-import target namespaces configured for 'module_name'.
+
+        Returns:
+            Sequence of 'ModuleName' targets, or an empty tuple if none.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return ()
+
     def onModuleSourceCode(self, module_name, source_filename, source_code):
         """Inspect or modify source code.
 

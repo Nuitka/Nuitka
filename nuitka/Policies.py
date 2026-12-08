@@ -11,7 +11,6 @@ user control. They are kept here to avoid circular imports of "Options" and
 # TODO: Move the frame locals optimization policy and the annotations policy
 # into this module as well.
 
-from nuitka.options.Experimental import isExperimental
 from nuitka.options.Options import (
     hasNonDeploymentIndicator,
     isStandaloneMode,
@@ -68,11 +67,10 @@ def decideImportLoweringToFixed(module_name):
     # TODO: Add Nuitka package configuration for deciding this per module name.
     # pylint: disable=unused-argument
 
-    if isExperimental("standalone-imports"):
-        # Module mode is user provided code, but for the fixed conversion, it is
-        # treated the same as standalone mode.
-        if isStandaloneMode() or shallMakeModule():
-            return True
+    # Module mode is user provided code, but for the fixed conversion, it is
+    # treated the same as standalone mode.
+    if isStandaloneMode() or shallMakeModule():
+        return True
 
     return False
 

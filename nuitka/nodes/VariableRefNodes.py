@@ -160,6 +160,17 @@ class ExpressionVariableRefBase(ExpressionBase):
         if self.variable_trace is not None:
             attribute_node = self.variable_trace.getAttributeNode()
 
+            if (
+                attribute_node is None
+                and self.variable_trace.isEscapeTrace()
+                and self.variable_trace.previous.isAssignTrace()
+            ):
+                prev_source = (
+                    self.variable_trace.previous.getAssignNode().subnode_source
+                )
+                if prev_source.isExpressionImportModuleFixed():
+                    attribute_node = prev_source
+
             if attribute_node is not None:
                 trace_collection.markActiveVariableAsEscaped(self.variable)
 
@@ -429,15 +440,6 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
         replacement = self.variable_trace.getReplacementNode(self)
         if replacement is not None:
             return self._applyReplacement(trace_collection, replacement)
-
-        very_trusted_node = self.variable_trace.getAttributeNodeVeryTrusted()
-        if very_trusted_node is not None:
-            return (
-                very_trusted_node.makeClone(),
-                "new_expression",
-                lambda: "Forward propagating value of '%s' from very trusted '%s' value."
-                % (self.getVariableName(), very_trusted_node.kind),
-            )
 
         if not self.variable_trace.mustHaveValue():
             # TODO: This could be way more specific surely, either NameError or UnboundLocalError

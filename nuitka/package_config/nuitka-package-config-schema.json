@@ -414,6 +414,14 @@
                 "$ref": "#/definitions/non-empty-string"
               }
             },
+            "lazy-imports": {
+              "description": "Opt-in deferral of safe, unconditional top-level imports matching these module namespaces until first runtime use.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/definitions/module-name"
+              }
+            },
             "limit-auto-follow": {
               "type": "array",
               "uniqueItems": true,

@@ -259,6 +259,19 @@ if you want no message.""" % (filename, module_name, section, k, m),
                     ):
                         result = False
 
+            if k == "lazy-imports":
+                for item in v:
+                    if not _checkNotEmptyString(
+                        logger, filename, module_name, section, k, item
+                    ) or not checkModuleName(item):
+                        logger.info(
+                            """\
+%s: %s config value of %s %s contains invalid module name '%s'."""
+                            % (filename, module_name, section, k, item),
+                            keep_format=True,
+                        )
+                        result = False
+
             if k == "declarations":
                 for m, d in v.items():
                     if not _checkNotEmptyString(

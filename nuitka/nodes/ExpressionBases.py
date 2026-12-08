@@ -769,6 +769,10 @@ class ExpressionBase(NodeBase):
         """Trust that value will not be overwritten from the outside."""
         return False
 
+    @staticmethod
+    def isLazyImport():
+        return False
+
 
 class ExpressionNoSideEffectsMixin(object):
     __slots__ = ()

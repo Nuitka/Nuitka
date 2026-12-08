@@ -1021,6 +1021,20 @@ slow down compilation."""
 
                         self.warnings_given.add(key)
 
+    def getLazyImportTargets(self, module_name):
+        return tuple(
+            OrderedSet(
+                ModuleName(config_item.value)
+                for config_item in self.getYamlConfigItemSet(
+                    module_name=module_name,
+                    section="anti-bloat",
+                    item_name="lazy-imports",
+                    decide_relevant=None,
+                    recursive=False,
+                )
+            )
+        )
+
     def _decideNoAutoFollow(self, using_module_name, module_name):
         """Decide about YAML 'no-auto-follow' for an import.
 
@@ -1157,6 +1171,9 @@ slow down compilation."""
         # happy to let the bytecode not have the effect, but for these ones it's
         # required. TODO: Make the compilation mode part of the config.
         if module_name == "xmlrpc.server":
+            return "compiled"
+
+        if self.getLazyImportTargets(module_name=module_name):
             return "compiled"
 
     def onIncompleteModuleSet(self, module_names):

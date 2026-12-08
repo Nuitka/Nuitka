@@ -3,6 +3,8 @@
 
 """Nodes representing more trusted imports."""
 
+from abc import abstractmethod
+
 from nuitka.importing.Importing import (
     locateModule,
     makeModuleUsageAttempt,
@@ -11,6 +13,18 @@ from nuitka.importing.Importing import (
 from nuitka.utils.ModuleNames import ModuleName
 
 from .ExpressionBases import ExpressionBase
+
+
+class ExpressionImportModuleMixin(object):
+    __slots__ = ()
+
+    @staticmethod
+    def isExpressionImportModule():
+        return True
+
+    @abstractmethod
+    def getValueName(self):
+        pass
 
 
 class ExpressionImportHardBase(ExpressionBase):

@@ -93,6 +93,7 @@ active_plugins_with_frozen_module_ast = []
 active_plugins_with_function_body_parsing = []
 active_plugins_with_class_body_parsing = []
 active_plugins_with_variable_constant_value = []
+active_plugins_with_lazy_import_targets = []
 plugin_name2plugin_classes = {}
 plugin_options = OrderedDict()
 plugin_values = {}
@@ -209,6 +210,7 @@ def _addActivePlugin(plugin_class, args):
         ("onFunctionBodyParsing", active_plugins_with_function_body_parsing),
         ("onClassBodyParsing", active_plugins_with_class_body_parsing),
         ("getVariableConstantValue", active_plugins_with_variable_constant_value),
+        ("getLazyImportTargets", active_plugins_with_lazy_import_targets),
     ):
         plugin_callback = getattr(plugin_type, callback_name)
         base_callback = getattr(NuitkaPluginBase, callback_name)
@@ -2025,6 +2027,26 @@ through incomplete set import by '%s' plugin encountered."""
 
         cls._variable_constant_cache[cache_key] = None
         return None
+
+    _lazy_import_targets_cache = {}
+
+    @classmethod
+    def getLazyImportTargets(cls, module_name):
+        if not active_plugins_with_lazy_import_targets:
+            return ()
+
+        cached = cls._lazy_import_targets_cache.get(module_name)
+        if cached is not None:
+            return cached
+
+        targets = OrderedSet()
+
+        for plugin in active_plugins_with_lazy_import_targets:
+            targets.update(plugin.getLazyImportTargets(module_name=module_name))
+
+        result = tuple(targets)
+        cls._lazy_import_targets_cache[module_name] = result
+        return result
 
     cache_contribution_values_cache = {}
 

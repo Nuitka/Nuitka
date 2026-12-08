@@ -632,6 +632,14 @@ class ValueTraceUnknown(ValueTraceSinglePreviousMixin, ValueTraceUnknownBase):
     def getAttributeNodeVeryTrusted(self):
         return self.previous.getAttributeNodeVeryTrusted()
 
+    def getReplacementNode(self, usage):
+        if not usage.isExpressionTempVariableRef():
+            very_trusted_node = self.previous.getAttributeNodeVeryTrusted()
+            if very_trusted_node is not None:
+                return very_trusted_node.makeClone()
+
+        return None
+
     def getAttributeNodeVeryTrustedMatching(self, visited):
         if self in visited:
             return Ellipsis
@@ -784,6 +792,9 @@ class ValueTraceEscapedDefined(ValueTraceUnknown):
     def getAttributeNodeVeryTrusted(self):
         return None
 
+    def getReplacementNode(self, usage):
+        return None
+
     def getAttributeNodeVeryTrustedMatching(self, visited):
         return None
 
@@ -898,16 +909,6 @@ class ValueTraceAssignBase(ValueTraceBase):
         else:
             return None
 
-    def getAttributeNodeVeryTrusted(self):
-        # Hard imports typically.
-        if self.assign_node.hasVeryTrustedValue():
-            return self.assign_node.subnode_source
-        else:
-            return None
-
-    def getAttributeNodeVeryTrustedMatching(self, visited):
-        return self.getAttributeNodeVeryTrusted()
-
     def getIterationSourceNode(self):
         return self.assign_node.subnode_source
 
@@ -940,6 +941,24 @@ class ValueTraceAssignUnescapable(ValueTraceAssign):
     def isTraceThatNeedsEscape():
         return False
 
+    def getAttributeNodeVeryTrusted(self):
+        if self.assign_node.hasVeryTrustedValue():
+            return self.assign_node.subnode_source
+        else:
+            return None
+
+    def getAttributeNodeVeryTrustedMatching(self, visited):
+        return self.getAttributeNodeVeryTrusted()
+
+    def getReplacementNode(self, usage):
+        if (
+            not usage.isExpressionTempVariableRef()
+            and self.assign_node.hasVeryTrustedValue()
+        ):
+            return self.assign_node.subnode_source.makeClone()
+        else:
+            return None
+
 
 class ValueTraceAssignStartVeryTrusted(ValueTraceAssignBase):
     """Very trusted value at the start of a trace collection."""
@@ -962,6 +981,13 @@ class ValueTraceAssignStartVeryTrusted(ValueTraceAssignBase):
     def isTraceThatNeedsEscape():
         return False
 
+    def isUsingTrace(self):
+        return self.usage_count
+
+    @staticmethod
+    def isWritingTrace():
+        return False
+
     @staticmethod
     def isAssignTraceVeryTrusted():
         return True
@@ -969,6 +995,15 @@ class ValueTraceAssignStartVeryTrusted(ValueTraceAssignBase):
     @staticmethod
     def isUnknownOrVeryTrustedTrace():
         return True
+
+    def getAttributeNodeVeryTrusted(self):
+        return self.assign_node.subnode_source
+
+    def getAttributeNodeVeryTrustedMatching(self, visited):
+        return self.assign_node.subnode_source
+
+    def getReplacementNode(self, usage):
+        return self.assign_node.subnode_source.makeClone()
 
 
 class ValueTraceAssignVeryTrusted(ValueTraceAssignUnescapable):
@@ -1158,6 +1193,14 @@ class ValueTraceMergeBase(ValueTraceBase):
 
     def getAttributeNodeVeryTrusted(self):
         return self.getAttributeNodeVeryTrustedMatching(set())
+
+    def getReplacementNode(self, usage):
+        if not usage.isExpressionTempVariableRef():
+            very_trusted_node = self.getAttributeNodeVeryTrustedMatching(set())
+            if very_trusted_node is not None:
+                return very_trusted_node.makeClone()
+
+        return None
 
 
 class MustHaveValueQueryContext(object):

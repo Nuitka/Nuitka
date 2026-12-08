@@ -2049,10 +2049,10 @@ StatementAssignmentVariableFromVariableBase = (
 StatementAssignmentVariableGenericBase = (
     _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
-StatementAssignmentVariableHardValueBase = (
+StatementAssignmentVariableIteratorBase = (
     _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
-StatementAssignmentVariableIteratorBase = (
+StatementAssignmentVariableVeryTrustedBaseGeneratedBase = (
     _StatementChildHavingSourcePostInitVariableVariableVersionMixin
 )
 

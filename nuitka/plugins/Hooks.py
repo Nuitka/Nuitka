@@ -211,6 +211,10 @@ def getVariableConstantValue(module_name, variable_name):
     )
 
 
+def getLazyImportTargets(module_name):
+    return Plugins.getLazyImportTargets(module_name=module_name)
+
+
 def onFunctionBodyParsing(provider, function_name, body):
     return Plugins.onFunctionBodyParsing(
         provider=provider, function_name=function_name, body=body
