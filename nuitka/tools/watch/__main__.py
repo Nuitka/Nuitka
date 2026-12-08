@@ -113,17 +113,31 @@ def selectPythons(python_version_req, anaconda, msys2_mingw64):
             if msys2_mingw64 and not installed_python.isMSYS2MingwPython():
                 continue
 
-            if python_version_req is not None:
-                # We trust the case yaml files, pylint: disable=eval-used
-                if not eval(
-                    python_version_req,
-                    None,
-                    {"python_version": installed_python.getHexVersion()},
-                ):
-                    continue
+            # We trust the case yaml files, pylint: disable=eval-used
+            if python_version_req is not None and not eval(
+                python_version_req,
+                None,
+                {"python_version": installed_python.getHexVersion()},
+            ):
+                continue
 
             yield installed_python
             break
+
+
+def _findPythons(python_version):
+    found_pythons = findPythons(
+        python_version,
+        module_specs="pipenv",
+    )
+
+    if not found_pythons:
+        return watch_logger.sysexit("""\
+Error, no usable Python %s installation with the 'pipenv' module found. \
+Nuitka-Watch requires pipenv; install it for Python %s or adjust PATH so \
+the intended interpreter is found.""" % (python_version, python_version))
+
+    return found_pythons
 
 
 def selectOS(os_values):
@@ -566,12 +580,11 @@ def _updateCase(
             installed_python=installed_python,
         )
 
-        if not need_compile:
-            if os.path.exists("compiled-exit.txt"):
-                watch_logger.info(
-                    "Enforcing compilation of compiled program that failed to run."
-                )
-                need_compile = True
+        if not need_compile and os.path.exists("compiled-exit.txt"):
+            watch_logger.info(
+                "Enforcing compilation of compiled program that failed to run."
+            )
+            need_compile = True
 
         if need_compile:
             _compileCase(
@@ -766,9 +779,8 @@ to reserve cores.""",
     for python_version in options.python_versions or reversed(
         getTestExecutionPythonVersions()
     ):
-        installed_pythons[python_version] = findPythons(
-            python_version,
-            module_specs=(None if isAnacondaPython() else "pipenv"),
+        installed_pythons[python_version] = _findPythons(
+            python_version=python_version,
         )
 
     nuitka_binary = getUserInputNormalizedAbsolutePath(options.nuitka_binary)
