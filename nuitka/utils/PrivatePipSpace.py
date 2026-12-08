@@ -956,7 +956,7 @@ def getZigBinaryPath(logger, download_mode, reject_message):
         logger=logger,
         package_name="ziglang",
         module_name="ziglang",
-        package_version="0.16.0" if isMacOS() else None,
+        package_version="0.17.1" if isMacOS() else None,
         force_update=False,
         download_mode=download_mode,
         reject_message=reject_message,

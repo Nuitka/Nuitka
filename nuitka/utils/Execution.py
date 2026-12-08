@@ -601,6 +601,7 @@ _macos_native_arch_tools = (
     "nm",
     "otool",
     "strip",
+    "xcrun",
 )
 
 

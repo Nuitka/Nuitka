@@ -33,7 +33,6 @@ from nuitka.utils.Utils import (
     isAIX,
     isDebianBasedLinux,
     isFedoraBasedLinux,
-    isMacOS,
     isWin32OrPosixWindows,
 )
 
@@ -121,7 +120,9 @@ if env.trace_mode:
 applyPythonBuildSettings(env)
 
 # TODO: This ought to be decided outside of scons and per flavor maybe.
-if env.static_libpython and ((os.name != "nt" and not isMacOS()) or env.monolithpy):
+if env.static_libpython and (
+    (os.name != "nt" and env.target_os != "Darwin") or env.monolithpy
+):
     env.Append(CPPDEFINES=["_NUITKA_USE_UNEXPOSED_API"])
 
 link_module_libs = addPythonHaclLib(env, link_module_libs=link_module_libs)
@@ -241,7 +242,7 @@ elif env.exe_mode or env.dll_mode:
     ):
         env.Append(LINKFLAGS=["-Wl,-rpath=" + python_lib_path])
 
-if isMacOS():
+if env.target_os == "Darwin":
     if env.module_mode or env.dll_mode:
         # Allow unresolved symbols to be resolved at dynamic load time.
         env.Append(LINKFLAGS=["-undefined", "dynamic_lookup"])
@@ -282,7 +283,7 @@ env.Append(
 if (
     env.gcc_mode
     and env.rpath_using_platform
-    and not isMacOS()
+    and env.target_os != "Darwin"
     and not isAIX()
     and os.name != "nt"
     and (env.exe_mode or env.dll_mode)
@@ -316,7 +317,9 @@ def _addLinkerMapOutput():
 
     if env.msvc_mode or env.clangcl_mode:
         env.Append(LINKFLAGS=["/MAP:%s" % map_filename])
-    elif env.mingw_mode or ((env.gcc_mode or env.clang_mode) and not isMacOS()):
+    elif env.mingw_mode or (
+        (env.gcc_mode or env.clang_mode) and env.target_os != "Darwin"
+    ):
         env.Append(LINKFLAGS=["-Wl,-Map,%s" % map_filename])
     else:
         scons_logger.warning(

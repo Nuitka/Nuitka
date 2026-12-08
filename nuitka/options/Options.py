@@ -697,12 +697,12 @@ longer part of Winlibs and therefore no more available this way. Use only \
         elif options.compilation_mode in ("module", "package"):
             options.module_mode = True
         elif options.compilation_mode == "app":
-            if isMacOS():
+            if getTargetSpecification().getTargetOS() == "Darwin":
                 options.macos_create_bundle = True
             else:
                 options.is_onefile = True
         elif options.compilation_mode == "app-dist":
-            if isMacOS():
+            if getTargetSpecification().getTargetOS() == "Darwin":
                 options.macos_create_bundle = True
             else:
                 options.is_standalone = True
@@ -3303,7 +3303,10 @@ def getTargetArch():
 
 def shallCreateAppBundle():
     """*bool* shall create an application bundle, derived from ``--macos-create-app-bundle`` value"""
-    return options.macos_create_bundle and isMacOS()
+    return (
+        options.macos_create_bundle
+        and getTargetSpecification().getTargetOS() == "Darwin"
+    )
 
 
 def shallCreateDmgFile():

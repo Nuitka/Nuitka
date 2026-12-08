@@ -126,7 +126,7 @@ from nuitka.utils.InstalledPythons import findInstalledPython
 from nuitka.utils.Json import loadJsonFromFilename
 from nuitka.utils.PrivatePipSpace import getZigBinaryPath
 from nuitka.utils.SharedLibraries import detectBinaryMinMacOS
-from nuitka.utils.Utils import isMacOS, isWin32OrPosixWindows, isWin32Windows
+from nuitka.utils.Utils import isWin32OrPosixWindows, isWin32Windows
 from nuitka.utils.WasiSDK import getWasiSDKPath
 
 from .SconsCaching import checkCachingSuccess
@@ -832,7 +832,7 @@ def getCommonSconsOptions():
     if link_libraries:
         scons_options["link_libraries"] = ",".join(link_libraries)
 
-    if isMacOS():
+    if getTargetSpecification().getTargetOS() == "Darwin":
         macos_min_version = detectBinaryMinMacOS(sys.executable)
 
         if macos_min_version is None:

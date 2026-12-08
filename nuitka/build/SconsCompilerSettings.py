@@ -292,7 +292,9 @@ def _enableLtoSettings(
     elif env.gcc_mode and "gnu-cc" in env.the_cc_name and env.anaconda_python:
         lto_mode = False
         reason = "known to be not supported (CondaCC)"
-    elif isMacOS() and (env.gcc_mode or env.zig_mode) and env.clang_mode:
+    elif (
+        env.target_os == "Darwin" and (env.gcc_mode or env.zig_mode) and env.clang_mode
+    ):
         if env.zig_mode:
             lto_mode = False
             reason = "known to be not supported (zig on macOS)"
@@ -802,7 +804,7 @@ def _checkBlobResourceMode(env, resource_mode):
         )
 
     mode_platform_names = {
-        "mac_section": (isMacOS(), "macOS"),
+        "mac_section": (env.target_os == "Darwin", "macOS"),
         "coff_obj": (env.binary_format == "coff", "COFF"),
         "xcoff_obj": (isAIX(), "AIX"),
         "overlay": (env.target_os == "Win32", "Win32"),
@@ -849,7 +851,7 @@ def _decideBlobResourceMode(env):
     elif env.target_os == "PosixWindows":
         resource_mode = "linker"
         reason = "default for POSIX Windows"
-    elif isMacOS():
+    elif env.target_os == "Darwin":
         if env.clang_mode and env.clang_version >= (19,):
             resource_mode = "c23_embed"
             reason = "default for macOS with clang 19 or later"
@@ -1223,7 +1225,7 @@ unsigned char *get%(symbol_name)sData(void) {
 
 
 def _addConstantBlobFileMacSection(env, blob_filename):
-    assert isMacOS()
+    assert env.target_os == "Darwin"
 
     section_name = _getSymbolName(blob_filename)
 
@@ -1343,18 +1345,150 @@ sections.""" % (env.total_blob_size / (1024.0 * 1024.0 * 1024.0)))
             env.Append(CPPDEFINES=[blob_define])
 
 
+def _runMacOSSDKCommand(command, env):
+    """Run a macOS SDK detection command.
+
+    Returns:
+        str or None: Stripped command output, or None on failure.
+    """
+
+    try:
+        process_result = executeProcess(command, env=env["ENV"])
+    except OSError:
+        return None
+
+    if process_result.exit_code != 0:
+        return None
+
+    output = process_result.stdout
+
+    if str is not bytes and type(output) is bytes:
+        output = decodeData(output)
+
+    output = output.strip()
+
+    return output or None
+
+
+def _isMacOSSDKPath(sdk_path):
+    return os.path.isdir(
+        getNormalizedPathJoin(sdk_path, "System", "Library", "Frameworks")
+    ) and os.path.isdir(getNormalizedPathJoin(sdk_path, "usr", "lib"))
+
+
+def _findMacOSSDKPath(env):
+    """Find the macOS SDK path for Zig target settings.
+
+    Returns:
+        str or None: SDK path, or None if no SDK can be located.
+    """
+
+    if not isMacOS():
+        return None
+
+    sdk_path = env["ENV"].get("SDKROOT") or os.getenv("SDKROOT")
+
+    if sdk_path is not None and not _isMacOSSDKPath(sdk_path):
+        sdk_path = None
+
+    developer_dir = None
+
+    if sdk_path is None:
+        xcode_select_path = getExecutablePath("xcode-select", env=env)
+
+        if xcode_select_path is not None:
+            developer_dir = _runMacOSSDKCommand(
+                (xcode_select_path, "--print-path"), env=env
+            )
+
+            if developer_dir is not None and os.path.isdir(developer_dir):
+                for candidate in (
+                    getNormalizedPathJoin(developer_dir, "SDKs", "MacOSX.sdk"),
+                    getNormalizedPathJoin(
+                        developer_dir,
+                        "Platforms",
+                        "MacOSX.platform",
+                        "Developer",
+                        "SDKs",
+                        "MacOSX.sdk",
+                    ),
+                ):
+                    if _isMacOSSDKPath(candidate):
+                        sdk_path = candidate
+                        break
+            else:
+                developer_dir = None
+
+    if sdk_path is None and developer_dir is not None:
+        xcrun_path = getExecutablePath("xcrun", env=env)
+
+        if xcrun_path is not None:
+            candidate = _runMacOSSDKCommand(
+                (xcrun_path, "--sdk", "macosx", "--show-sdk-path"), env=env
+            )
+
+            if candidate is not None and _isMacOSSDKPath(candidate):
+                sdk_path = candidate
+
+    return sdk_path
+
+
 def _enableMacOSTargetSettings(env):
-    assert isMacOS()
+    assert env.target_os == "Darwin"
+    assert env.macos_min_version
+    assert env.macos_target_arch
 
-    setEnvironmentVariable(env, "MACOSX_DEPLOYMENT_TARGET", env.macos_min_version)
+    macos_min_version = env.macos_min_version
 
-    if not env.zig_mode:
-        target_flag = "--target=%s-apple-macos%s" % (
-            env.macos_target_arch,
-            env.macos_min_version,
-        )
-        env.Append(CCFLAGS=[target_flag])
-        env.Append(LINKFLAGS=[target_flag, "-Wl,-dead_strip"])
+    # Zig rejects single-component versions in target triples.
+    if "." not in macos_min_version:
+        macos_min_version += ".0"
+
+    setEnvironmentVariable(env, "MACOSX_DEPLOYMENT_TARGET", macos_min_version)
+
+    if env.zig_mode:
+        # Zig ignores MACOSX_DEPLOYMENT_TARGET and defaults to the host macOS
+        # version and architecture, so the target must be passed explicitly.
+        zig_target_arch = {
+            "arm64": "aarch64",
+            "x86_64": "x86_64",
+        }[env.macos_target_arch]
+
+        cc_flags = [
+            "-target",
+            "%s-macos.%s-none" % (zig_target_arch, macos_min_version),
+        ]
+        link_flags = list(cc_flags)
+
+        macos_sdk_path = _findMacOSSDKPath(env=env)
+
+        if macos_sdk_path is not None:
+            frameworks_path = getNormalizedPathJoin(
+                macos_sdk_path, "System", "Library", "Frameworks"
+            )
+
+            cc_flags.extend(["-iframework", frameworks_path])
+            link_flags.extend(
+                [
+                    "-F",
+                    frameworks_path,
+                    "-L",
+                    getNormalizedPathJoin(macos_sdk_path, "usr", "lib"),
+                ]
+            )
+        elif env.macos_bundle_mode:
+            return scons_logger.sysexit(
+                "Error, compiling a macOS app bundle with Zig requires an installed macOS SDK.",
+                env=env,
+            )
+    else:
+        cc_flags = [
+            "--target=%s-apple-macos%s" % (env.macos_target_arch, macos_min_version)
+        ]
+        link_flags = list(cc_flags)
+
+    env.Append(CCFLAGS=cc_flags)
+    env.Append(LINKFLAGS=link_flags + ["-Wl,-dead_strip"])
 
 
 def _enableAIXTargetSettings(env):
@@ -1680,6 +1814,36 @@ def createNuitkaSconsEnvironment(needs_source_dir=True):
     return env
 
 
+def _normalizeZigTargetArch(c_target_arch):
+    """Normalize GCC/Clang-style '-march' names to Zig CPU naming."""
+    # Zig parses '-' in '-march=' as feature subtraction and uses underscores
+    # in CPU model and feature names (e.g. 'x86_64_v3', 'apple_m1', 'sse4_2').
+    if "+" in c_target_arch:
+        cpu_part, feature_suffix = c_target_arch.split("+", 1)
+        feature_suffix = "+" + feature_suffix.replace(".", "_")
+    else:
+        cpu_part = c_target_arch
+        feature_suffix = ""
+
+    arm_match = re.match(r"^armv([89])(?:\.(\d+))?-a$", cpu_part)
+    if arm_match is not None:
+        major, minor = arm_match.groups()
+        if minor is not None:
+            cpu_part = "generic+v%s_%sa" % (major, minor)
+        elif major == "8":
+            cpu_part = "generic"
+        else:
+            cpu_part = "generic+v%sa" % major
+    elif (
+        "-" in cpu_part
+        and "_" not in cpu_part
+        and not cpu_part.startswith(("baseline-", "native-"))
+    ):
+        cpu_part = cpu_part.replace("-", "_").replace(".", "_")
+
+    return cpu_part + feature_suffix
+
+
 def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     # pylint: disable=too-many-branches,too-many-statements
 
@@ -1701,21 +1865,24 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     if env.zig_mode:
         env.Append(CPPDEFINES=["__ZIG__"])
 
-    # Zig defaults to native CPU features (SSE4.1, AVX2, etc.) which
-    # may not be available on older or more generic machines.
-    if env.zig_mode and env.c_target_arch is None and not isMacOS():
-        if env.target_arch == "x86_64":
-            env.c_target_arch = "x86_64"
-        elif env.target_arch == "arm64":
-            env.c_target_arch = "armv8-a"
-        elif env.target_arch == "x86":
-            env.c_target_arch = "i586"
+        # Zig defaults to native CPU features (SSE4.1, AVX2, etc.) which
+        # may not be available on older or more generic machines.
+        if env.c_target_arch is None:
+            env.c_target_arch = "baseline"
+        else:
+            env.c_target_arch = _normalizeZigTargetArch(env.c_target_arch)
 
     if env.c_target_arch is not None:
         if env.msvc_mode or env.clangcl_mode:
             env.Append(CCFLAGS=["/arch:%s" % env.c_target_arch])
         else:
             env.Append(CCFLAGS=["-march=%s" % env.c_target_arch])
+
+            # Zig compiles its bundled libc and compiler-rt at link time and
+            # defaults to native host CPU features unless '-march' is also
+            # passed to the link step.
+            if env.zig_mode:
+                env.Append(LINKFLAGS=["-march=%s" % env.c_target_arch])
 
     if env.reproducible_mode:
         # Make sure we use a fixed date for macros like "__DATE__" to ensure
@@ -1826,7 +1993,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     ):
         env.Append(CCFLAGS=["-Wno-unused-but-set-variable"])
 
-    if isMacOS():
+    if env.target_os == "Darwin":
         _enableMacOSTargetSettings(env)
 
     if isAIX():
@@ -2083,7 +2250,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
         elif env.clang_mode:
             # Apple Clang added '-ffile-prefix-map=' in Xcode 12; LLVM Clang in 10.
             file_prefix_map_supported = env.clang_version >= (
-                (12,) if isMacOS() else (10,)
+                (12,) if env.target_os == "Darwin" else (10,)
             )
         else:
             file_prefix_map_supported = env.gcc_version >= (8,)

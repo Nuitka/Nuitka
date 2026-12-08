@@ -6,7 +6,7 @@
 import os
 
 from nuitka.Tracing import scons_logger
-from nuitka.utils.Utils import isMacOS, isWin32Windows
+from nuitka.utils.Utils import isWin32Windows
 
 from .SconsUtils import getMsvcVersion, isGccName
 
@@ -192,7 +192,7 @@ def addWin32PythonLib(env):
 
 
 def addPythonHaclLib(env, link_module_libs):
-    if env.static_libpython and not isMacOS():
+    if env.static_libpython and env.target_os != "Darwin":
         if env.python_version >= (3, 14):
             # Not practical anymore, to build it ourselves.
             hacl_version = None

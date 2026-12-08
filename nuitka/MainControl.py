@@ -208,7 +208,6 @@ from nuitka.utils.ReExecute import callExecProcess, reExecuteNuitka
 from nuitka.utils.Timing import withProfiling
 from nuitka.utils.Utils import (
     getArchitecture,
-    isMacOS,
     isWin32OrPosixWindows,
     isWin32Windows,
 )
@@ -1322,7 +1321,7 @@ def _prepareStandaloneDistribution(scons_options, dist_dir, for_c_pgo):
         dist_dir=dist_dir,
     )
 
-    if isMacOS():
+    if getTargetSpecification().getTargetOS() == "Darwin":
         signDistributionMacOS(
             dist_dir=dist_dir,
             data_file_paths=data_file_paths,
@@ -1531,7 +1530,7 @@ def _main():
     else:
         general.info("Keeping build directory '%s'." % source_dir)
 
-    if isStandaloneMode() and isMacOS():
+    if isStandaloneMode() and getTargetSpecification().getTargetOS() == "Darwin":
         general.info(
             "Created binary that runs on macOS %s (%s) or higher."
             % (scons_options["macos_min_version"], scons_options["macos_target_arch"])
