@@ -122,6 +122,22 @@ x.f6()
 print("f7", list(x.f7()))
 
 
+class BaseForSuperInContraction:
+    def value(self):
+        return 1
+
+
+class SuperInContraction(BaseForSuperInContraction):
+    def list_contraction(self):
+        return [super().value() for _ in range(2)]
+
+
+try:
+    print("Super in list contraction:", SuperInContraction().list_contraction())
+except Exception as e:
+    print("Super in list contraction: Exception %s: %s" % (type(e).__name__, e))
+
+
 def makeSuperCall(arg1, arg2):
     print("Calling super with args", arg1, arg2, end=": ")
 

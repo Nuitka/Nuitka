@@ -88,7 +88,7 @@ except ImportError:
 
         def __setstate__(self, d):
             self._keys = d["keys"]
-            dict.update(d["items"])
+            dict.update(self, d["items"])
 
         def __reversed__(self):
             return reversed(self._keys)
@@ -134,16 +134,20 @@ except ImportError:
             return iter(self._keys)
 
         def pop(self, key, default=missing):
-            if default is missing:
+            if key in self:
+                self._keys.remove(key)
                 return dict.pop(self, key)
-            elif key not in self:
+            elif default is missing:
+                raise KeyError(key)
+            else:
                 return default
-            self._keys.remove(key)
-            return dict.pop(self, key, default)
 
-        def popitem(self, key):
-            self._keys.remove(key)
-            return dict.popitem(key)
+        def popitem(self):
+            if not self._keys:
+                raise KeyError("popitem(): dictionary is empty")
+
+            key = self._keys.pop()
+            return key, dict.pop(self, key)
 
         def setdefault(self, key, default=None):
             if key not in self:
