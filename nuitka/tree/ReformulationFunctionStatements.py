@@ -34,7 +34,7 @@ from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantIntRef,
     makeConstantRefNode,
 )
-from nuitka.nodes.ContainerMakingNodes import ExpressionMakeTuple
+from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.CoroutineNodes import (
     ExpressionCoroutineObjectBody,
     ExpressionMakeCoroutineObject,
@@ -247,27 +247,49 @@ def _getFunctionProvider(provider, node, source_ref):
         type_params_outline = ExpressionOutlineFunction(
             provider, "create_type_annotations", source_ref
         )
-        return type_params_outline
-    else:
-        return provider
-
-
-def _maybeWrapWithAnnotations(function_provider, node, function_creation, source_ref):
-    if python_version >= 0x3C0 and node.type_params:
-        type_statements = []
-
-        for type_param in node.type_params:
-            type_var = buildNode(
-                provider=function_provider, node=type_param, source_ref=source_ref
+        type_variables = tuple(
+            (
+                type_param,
+                type_params_outline.getVariableForAssignment(
+                    variable_name=mangleName(type_param.name, type_params_outline)
+                ),
             )
+            for type_param in node.type_params
+        )
+        return type_params_outline, type_variables
+    else:
+        return provider, None
 
-            assign = StatementAssignmentVariableName(
-                provider=function_provider,
-                variable_name=type_param.name,
-                source=type_var,
+
+def _makeTypeParamsTuple(type_variables, source_ref):
+    if type_variables:
+        return makeExpressionMakeTuple(
+            elements=tuple(
+                ExpressionVariableRef(variable=type_param_var, source_ref=source_ref)
+                for _, type_param_var in type_variables
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        return None
+
+
+def _maybeWrapWithAnnotations(
+    function_provider, type_variables, function_creation, source_ref
+):
+    if type_variables:
+        type_statements = [
+            makeStatementAssignmentVariable(
+                variable=type_param_var,
+                source=buildNode(
+                    provider=function_provider,
+                    node=type_param,
+                    source_ref=source_ref,
+                ),
                 source_ref=source_ref,
             )
-            type_statements.append(assign)
+            for type_param, type_param_var in type_variables
+        ]
 
         type_statements.append(StatementReturn(function_creation, source_ref))
         assert function_provider.isExpressionOutlineFunction()
@@ -280,7 +302,7 @@ def _maybeWrapWithAnnotations(function_provider, node, function_creation, source
 
 
 def buildFunctionNode(provider, node, source_ref):
-    # pylint: disable=too-many-branches,too-many-locals
+    # pylint: disable=too-many-locals
 
     assert getKind(node) == "FunctionDef"
 
@@ -304,7 +326,7 @@ def buildFunctionNode(provider, node, source_ref):
             logger=compilation_logger,
         )
 
-    function_provider = _getFunctionProvider(provider, node, source_ref)
+    function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
     function_statement_nodes, function_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
@@ -371,7 +393,7 @@ def buildFunctionNode(provider, node, source_ref):
     )
 
     kw_defaults = buildParameterKwDefaults(
-        provider=function_provider,
+        provider=provider,
         node=node,
         function_body=function_body,
         source_ref=source_ref,
@@ -404,13 +426,7 @@ def buildFunctionNode(provider, node, source_ref):
 
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
-    if python_version >= 0x3C0 and node.type_params:
-        type_params_tuple = ExpressionMakeTuple(
-            elements=buildNodeTuple(provider, node.type_params, source_ref),
-            source_ref=source_ref,
-        )
-    else:
-        type_params_tuple = None
+    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
 
     function_creation = makeExpressionFunctionCreation(
         function_ref=ExpressionFunctionRef(
@@ -424,7 +440,7 @@ def buildFunctionNode(provider, node, source_ref):
     )
 
     function_creation = _maybeWrapWithAnnotations(
-        function_provider, node, function_creation, source_ref
+        function_provider, type_variables, function_creation, source_ref
     )
 
     # Add the "staticmethod" decorator to __new__ methods if not provided.
@@ -494,7 +510,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
             logger=compilation_logger,
         )
 
-    function_provider = _getFunctionProvider(provider, node, source_ref)
+    function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
     function_statement_nodes, function_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
@@ -564,7 +580,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
     kw_defaults = buildParameterKwDefaults(
-        provider=function_provider,
+        provider=provider,
         node=node,
         function_body=creator_function_body,
         source_ref=source_ref,
@@ -591,13 +607,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
         )
     )
 
-    if python_version >= 0x3C0 and node.type_params:
-        type_params_tuple = ExpressionMakeTuple(
-            elements=buildNodeTuple(provider, node.type_params, source_ref),
-            source_ref=source_ref,
-        )
-    else:
-        type_params_tuple = None
+    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
 
     function_creation = makeExpressionFunctionCreation(
         function_ref=ExpressionFunctionRef(
@@ -611,7 +621,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
     )
 
     function_creation = _maybeWrapWithAnnotations(
-        function_provider, node, function_creation, source_ref
+        function_provider, type_variables, function_creation, source_ref
     )
 
     decorated_function = function_creation

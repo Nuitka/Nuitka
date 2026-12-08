@@ -88,7 +88,6 @@ from .SyntaxErrors import (
 from .TreeHelpers import (
     buildAnnotationNode,
     buildNode,
-    buildNodeTuple,
     getClassBodyForDeferredScope,
     getKind,
     makeCallNode,
@@ -1533,71 +1532,79 @@ def _makeDeferredEvaluationFunction(
     )
 
 
-def _makeTypeExpressionFactory(provider, function_name, node, source_ref):
-    def createTypeExpression(inner_provider):
-        return _createTypeExpression(
-            provider=inner_provider, node=node, source_ref=source_ref
-        )
-
+def _makeTypeExpressionFactory(provider, function_name, value_node, source_ref):
     return _makeDeferredEvaluationFunction(
         provider=provider,
         function_name=function_name,
-        create_expression=createTypeExpression,
+        create_expression=lambda inner_provider: buildNode(
+            inner_provider, value_node, source_ref
+        ),
         flags=_type_alias_flags,
         source_ref=source_ref,
     )
-
-
-def _createTypeExpression(provider, node, source_ref):
-    helper_name = "create_type_expression"
-
-    outline_body = ExpressionOutlineFunction(
-        provider=provider, name=helper_name, source_ref=source_ref
-    )
-
-    statements = []
-    for type_param in node.type_params:
-        type_var = buildNode(
-            provider=outline_body, node=type_param, source_ref=source_ref
-        )
-
-        assign = StatementAssignmentVariableName(
-            provider=outline_body,
-            variable_name=type_param.name,
-            source=type_var,
-            source_ref=source_ref,
-        )
-        statements.append(assign)
-
-    statements.append(
-        StatementReturn(
-            expression=buildNode(outline_body, node.value, source_ref),
-            source_ref=source_ref,
-        )
-    )
-    body = makeStatementsSequenceFromStatements(statements)
-    outline_body.setChildBody(body)
-
-    return outline_body
 
 
 def buildTypeAliasNode(provider, node, source_ref):
     checkDebugNameAssignment(name=node.name.id, source_ref=source_ref)
 
     type_alias_name = mangleName(node.name.id, provider)
+
+    if node.type_params:
+        value_provider = ExpressionOutlineFunction(
+            provider=provider, name="type_alias_params", source_ref=source_ref
+        )
+
+        type_variables = tuple(
+            (
+                type_param,
+                value_provider.getVariableForAssignment(
+                    variable_name=mangleName(type_param.name, value_provider)
+                ),
+            )
+            for type_param in node.type_params
+        )
+
+        type_params = tuple(
+            ExpressionVariableRef(variable=type_param_var, source_ref=source_ref)
+            for _, type_param_var in type_variables
+        )
+    else:
+        value_provider = provider
+        type_variables = None
+        type_params = ()
+
     type_alias_node = ExpressionTypeAlias(
         # The variable name is mangled in class scopes, but the alias object
         # uses the source name.
         name=makeConstantRefNode(constant=node.name.id, source_ref=source_ref),
-        type_params=buildNodeTuple(provider, node.type_params, source_ref),
+        type_params=type_params,
         value=_makeTypeExpressionFactory(
-            provider=provider,
+            provider=value_provider,
             function_name=type_alias_name,
-            node=node,
+            value_node=node.value,
             source_ref=source_ref,
         ),
         source_ref=source_ref,
     )
+
+    if type_variables:
+        statements = [
+            makeStatementAssignmentVariable(
+                variable=type_param_var,
+                source=buildNode(
+                    provider=value_provider,
+                    node=type_param,
+                    source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            )
+            for type_param, type_param_var in type_variables
+        ]
+        statements.append(
+            StatementReturn(expression=type_alias_node, source_ref=source_ref)
+        )
+        value_provider.setChildBody(makeStatementsSequenceFromStatements(statements))
+        type_alias_node = value_provider
 
     return StatementAssignmentVariableName(
         provider=provider,

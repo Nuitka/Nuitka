@@ -221,6 +221,115 @@ print(
     ClassNamespaceDefault.ParamAlias.__type_params__[0].__default__,
 )
 
+
+print("Testing dependent and forward defaults in functions and aliases:")
+
+
+def funcDependentDefault[T, U = list[T]](x: T, y: U) -> tuple[T, U]:
+    return T, U
+
+
+fdd_t, fdd_u = funcDependentDefault.__type_params__
+print(
+    "funcDependentDefault:",
+    fdd_u.__default__ == list[fdd_t],
+    fdd_u.__default__.__args__[0] is fdd_t,
+    funcDependentDefault.__annotations__["x"] is fdd_t,
+    funcDependentDefault.__annotations__["y"] is fdd_u,
+    funcDependentDefault(1, 2) == (fdd_t, fdd_u),
+)
+
+
+type AliasDependentDefault[T, U = list[T]] = tuple[T, U]
+add_t, add_u = AliasDependentDefault.__type_params__
+print(
+    "AliasDependentDefault:",
+    add_u.__default__ == list[add_t],
+    add_u.__default__.__args__[0] is add_t,
+    AliasDependentDefault.__value__ == tuple[add_t, add_u],
+)
+
+
+def funcForwardDefault[T = list[U], U = int]():
+    return T, U
+
+
+ffd_t, ffd_u = funcForwardDefault.__type_params__
+print(
+    "funcForwardDefault:",
+    ffd_t.__default__ == list[ffd_u],
+    ffd_u.__default__ is int,
+)
+
+
+type AliasForwardDefault[T = list[U], U = int] = tuple[T, U]
+afd_t, afd_u = AliasForwardDefault.__type_params__
+print(
+    "AliasForwardDefault:",
+    afd_t.__default__ == list[afd_u],
+    afd_u.__default__ is int,
+    AliasForwardDefault.__value__ == tuple[afd_t, afd_u],
+)
+
+
+def funcSelfRefDefault[T: list[T] = list[T]]():
+    return T
+
+
+(fsr_t,) = funcSelfRefDefault.__type_params__
+print(
+    "funcSelfRefDefault:",
+    fsr_t.__bound__ == list[fsr_t],
+    fsr_t.__default__ == list[fsr_t],
+)
+
+
+type AliasSelfRefDefault[T: list[T] = list[T]] = tuple[T]
+(asr_t,) = AliasSelfRefDefault.__type_params__
+print(
+    "AliasSelfRefDefault:",
+    asr_t.__bound__ == list[asr_t],
+    asr_t.__default__ == list[asr_t],
+    AliasSelfRefDefault.__value__ == tuple[asr_t],
+)
+
+
+def funcTvtDependentDefault[T, *Ts = *tuple[T, ...]]():
+    return T, Ts
+
+
+ftvt_t, ftvt_ts = funcTvtDependentDefault.__type_params__
+print("funcTvtDependentDefault:", ftvt_ts.__default__.__args__[0] is ftvt_t)
+
+
+type AliasTvtDependentDefault[T, *Ts = *tuple[T, ...]] = tuple[T, *Ts]
+atvt_t, atvt_ts = AliasTvtDependentDefault.__type_params__
+print(
+    "AliasTvtDependentDefault:",
+    atvt_ts.__default__.__args__[0] is atvt_t,
+    AliasTvtDependentDefault.__value__.__args__[0] is atvt_t,
+)
+
+
+class ClassNestedDependentDefaults[T, U = list[T]]:
+    type NestedAlias[V = dict[T, U]] = tuple[T, U, V]
+
+    def method[W = tuple[T, U]](self, w: W) -> tuple[T, U, W]:
+        return T, U, W
+
+
+cnd_t, cnd_u = ClassNestedDependentDefaults.__type_params__
+(cnd_v,) = ClassNestedDependentDefaults.NestedAlias.__type_params__
+(cnd_w,) = ClassNestedDependentDefaults.method.__type_params__
+print(
+    "ClassNestedDependentDefaults:",
+    cnd_u.__default__ == list[cnd_t],
+    cnd_v.__default__ == dict[cnd_t, cnd_u],
+    ClassNestedDependentDefaults.NestedAlias.__value__ == tuple[cnd_t, cnd_u, cnd_v],
+    cnd_w.__default__ == tuple[cnd_t, cnd_u],
+    ClassNestedDependentDefaults().method(1) == (cnd_t, cnd_u, cnd_w),
+)
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #
