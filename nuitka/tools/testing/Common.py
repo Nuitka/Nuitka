@@ -51,7 +51,13 @@ from nuitka.utils.FileOperations import (
 )
 from nuitka.utils.InstalledPythons import findInstalledPython
 from nuitka.utils.Jinja2 import getTemplate
-from nuitka.utils.Utils import isFreeBSD, isLinux, isMacOS, isWin32Windows
+from nuitka.utils.Utils import (
+    disableWindowsCrashDialogs,
+    isFreeBSD,
+    isLinux,
+    isMacOS,
+    isWin32Windows,
+)
 from nuitka.Version import getCommercialVersion
 
 from .Coverage import getCoverageFile
@@ -186,9 +192,19 @@ print(bool(getattr(sys.flags, "gil", True)))\
     )
 
 
+def disableTestCrashDialogs():
+    if isWin32Windows():
+        if "NUITKA_NO_CRASH_DIALOGS" not in os.environ:
+            os.environ["NUITKA_NO_CRASH_DIALOGS"] = "1"
+
+        disableWindowsCrashDialogs()
+
+
 def setup(suite="", needs_io_encoding=False, silent=False, go_main=True):
     if go_main:
         goMainDir()
+
+    disableTestCrashDialogs()
 
     if "PYTHON" not in os.environ:
         os.environ["PYTHON"] = sys.executable

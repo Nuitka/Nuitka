@@ -15,6 +15,7 @@ from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.PythonVersions import getTestExecutionPythonVersions
 from nuitka.tools.Basics import goHome
 from nuitka.tools.testing.Common import (
+    disableTestCrashDialogs,
     getInstalledPythonVersion,
     getTempDir,
     my_print,
@@ -610,6 +611,8 @@ def main():
 
     # Make sure our resolving of "python2" to "python" doesn't get in the way.
     os.environ["PYTHON_DISALLOW_AMBIGUOUS_VERSION"] = "0"
+
+    disableTestCrashDialogs()
 
     goHome()
 

@@ -19,6 +19,7 @@ from nuitka.reports.CompilationReportReader import (
 from nuitka.tools.testing.Common import (
     addToPythonPath,
     decryptOutput,
+    disableTestCrashDialogs,
     executeAfterTimePassed,
     getDebugPython,
     getTempDir,
@@ -293,6 +294,8 @@ def main():
             os.environ[env_var_name] = env_var_value
 
             del args[count]
+
+    disableTestCrashDialogs()
 
     extra_options = os.getenv("NUITKA_EXTRA_OPTIONS", "").split()
 

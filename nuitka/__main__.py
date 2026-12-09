@@ -223,6 +223,11 @@ def main():
         getLaunchingNuitkaProcessEnvironmentValue
     )
 
+    if os.name == "nt":
+        from nuitka.utils.Utils import disableWindowsCrashDialogs
+
+        disableWindowsCrashDialogs()
+
     from nuitka.plugins.Plugins import setupHooks
 
     setupHooks()

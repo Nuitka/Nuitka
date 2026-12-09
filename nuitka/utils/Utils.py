@@ -636,6 +636,102 @@ def raiseWindowsError(message):
     )
 
 
+def disableWindowsCrashDialogs():
+    """Suppress Windows crash and debug CRT modal dialogs in unattended runs.
+
+    Notes:
+        Leaves dialogs enabled when a native debugger is attached or when
+        'NUITKA_NO_CRASH_DIALOGS' is set to '0' or empty. Otherwise activates
+        when 'NUITKA_NO_CRASH_DIALOGS' is set or stderr is not a TTY.
+    """
+    if not isWin32Windows():
+        return
+
+    env_value = os.getenv("NUITKA_NO_CRASH_DIALOGS")
+    if env_value is not None:
+        if env_value in ("", "0"):
+            return
+    elif (
+        sys.stderr is not None
+        and not getattr(sys.stderr, "closed", False)
+        and hasattr(sys.stderr, "isatty")
+        and sys.stderr.isatty()
+    ):
+        return
+
+    kernel32 = ctypes.WinDLL("kernel32")
+
+    IsDebuggerPresent = kernel32.IsDebuggerPresent
+    IsDebuggerPresent.argtypes = ()
+    IsDebuggerPresent.restype = ctypes.c_int
+    if IsDebuggerPresent():
+        return
+
+    # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX.
+    # Windows child processes inherit the process error mode.
+    error_mode = 0x0001 | 0x0002 | 0x8000
+    SetErrorMode = kernel32.SetErrorMode
+    SetErrorMode.argtypes = (ctypes.c_uint,)
+    SetErrorMode.restype = ctypes.c_uint
+    previous_mode = SetErrorMode(error_mode)
+    SetErrorMode(previous_mode | error_mode)
+
+    # MSVC debug CRTs default _CRT_ERROR and _CRT_ASSERT to modal dialogs, and
+    # CRT abort() shows its own dialog unless _WRITE_ABORT_MSG (0x1) and
+    # _CALL_REPORTFAULT (0x2) are cleared. Configure every loaded CRT DLL.
+    GetModuleHandle = kernel32.GetModuleHandleA
+    GetModuleHandle.argtypes = (ctypes.c_char_p,)
+    GetModuleHandle.restype = ctypes.c_void_p
+
+    for crt_name in (
+        "ucrtbased.dll",
+        "ucrtbase.dll",
+        "msvcr120d.dll",
+        "msvcr120.dll",
+        "msvcr110d.dll",
+        "msvcr110.dll",
+        "msvcr100d.dll",
+        "msvcr100.dll",
+        "msvcr90d.dll",
+        "msvcr90.dll",
+    ):
+        crt_handle = GetModuleHandle(crt_name.encode("ascii"))
+        if not crt_handle:
+            continue
+
+        crt_dll = ctypes.CDLL(crt_name, handle=crt_handle)
+
+        # _CRT_ERROR = 1, _CRT_ASSERT = 2, _CRTDBG_MODE_FILE = 1,
+        # _CRTDBG_FILE_STDERR = (_HFILE)(-5).
+        _CrtSetReportFile = getattr(crt_dll, "_CrtSetReportFile", None)
+        if _CrtSetReportFile is not None:
+            _CrtSetReportFile.argtypes = (ctypes.c_int, ctypes.c_void_p)
+            _CrtSetReportFile.restype = ctypes.c_void_p
+            file_stderr = ctypes.c_void_p(-5)
+            _CrtSetReportFile(1, file_stderr)
+            _CrtSetReportFile(2, file_stderr)
+
+        _CrtSetReportMode = getattr(crt_dll, "_CrtSetReportMode", None)
+        if _CrtSetReportMode is not None:
+            _CrtSetReportMode.argtypes = (ctypes.c_int, ctypes.c_int)
+            _CrtSetReportMode.restype = ctypes.c_int
+            _CrtSetReportMode(1, 1)
+            _CrtSetReportMode(2, 1)
+
+        _set_abort_behavior = getattr(crt_dll, "_set_abort_behavior", None)
+        if _set_abort_behavior is not None:
+            _set_abort_behavior.argtypes = (ctypes.c_uint, ctypes.c_uint)
+            _set_abort_behavior.restype = ctypes.c_uint
+            _set_abort_behavior(0, 0x1 | 0x2)
+
+        # _OUT_TO_STDERR = 1 prevents release CRT message boxes in GUI apps.
+        _set_error_mode = getattr(crt_dll, "_set_error_mode", None)
+        if _set_error_mode is not None:
+            _set_error_mode.argtypes = (ctypes.c_int,)
+            _set_error_mode.restype = ctypes.c_int
+            _set_error_mode(1)
+
+
 def getLaunchingNuitkaProcessEnvironmentValue(environment_variable_name):
     # Hack, we need this to bootstrap and it's actually living in __main__
     # module of nuitka package and renamed to where we can get at easily for

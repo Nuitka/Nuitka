@@ -128,6 +128,99 @@ static void setCurrentProcessExplicitAppUserModelID(wchar_t const *app_user_mode
 }
 #endif
 
+#if defined(_WIN32) && (defined(Py_DEBUG) || !defined(__NUITKA_NO_ASSERT__))
+static void disableWindowsCrashDialogs(void) {
+    char env_buf[4];
+    SetLastError(ERROR_SUCCESS);
+    DWORD env_len = GetEnvironmentVariableA("NUITKA_NO_CRASH_DIALOGS", env_buf, sizeof(env_buf));
+    if (env_len > 0) {
+        if (env_len == 1 && env_buf[0] == '0') {
+            return;
+        }
+    } else if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) {
+        // Guard _isatty because UCRT treats negative descriptors (e.g.
+        // _NO_CONSOLE_FILENO == -2 in GUI apps) as an invalid parameter.
+        int stderr_fd = _fileno(stderr);
+        if (stderr_fd >= 0 && _isatty(stderr_fd) != 0) {
+            return;
+        }
+    } else {
+        return;
+    }
+
+    if (IsDebuggerPresent()) {
+        return;
+    }
+
+    UINT error_mode = SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX;
+    UINT previous_mode = SetErrorMode(error_mode);
+    SetErrorMode(previous_mode | error_mode);
+
+#if defined(_MSC_VER)
+    _set_error_mode(_OUT_TO_STDERR);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
+
+    // MSVC debug CRTs default _CRT_ERROR and _CRT_ASSERT to modal dialogs, and
+    // CRT abort() shows its own dialog unless _WRITE_ABORT_MSG (0x1) and
+    // _CALL_REPORTFAULT (0x2) are cleared. Configure every loaded CRT DLL
+    // because this binary uses the release CRT even when linked with a debug
+    // CPython DLL.
+    static char const *const crt_names[] = {
+        "ucrtbased.dll", "ucrtbase.dll",  "msvcr120d.dll", "msvcr120.dll", "msvcr110d.dll",
+        "msvcr110.dll",  "msvcr100d.dll", "msvcr100.dll",  "msvcr90d.dll", "msvcr90.dll",
+    };
+
+    typedef int(__cdecl * crt_set_report_mode_t)(int, int);
+    typedef void *(__cdecl * crt_set_report_file_t)(int, void *);
+    typedef unsigned int(__cdecl * set_abort_behavior_t)(unsigned int, unsigned int);
+    typedef int(__cdecl * set_error_mode_t)(int);
+
+    for (size_t i = 0; i < sizeof(crt_names) / sizeof(crt_names[0]); i++) {
+        HMODULE crt_module = GetModuleHandleA(crt_names[i]);
+        if (crt_module == NULL) {
+            continue;
+        }
+
+        // Avoid casts between incompatible function types, which newer
+        // compilers warn about.
+        union {
+            FARPROC as_proc;
+            crt_set_report_mode_t as_report_mode;
+            crt_set_report_file_t as_report_file;
+            set_abort_behavior_t as_abort_behavior;
+            set_error_mode_t as_error_mode;
+        } function;
+
+        // _CRT_ERROR = 1, _CRT_ASSERT = 2, _CRTDBG_MODE_FILE = 1,
+        // _CRTDBG_FILE_STDERR = (_HFILE)(-5).
+        function.as_proc = GetProcAddress(crt_module, "_CrtSetReportFile");
+        if (function.as_proc != NULL) {
+            void *file_stderr = (void *)(intptr_t)(-5);
+            function.as_report_file(1, file_stderr);
+            function.as_report_file(2, file_stderr);
+        }
+
+        function.as_proc = GetProcAddress(crt_module, "_CrtSetReportMode");
+        if (function.as_proc != NULL) {
+            function.as_report_mode(1, 1);
+            function.as_report_mode(2, 1);
+        }
+
+        function.as_proc = GetProcAddress(crt_module, "_set_abort_behavior");
+        if (function.as_proc != NULL) {
+            function.as_abort_behavior(0, 0x1 | 0x2);
+        }
+
+        // _OUT_TO_STDERR = 1 prevents release CRT message boxes in GUI apps.
+        function.as_proc = GetProcAddress(crt_module, "_set_error_mode");
+        if (function.as_proc != NULL) {
+            function.as_error_mode(1);
+        }
+    }
+}
+#endif
+
 /* For later use in "Py_GetArgcArgv" we expose the needed value  */
 #if PYTHON_VERSION >= 0x300
 static wchar_t **orig_argv;
@@ -1962,6 +2055,10 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     changeStandardHandleTarget(stdin, NUITKA_FORCED_STDIN_PATH);
 #endif
 #endif
+#endif
+
+#if defined(_WIN32) && (defined(Py_DEBUG) || !defined(__NUITKA_NO_ASSERT__))
+    disableWindowsCrashDialogs();
 #endif
 
 #if SYSFLAG_UNBUFFERED == 1
