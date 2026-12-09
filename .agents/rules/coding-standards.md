@@ -13,6 +13,9 @@ description: Python and C coding standards, naming conventions, docstring, and c
   - **Functions/Methods:** `camelCase` (starting lower) (e.g., `doSomething`,
     `getSequenceCreationCode`).
   - **Variables/Arguments:** `snake_case` (e.g., `some_parameter`, `local_var`).
+  - **Windows API / `ctypes` bindings:** Keep the native API function name unchanged, dropping any
+    `A`/`W` suffix (e.g., `GetModuleHandle = kernel32.GetModuleHandleA`,
+    `SetErrorMode = kernel32.SetErrorMode`, `_set_abort_behavior = getattr(crt_dll, ...)`).
   - **Modules:** `CamelCase` (e.g., `Nodes`, `Options`).
   - **Packages:** `lower_case` (e.g., `nuitka`, `code_generation`). No code in `__init__.py`.
   - **Context Managers:** Must start with `with` (e.g., `withFileLock`, `withDirectoryChange`).
@@ -79,6 +82,8 @@ description: Python and C coding standards, naming conventions, docstring, and c
   - **Absent optional values & conditions:** Prefer `None` over empty sentinels (`0`, `b""`) for
     absent optional values in Python. Merge nested `if` statements into a single condition when
     practical, putting the cheapest or most common check first.
+
+  - **Environment variables:** Use `os.getenv(...)` rather than `os.environ.get(...)`.
 
   - **Filesystem & execution helpers:** Prefer `nuitka.utils.FileOperations` and
     `nuitka.utils.Execution` helpers (`getUserInputNormalizedPath`, `getNormalizedPathJoin` with
