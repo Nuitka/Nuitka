@@ -130,15 +130,28 @@ def detectFunctionBodyKind(nodes, start_value=None):
 
     flags = set()
 
-    def _check(node):
+    def _checkComprehensionGenerators(generators, flags_only):
+        if python_version < 0x3B0:
+            _check(generators[0].iter, flags_only)
+            _check(generators[0].target, True)
+            for if_child in generators[0].ifs:
+                _check(if_child, True)
+            for child in generators[1:]:
+                _check(child, True)
+        else:
+            for child in generators:
+                _check(child, flags_only)
+
+    def _check(node, flags_only):
         node_class = node.__class__
 
-        if node_class is ast.Yield or (
-            python_version >= 0x300 and node_class is ast.YieldFrom
-        ):
-            indications.add("Generator")
-        elif python_version >= 0x350 and node_class in (ast.Await, ast.AsyncWith):
-            indications.add("Coroutine")
+        if not flags_only:
+            if node_class is ast.Yield or (
+                python_version >= 0x300 and node_class is ast.YieldFrom
+            ):
+                indications.add("Generator")
+            elif python_version >= 0x350 and node_class in (ast.Await, ast.AsyncWith):
+                indications.add("Coroutine")
 
         # Recurse to children, but do not cross scope boundary doing so.
         if node_class is ast.ClassDef:
@@ -147,10 +160,10 @@ def detectFunctionBodyKind(nodes, start_value=None):
                     pass
                 elif name in ("bases", "decorator_list", "keywords", "type_params"):
                     for child in field:
-                        _check(child)
+                        _check(child, flags_only)
                 elif name in ("starargs", "kwargs"):  # spell-checker: ignore starargs
                     if field is not None:
-                        _check(field)
+                        _check(field, flags_only)
                 else:
                     assert False, (name, field, ast.dump(node))
         elif node_class in (ast.FunctionDef, ast.Lambda) or (
@@ -161,23 +174,23 @@ def detectFunctionBodyKind(nodes, start_value=None):
                     pass
                 elif name in ("bases", "decorator_list", "type_params"):
                     for child in field:
-                        _check(child)
+                        _check(child, flags_only)
                 elif name == "args":
                     for child in field.defaults:
-                        _check(child)
+                        _check(child, flags_only)
 
                     if python_version >= 0x300:
                         for child in node.args.kw_defaults:
                             if child is not None:
-                                _check(child)
+                                _check(child, flags_only)
 
                         for child in node.args.args:
                             if child.annotation is not None:
-                                _check(child.annotation)
+                                _check(child.annotation, flags_only)
 
                 elif name == "returns":
                     if field is not None:
-                        _check(field)
+                        _check(field, flags_only)
                 elif name == "type_comment":
                     # Python3.8: We don't have structure here.
                     assert field is None or type(field) is str
@@ -186,19 +199,15 @@ def detectFunctionBodyKind(nodes, start_value=None):
         elif node_class is ast.GeneratorExp:
             # Only the first iterable is evaluated in the enclosing scope;
             # the generator body has its own scope.
-            _check(node.generators[0].iter)
+            _check(node.generators[0].iter, flags_only)
         elif node_class is ast.ListComp and python_version >= 0x300:
             for name, field in ast.iter_fields(node):
                 if name in ("name", "body", "comparators"):
                     pass
                 elif name == "generators":
-                    if python_version < 0x3B0:
-                        _check(field[0].iter)
-                    else:
-                        for child in field:
-                            _check(child)
+                    _checkComprehensionGenerators(field, flags_only)
                 elif name in ("body", "elt"):
-                    _check(field)
+                    _check(field, flags_only or python_version < 0x3B0)
                 else:
                     assert False, (name, field, ast.dump(node))
         elif python_version >= 0x270 and node_class is ast.SetComp:
@@ -206,13 +215,9 @@ def detectFunctionBodyKind(nodes, start_value=None):
                 if name in ("name", "body", "comparators"):
                     pass
                 elif name == "elt":
-                    _check(field)
+                    _check(field, flags_only or python_version < 0x3B0)
                 elif name == "generators":
-                    if python_version < 0x3B0:
-                        _check(field[0].iter)
-                    else:
-                        for child in field:
-                            _check(child)
+                    _checkComprehensionGenerators(field, flags_only)
                 else:
                     assert False, (name, field, ast.dump(node))
         elif python_version >= 0x270 and node_class is ast.DictComp:
@@ -221,31 +226,27 @@ def detectFunctionBodyKind(nodes, start_value=None):
                     pass
                 elif name in ("key", "value"):
                     if field is not None:
-                        _check(field)
+                        _check(field, flags_only or python_version < 0x3B0)
                 elif name == "generators":
-                    if python_version < 0x3B0:
-                        _check(field[0].iter)
-                    else:
-                        for child in field:
-                            _check(child)
+                    _checkComprehensionGenerators(field, flags_only)
                 else:
                     assert False, (name, field, ast.dump(node))
-        elif python_version >= 0x370 and node_class is ast.comprehension:
+        elif node_class is ast.comprehension:
             for name, field in ast.iter_fields(node):
                 if name == "name":
                     pass
                 elif name == "target":
-                    _check(field)
+                    _check(field, flags_only)
                 elif name == "iter":
                     # Top level generator expression's first iterator is evaluated
                     # in the enclosing scope, not inside the generator expression.
                     if node is not nodes[0]:
-                        _check(field)
+                        _check(field, flags_only)
                 elif name == "ifs":
                     for child in field:
-                        _check(child)
+                        _check(child, flags_only)
                 elif name == "is_async":
-                    if field:
+                    if field and not flags_only:
                         indications.add("Coroutine")
                 else:
                     assert False, (name, field, ast.dump(node))
@@ -259,19 +260,19 @@ def detectFunctionBodyKind(nodes, start_value=None):
                 flags.add("has_unqualified_exec")
 
             for child in ast.iter_child_nodes(node):
-                _check(child)
+                _check(child, flags_only)
         elif python_version < 0x300 and node_class is ast.ImportFrom:
             for import_desc in node.names:
                 if import_desc.name[0] == "*":
                     flags.add("has_exec")
             for child in ast.iter_child_nodes(node):
-                _check(child)
+                _check(child, flags_only)
         else:
             for child in ast.iter_child_nodes(node):
-                _check(child)
+                _check(child, flags_only)
 
     for node in nodes:
-        _check(node)
+        _check(node, False)
 
     if indications:
         if "Coroutine" in indications and "Generator" in indications:

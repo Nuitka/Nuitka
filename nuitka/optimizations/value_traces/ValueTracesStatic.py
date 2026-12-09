@@ -633,10 +633,12 @@ class ValueTraceUnknown(ValueTraceSinglePreviousMixin, ValueTraceUnknownBase):
         return self.previous.getAttributeNodeVeryTrusted()
 
     def getReplacementNode(self, usage):
-        if not usage.isExpressionTempVariableRef():
-            very_trusted_node = self.previous.getAttributeNodeVeryTrusted()
-            if very_trusted_node is not None:
-                return very_trusted_node.makeClone()
+        very_trusted_node = self.previous.getAttributeNodeVeryTrusted()
+        if very_trusted_node is not None and (
+            not usage.isExpressionTempVariableRef()
+            or not very_trusted_node.isExpressionImportModule()
+        ):
+            return very_trusted_node.makeClone()
 
         return None
 
@@ -951,13 +953,16 @@ class ValueTraceAssignUnescapable(ValueTraceAssign):
         return self.getAttributeNodeVeryTrusted()
 
     def getReplacementNode(self, usage):
-        if (
-            not usage.isExpressionTempVariableRef()
-            and self.assign_node.hasVeryTrustedValue()
-        ):
-            return self.assign_node.subnode_source.makeClone()
-        else:
-            return None
+        if self.assign_node.hasVeryTrustedValue():
+            very_trusted_node = self.assign_node.subnode_source
+
+            if (
+                not usage.isExpressionTempVariableRef()
+                or not very_trusted_node.isExpressionImportModule()
+            ):
+                return very_trusted_node.makeClone()
+
+        return None
 
 
 class ValueTraceAssignStartVeryTrusted(ValueTraceAssignBase):
@@ -1195,10 +1200,12 @@ class ValueTraceMergeBase(ValueTraceBase):
         return self.getAttributeNodeVeryTrustedMatching(set())
 
     def getReplacementNode(self, usage):
-        if not usage.isExpressionTempVariableRef():
-            very_trusted_node = self.getAttributeNodeVeryTrustedMatching(set())
-            if very_trusted_node is not None:
-                return very_trusted_node.makeClone()
+        very_trusted_node = self.getAttributeNodeVeryTrustedMatching(set())
+        if very_trusted_node is not None and (
+            not usage.isExpressionTempVariableRef()
+            or not very_trusted_node.isExpressionImportModule()
+        ):
+            return very_trusted_node.makeClone()
 
         return None
 

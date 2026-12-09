@@ -143,13 +143,21 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsFrameBaseGeneratedB
                 or provider.isExpressionCoroutineObjectBody()
                 or provider.isExpressionAsyncgenObjectBody()
             ):
-                closure_provider = provider.getParentVariableProvider()
+                if provider.getFunctionName() == "<genexpr>":
+                    closure_provider = provider
+                    closure_variables = provider.getClosureVariables()
+                else:
+                    closure_provider = provider.getParentVariableProvider()
+
+                    if closure_provider.isExpressionFunctionBody():
+                        closure_variables = closure_provider.getClosureVariables()
+                    else:
+                        closure_variables = ()
+            elif provider.isExpressionFunctionBody():
+                closure_provider = provider
+                closure_variables = provider.getClosureVariables()
             else:
                 closure_provider = provider
-
-            if closure_provider.isExpressionFunctionBody():
-                closure_variables = closure_provider.getClosureVariables()
-            else:
                 closure_variables = ()
 
             self.code_object.updateLocalNames(
@@ -158,6 +166,7 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsFrameBaseGeneratedB
                     variable.getName()
                     for variable in closure_variables
                     if variable.getOwner() is not closure_provider
+                    and not variable.isTempVariable()
                 ],
             )
 

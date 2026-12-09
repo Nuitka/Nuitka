@@ -217,12 +217,14 @@ def buildGeneratorExpressionNode(provider, node, source_ref):
 
     is_async = any(getattr(qual, "is_async", 0) for qual in node.generators)
 
-    # Some of the newly allowed stuff in 3.7 fails to set the async flag.
-    if not is_async and python_version >= 0x370:
-        is_async = detectFunctionBodyKind(nodes=node.generators + [node.elt])[0] in (
-            "Asyncgen",
-            "Coroutine",
-        )
+    if python_version >= 0x300:
+        genexpr_kind, flags = detectFunctionBodyKind(nodes=node.generators + [node.elt])
+
+        # Some of the newly allowed stuff in 3.7 fails to set the async flag.
+        if not is_async and python_version >= 0x370:
+            is_async = genexpr_kind in ("Asyncgen", "Coroutine")
+    else:
+        flags = None
 
     code_object = CodeObjectSpecGeneratorExpression(
         co_is_async=is_async,
@@ -239,7 +241,7 @@ def buildGeneratorExpressionNode(provider, node, source_ref):
             provider=provider,
             name="<genexpr>",
             code_object=code_object,
-            flags=None,
+            flags=flags,
             auto_release=None,
             source_ref=source_ref.atColumnNumber(node.col_offset + 1),
         )
@@ -250,7 +252,7 @@ def buildGeneratorExpressionNode(provider, node, source_ref):
             provider=provider,
             name="<genexpr>",
             code_object=code_object,
-            flags=None,
+            flags=flags,
             auto_release=None,
             source_ref=source_ref.atColumnNumber(node.col_offset + 1),
         )
@@ -314,18 +316,16 @@ def buildGeneratorExpressionNode(provider, node, source_ref):
 
     frame_node_class = StatementsFrameAsyncgen if is_async else StatementsFrameGenerator
 
-    needs_frame_locals_proxy = decideNeedsFrameLocalsProxy(
-        module_name=provider.getParentModule().getFullName(),
-        code_qualname=code_object.getCodeObjectQualname(),
-    )
-
     code_body.setChildBody(
         makeStatementsSequenceFromStatement(
             statement=frame_node_class(
                 statements=mergeStatements(statements),
                 code_object=code_object,
                 owner_code_name=code_body.getCodeName(),
-                needs_frame_locals=needs_frame_locals_proxy,
+                needs_frame_locals=decideNeedsFrameLocalsProxy(
+                    module_name=parent_module.getFullName(),
+                    code_qualname=code_object.getCodeObjectQualname(),
+                ),
                 source_ref=source_ref,
             )
         )
@@ -352,7 +352,7 @@ def _buildContractionBodyNode(  # pylint: disable=too-many-statements
     # In Python 2 list comprehensions, loop targets bind in the enclosing
     # scope ("assign_provider=True") rather than a comprehension scope.
     tmp_variables = []
-    if emit_class is not ExpressionYield:
+    if assign_provider:
         tmp_variables.append(iter_tmp)
 
     if container_tmp is not None:
@@ -641,12 +641,21 @@ def _buildContractionBodyNode(  # pylint: disable=too-many-statements
 
 
 def _buildContractionNode(provider, node, name, emit_class, start_value, source_ref):
-    function_body = ExpressionOutlineFunction(
-        provider=provider, name=intern(name[1:-1]), source_ref=source_ref
+    contraction_name = intern(name[1:-1])
+
+    outer_body = ExpressionOutlineBody(
+        provider=provider, name=contraction_name, source_ref=source_ref
     )
 
-    iter_tmp = function_body.allocateTempVariable(
+    iter_tmp = outer_body.allocateTempVariable(
         temp_scope=None, name=".0", temp_type="object"
+    )
+
+    function_body = ExpressionOutlineFunction(
+        provider=provider,
+        name=contraction_name,
+        flags=frozenset(("contraction",)),
+        source_ref=source_ref,
     )
 
     container_tmp = function_body.allocateTempVariable(
@@ -685,20 +694,33 @@ def _buildContractionNode(provider, node, name, emit_class, start_value, source_
         source_ref=source_ref,
     )
 
-    statements = (
-        makeTryFinallyReleaseStatement(
-            provider=function_body,
-            tried=mergeStatements((statements, return_statement)),
-            variables=release_variables,
-            source_ref=source_ref.atInternal(),
-        ),
+    function_body.setChildBody(
+        makeStatementsSequenceFromStatement(
+            statement=makeTryFinallyReleaseStatement(
+                provider=function_body,
+                tried=mergeStatements((statements, return_statement)),
+                variables=release_variables,
+                source_ref=source_ref.atInternal(),
+            )
+        )
     )
 
-    body = makeStatementsSequenceFromStatements(assign_iter_statement, statements)
+    outer_body.setChildBody(
+        makeStatementsSequenceFromStatements(
+            assign_iter_statement,
+            makeTryFinallyReleaseStatement(
+                provider=outer_body,
+                tried=StatementReturn(
+                    expression=function_body,
+                    source_ref=source_ref,
+                ),
+                variables=(iter_tmp,),
+                source_ref=source_ref.atInternal(),
+            ),
+        )
+    )
 
-    function_body.setChildBody(body)
-
-    return function_body
+    return outer_body
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
