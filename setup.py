@@ -37,7 +37,6 @@ import fnmatch
 import re
 
 from setuptools import Distribution, setup
-from setuptools.command import easy_install
 
 from nuitka.PythonFlavors import isMSYS2MingwPython
 from nuitka.utils.Utils import isLinux, isMacOS, isWin32OrPosixWindows
@@ -263,7 +262,12 @@ if distutils_util is not None:
     distutils_util.byte_compile = byte_compile
 
 
-# We monkey patch easy install script generation to not load pkg_resources,
+try:
+    from setuptools import _scripts as setuptools_scripts
+except ImportError:
+    from setuptools.command import easy_install as setuptools_scripts
+
+# We monkey patch script generation to not load pkg_resources,
 # which is very slow to launch. This can save one second or more per launch
 # of Nuitka.
 runner_script_template = """\
@@ -315,18 +319,41 @@ def get_args(cls, dist, header=None):
 
 
 try:
-    easy_install.ScriptWriter.get_args = get_args
+    setuptools_scripts.ScriptWriter.get_args = get_args
 except AttributeError:
     pass
+
+if hasattr(setuptools_scripts, "load_launcher_manifest") and hasattr(
+    setuptools_scripts, "resources"
+):
+    orig_load_launcher_manifest = setuptools_scripts.load_launcher_manifest
+
+    def load_launcher_manifest(name):
+        try:
+            return orig_load_launcher_manifest(name)
+        except (TypeError, OSError):
+            # Setuptools moved load_launcher_manifest into setuptools._scripts
+            # while leaving 'launcher manifest.xml' in setuptools.command and
+            # still passing __name__ to resources.files(), which raises
+            # TypeError on Python < 3.12 and FileNotFoundError on Python 3.12+.
+            res = setuptools_scripts.resources.files("setuptools.command").joinpath(
+                "launcher manifest.xml"
+            )
+            return res.read_text(encoding="utf-8") % {"name": name}
+
+    setuptools_scripts.load_launcher_manifest = load_launcher_manifest
 
 
 # This is for older setuptools:
 def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=False):
     """Yield write_script() argument tuples for a distribution's entrypoints"""
-    header = easy_install.get_script_header("", executable, wininst)
+    header = setuptools_scripts.get_script_header("", executable, wininst)
     for group in "console_scripts", "gui_scripts":
-        for name in dist.get_entry_map(group):
-            script_text = runner_script_template
+        for name, package_name, function_name in _getEntryPoints(dist, group):
+            script_text = runner_script_template % {
+                "package_name": package_name,
+                "function_name": function_name,
+            }
             if sys.platform == "win32" or wininst:
                 # On Windows/wininst, add a .py extension and an .exe launcher
                 if group == "gui_scripts":
@@ -349,17 +376,17 @@ def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=F
                 yield (name + ext, hdr + script_text, "t", [name + x for x in old])
                 yield (
                     name + ".exe",
-                    easy_install.get_win_launcher(launcher_type),
-                    "b",  # write in binary mode
+                    setuptools_scripts.get_win_launcher(launcher_type),
+                    "b",
                 )
-                if not easy_install.is_64bit():
+                if not setuptools_scripts.is_64bit():
                     # install a manifest for the launcher to prevent Windows
                     #  from detecting it as an installer (which it will for
                     #  launchers like easy_install.exe). Consider only
                     #  adding a manifest for launchers detected as installers.
                     #  See Distribute #143 for details.
                     m_name = name + ".exe.manifest"
-                    yield (m_name, easy_install.load_launcher_manifest(name), "t")
+                    yield (m_name, setuptools_scripts.load_launcher_manifest(name), "t")
             else:
                 # On other platforms, we assume the right thing to do is to
                 # just write the stub with no extension.
@@ -367,11 +394,11 @@ def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=F
 
 
 try:
-    easy_install.get_script_args
+    setuptools_scripts.get_script_args
 except AttributeError:
     pass
 else:
-    easy_install.get_script_args = get_script_args
+    setuptools_scripts.get_script_args = get_script_args
 
 if str is bytes:
     binary_suffix = "2"
