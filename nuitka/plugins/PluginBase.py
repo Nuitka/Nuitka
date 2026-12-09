@@ -686,7 +686,7 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
         """Return opt-in lazy-import target namespaces configured for 'module_name'.
 
         Returns:
-            Sequence of 'ModuleName' targets, or an empty tuple if none.
+            Iterable of module names ('ModuleName' or 'str'), or an empty tuple if none.
         """
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return ()

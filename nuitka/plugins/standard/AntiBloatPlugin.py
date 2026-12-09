@@ -20,7 +20,11 @@ from nuitka.ModuleRegistry import getModuleByName
 from nuitka.options.Experimental import isExperimental
 from nuitka.plugins.YamlPluginBase import NuitkaYamlPluginBase
 from nuitka.utils.Importing import withTemporarySysPathExtension
-from nuitka.utils.ModuleNames import ModuleName, QualifiedName
+from nuitka.utils.ModuleNames import (
+    ModuleName,
+    QualifiedName,
+    checkAbsoluteModuleName,
+)
 
 # spell-checker: ignore dask,ipykernel,matplotlib,numba,pyximport,sqlalchemy,statsmodels
 
@@ -1022,18 +1026,33 @@ slow down compilation."""
                         self.warnings_given.add(key)
 
     def getLazyImportTargets(self, module_name):
-        return tuple(
-            OrderedSet(
-                ModuleName(config_item.value)
-                for config_item in self.getYamlConfigItemSet(
-                    module_name=module_name,
-                    section="anti-bloat",
-                    item_name="lazy-imports",
-                    decide_relevant=None,
-                    recursive=False,
-                )
-            )
-        )
+        result = OrderedSet()
+
+        for item_config in self.getYamlConfigItem(
+            module_name=module_name,
+            section="anti-bloat",
+            item_name="lazy-imports",
+            decide_relevant=None,
+            recursive=False,
+        ):
+            lazy_imports = item_config.value
+
+            if type(lazy_imports) not in (list, tuple):
+                return self.sysexit("""\
+Error, invalid 'lazy-imports' configuration for module '%s': expected a list \
+of module names, not %r.""" % (item_config.config_module_name, lazy_imports))
+
+            for target in lazy_imports:
+                if not checkAbsoluteModuleName(target):
+                    return self.sysexit(
+                        """\
+Error, invalid 'lazy-imports' module name %r in configuration for module '%s'."""
+                        % (target, item_config.config_module_name)
+                    )
+
+                result.add(ModuleName(target))
+
+        return tuple(result)
 
     def _decideNoAutoFollow(self, using_module_name, module_name):
         """Decide about YAML 'no-auto-follow' for an import.

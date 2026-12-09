@@ -29,7 +29,7 @@ from nuitka.Tracing import general
 from .FileOperations import getFileContents
 from .Hashing import HashCRC32
 from .InlineCopies import importFromInlineCopy
-from .ModuleNames import checkModuleName
+from .ModuleNames import checkAbsoluteModuleName, checkModuleName
 from .PrivatePipSpace import getPrivatePackage, getRequiredVersion
 
 # Pseudo module name for configuration that applies to the main module being
@@ -260,17 +260,24 @@ if you want no message.""" % (filename, module_name, section, k, m),
                         result = False
 
             if k == "lazy-imports":
-                for item in v:
-                    if not _checkNotEmptyString(
-                        logger, filename, module_name, section, k, item
-                    ) or not checkModuleName(item):
-                        logger.info(
-                            """\
-%s: %s config value of %s %s contains invalid module name '%s'."""
-                            % (filename, module_name, section, k, item),
-                            keep_format=True,
-                        )
-                        result = False
+                if type(v) not in (list, tuple):
+                    logger.info(
+                        """\
+%s: %s config value of %s %s must be a list of module names, not %r."""
+                        % (filename, module_name, section, k, v),
+                        keep_format=True,
+                    )
+                    result = False
+                else:
+                    for item in v:
+                        if not checkAbsoluteModuleName(item):
+                            logger.info(
+                                """\
+%s: %s config value of %s %s contains invalid module name %r."""
+                                % (filename, module_name, section, k, item),
+                                keep_format=True,
+                            )
+                            result = False
 
             if k == "declarations":
                 for m, d in v.items():

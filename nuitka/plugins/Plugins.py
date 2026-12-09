@@ -68,6 +68,7 @@ from nuitka.utils.FileOperations import (
 from nuitka.utils.Importing import importFileAsModule
 from nuitka.utils.ModuleNames import (
     ModuleName,
+    checkAbsoluteModuleName,
     checkModuleName,
     makeTriggerModuleName,
     post_module_load_trigger_name,
@@ -2042,7 +2043,36 @@ through incomplete set import by '%s' plugin encountered."""
         targets = OrderedSet()
 
         for plugin in active_plugins_with_lazy_import_targets:
-            targets.update(plugin.getLazyImportTargets(module_name=module_name))
+            with withPluginModuleNameProblemReporting(plugin, module_name):
+                plugin_targets = plugin.getLazyImportTargets(module_name=module_name)
+
+                if plugin_targets is None or isinstance(plugin_targets, basestring):
+                    return plugin.sysexit(
+                        """\
+Plugin '%s' must return an iterable of module names from \
+'getLazyImportTargets', not %r (for module '%s')."""
+                        % (plugin.plugin_name, plugin_targets, module_name)
+                    )
+
+                try:
+                    iterator = iter(plugin_targets)
+                except TypeError:
+                    return plugin.sysexit(
+                        """\
+Plugin '%s' must return an iterable of module names from \
+'getLazyImportTargets', not %r (for module '%s')."""
+                        % (plugin.plugin_name, plugin_targets, module_name)
+                    )
+
+                for target in iterator:
+                    if not checkAbsoluteModuleName(target):
+                        return plugin.sysexit(
+                            """\
+Plugin '%s' returned an invalid lazy-import module name %r (for module '%s')."""
+                            % (plugin.plugin_name, target, module_name)
+                        )
+
+                    targets.add(ModuleName(target))
 
         result = tuple(targets)
         cls._lazy_import_targets_cache[module_name] = result
