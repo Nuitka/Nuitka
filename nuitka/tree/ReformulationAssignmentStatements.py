@@ -1266,12 +1266,12 @@ def buildNamedExprNode(provider, node, source_ref):
 
 
 def _isConstantTupleNode(node):
-    """Check if a node is a tuple that CPython considers constant.
+    """Check if a node is a tuple that CPython before 3.14 considers constant.
 
     Notes:
-        CPython's AST optimizer folds tuples with only constant elements into
-        constants. For a type variable bound this means the tuple is a bound
-        and not a constraints specification.
+        Before Python 3.14, CPython's AST optimizer folds tuples with only
+        constant elements into constants. For a type variable bound this means
+        the tuple is a bound and not a constraints specification.
     """
 
     if getKind(node) != "Tuple":
@@ -1396,8 +1396,12 @@ def buildTypeVarNode(provider, node, source_ref):
         )
 
         # The parser puts constraints into the bound field too, i.e. a tuple is
-        # a constraints specification, but evaluated lazily like a bound.
-        if getKind(node.bound) == "Tuple" and not _isConstantTupleNode(node.bound):
+        # a constraints specification, but evaluated lazily like a bound. Before
+        # Python 3.14, CPython's AST optimizer folded constant tuples before
+        # distinguishing constraints from bounds.
+        if getKind(node.bound) == "Tuple" and (
+            python_version >= 0x3E0 or not _isConstantTupleNode(node.bound)
+        ):
             evaluate_constraints = evaluate
         else:
             evaluate_bound = evaluate

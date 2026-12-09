@@ -691,6 +691,333 @@ print(
     PrivateTypeParamContainer.Alias.__value__.__args__[0] is priv_a_t,
 )
 
+
+class ClassBodyReadsTypeParams[T]:
+    seen = __type_params__
+    annot: __type_params__
+
+
+print(
+    "class body reads __type_params__:",
+    ClassBodyReadsTypeParams.seen == ClassBodyReadsTypeParams.__type_params__,
+    ClassBodyReadsTypeParams.seen[0] is ClassBodyReadsTypeParams.__type_params__[0],
+    ClassBodyReadsTypeParams.__annotations__["annot"]
+    == ClassBodyReadsTypeParams.__type_params__,
+)
+
+
+class ClassBodyOverridesTypeParams[T]:
+    orig = __type_params__
+    __type_params__ = (1,)
+
+
+print(
+    "class body overrides __type_params__:",
+    ClassBodyOverridesTypeParams.__type_params__,
+    ClassBodyOverridesTypeParams.orig == ClassBodyOverridesTypeParams.__parameters__,
+    ClassBodyOverridesTypeParams.__orig_bases__,
+)
+
+
+class ClassBodyDeletesTypeParams[T]:
+    orig = __type_params__
+    del __type_params__
+
+
+print(
+    "class body deletes __type_params__:",
+    ClassBodyDeletesTypeParams.__type_params__,
+    "__type_params__" in ClassBodyDeletesTypeParams.__dict__,
+    ClassBodyDeletesTypeParams.orig == ClassBodyDeletesTypeParams.__parameters__,
+)
+
+
+def classBodyDeletesTypeParamsInFunction():
+    __type_params__ = "outer"
+
+    class Inner[T]:
+        seen = __type_params__
+        del __type_params__
+        try:
+            after_del = __type_params__
+        except NameError:
+            after_del = "NameError"
+
+    return Inner
+
+
+inner_del_tp = classBodyDeletesTypeParamsInFunction()
+print(
+    "class body deletes __type_params__ in function:",
+    inner_del_tp.seen == inner_del_tp.__parameters__,
+    inner_del_tp.after_del,
+)
+
+
+type NonGenericAlias = int
+print(
+    "non-generic alias metadata:",
+    NonGenericAlias.__name__,
+    NonGenericAlias.__type_params__,
+    NonGenericAlias.__parameters__,
+    NonGenericAlias.__value__,
+    NonGenericAlias | str,
+)
+try:
+    _ = NonGenericAlias[int]
+    print("unexpectedly subscripted NonGenericAlias")
+except TypeError as err:
+    print("non-generic alias subscript TypeError:", err)
+
+
+class KwCaptureBase:
+    def __init_subclass__(cls, **kwargs):
+        cls.saved_kw = kwargs
+
+
+class GenericClassKwDirect[T](KwCaptureBase, kw=T):
+    pass
+
+
+class GenericClassKwUnpack[T](KwCaptureBase, **{"kw": T}):
+    pass
+
+
+def makeMetaForTypeParam(tp):
+    class CustomMeta(type):
+        saved_tp = tp
+
+    return CustomMeta
+
+
+class GenericClassMetaWithTypeParam[T](metaclass=makeMetaForTypeParam(T)):
+    pass
+
+
+class GenericClassKwLambda[T](KwCaptureBase, kw=lambda: T):
+    pass
+
+
+print(
+    "generic class keywords:",
+    GenericClassKwDirect.saved_kw["kw"] is GenericClassKwDirect.__type_params__[0],
+    GenericClassKwUnpack.saved_kw["kw"] is GenericClassKwUnpack.__type_params__[0],
+    type(GenericClassMetaWithTypeParam).saved_tp
+    is GenericClassMetaWithTypeParam.__type_params__[0],
+    GenericClassKwLambda.saved_kw["kw"]() is GenericClassKwLambda.__type_params__[0],
+)
+
+
+class OuterClassWithGenericNested:
+    class NestedMeta(type):
+        pass
+
+    NestedBase = KwCaptureBase
+    NestedKwVal = 42
+    NestedKwDict = {"from_dict": 99}
+
+    class Inner[T](
+        NestedBase, metaclass=NestedMeta, a=NestedKwVal, b=T, **NestedKwDict
+    ):
+        pass
+
+
+print(
+    "nested generic class in class:",
+    type(OuterClassWithGenericNested.Inner) is OuterClassWithGenericNested.NestedMeta,
+    OuterClassWithGenericNested.Inner.saved_kw["a"] == 42,
+    OuterClassWithGenericNested.Inner.saved_kw["b"]
+    is OuterClassWithGenericNested.Inner.__type_params__[0],
+    OuterClassWithGenericNested.Inner.saved_kw["from_dict"] == 99,
+)
+
+
+class OuterClassShadowingTypeParam:
+    T = "outer_class_T"
+
+    class Inner[T](KwCaptureBase, kw=T):
+        body_t = T
+
+
+print(
+    "outer class shadows nested generic class kw:",
+    OuterClassShadowingTypeParam.Inner.saved_kw["kw"],
+    OuterClassShadowingTypeParam.Inner.body_t
+    is OuterClassShadowingTypeParam.Inner.__type_params__[0],
+)
+
+
+class OuterClassDelTypeParam:
+    T = "outer_T"
+    del T
+
+    class Inner[T](KwCaptureBase, kw=T):
+        pass
+
+
+print(
+    "outer class deleted T falls back to inner T:",
+    OuterClassDelTypeParam.Inner.saved_kw["kw"]
+    is OuterClassDelTypeParam.Inner.__type_params__[0],
+)
+
+
+GlobalFallbackX = "global_X"
+
+
+def outerClassKeywordFallbacks():
+    GlobalFallbackX = "closure_X"
+    ClosureY = "closure_Y"
+
+    class Outer:
+        class InnerBefore[T](KwCaptureBase, x=GlobalFallbackX, y=ClosureY, t=T):
+            pass
+
+        GlobalFallbackX = "class_X"
+        del GlobalFallbackX
+
+        class InnerAfterDel[T](KwCaptureBase, x=GlobalFallbackX, y=ClosureY, t=T):
+            pass
+
+    return Outer.InnerBefore, Outer.InnerAfterDel
+
+
+inner_before, inner_after_del = outerClassKeywordFallbacks()
+print(
+    "outer class keyword fallbacks:",
+    inner_before.saved_kw["x"],
+    inner_before.saved_kw["y"],
+    inner_before.saved_kw["t"] is inner_before.__type_params__[0],
+    inner_after_del.saved_kw["x"],
+    inner_after_del.saved_kw["y"],
+    inner_after_del.saved_kw["t"] is inner_after_del.__type_params__[0],
+)
+
+
+class OuterGenericClass[A]:
+    class InnerGenericClass[B](KwCaptureBase, a=A, b=B):
+        pass
+
+
+print(
+    "nested generic classes keywords:",
+    OuterGenericClass.InnerGenericClass.saved_kw["a"]
+    is OuterGenericClass.__type_params__[0],
+    OuterGenericClass.InnerGenericClass.saved_kw["b"]
+    is OuterGenericClass.InnerGenericClass.__type_params__[0],
+)
+
+
+def defineGlobalGenerics():
+    global globalGenFunc, globalGenAsyncFunc, globalGenGenerator, globalGenAsyncGen, GlobalGenClass
+
+    def globalGenFunc[T]():
+        def inner():
+            return T
+
+        return inner
+
+    async def globalGenAsyncFunc[T]():
+        return T
+
+    def globalGenGenerator[T]():
+        yield T
+
+    async def globalGenAsyncGen[T]():
+        yield T
+
+    class GlobalGenClass[T]:
+        def method(self):
+            return T
+
+        def genericMethod[U](self):
+            return T, U
+
+
+defineGlobalGenerics()
+coro_global = globalGenAsyncFunc()
+coro_global_qn = coro_global.__qualname__
+coro_global.close()
+gen_global = globalGenGenerator()
+gen_global_qn = gen_global.__qualname__
+gen_global.close()
+agen_global = globalGenAsyncGen()
+print(
+    "global generic qualnames:",
+    globalGenFunc.__qualname__,
+    globalGenFunc().__qualname__,
+    globalGenAsyncFunc.__qualname__,
+    coro_global_qn,
+    globalGenGenerator.__qualname__,
+    gen_global_qn,
+    globalGenAsyncGen.__qualname__,
+    agen_global.__qualname__,
+    GlobalGenClass.__qualname__,
+    GlobalGenClass.method.__qualname__,
+    GlobalGenClass.genericMethod.__qualname__,
+)
+
+
+class GlobalGenericsInClass:
+    global globalGenFuncInClass, GlobalGenClassInClass
+
+    def globalGenFuncInClass[T]():
+        return T
+
+    class GlobalGenClassInClass[T]:
+        pass
+
+
+print(
+    "global generic qualnames in class:",
+    globalGenFuncInClass.__qualname__,
+    GlobalGenClassInClass.__qualname__,
+)
+
+
+def constTuplePair[T: (1, 2)]():
+    return T
+
+
+def constTupleSingle[T: (1,)]():
+    return T
+
+
+def constTupleEmpty[T: ()]():
+    return T
+
+
+def constTupleStrs[T: ("int", "str")]():
+    return T
+
+
+def constTupleNested[T: ((1, 2), (3, 4))]():
+    return T
+
+
+def mixedTupleConstraint[T: (1, int)]():
+    return T
+
+
+class ConstTupleClass[T: (1, 2)]:
+    pass
+
+
+type ConstTupleAlias[T: (1, 2)] = T
+
+for label, obj in (
+    ("pair", constTuplePair),
+    ("single", constTupleSingle),
+    ("empty", constTupleEmpty),
+    ("strs", constTupleStrs),
+    ("nested", constTupleNested),
+    ("mixed", mixedTupleConstraint),
+    ("class", ConstTupleClass),
+    ("alias", ConstTupleAlias),
+):
+    tp = obj.__type_params__[0]
+    print("const tuple typevar:", label, repr(tp.__bound__), repr(tp.__constraints__))
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

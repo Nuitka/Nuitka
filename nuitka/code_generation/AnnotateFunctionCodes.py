@@ -8,7 +8,10 @@ bytecode instead of compiled C code. This allows 'annotationlib' to re-wrap
 them with '_StringifierDict' globals for FORWARDREF resolution.
 """
 
+import ast
 import marshal
+
+from nuitka.Bytecodes import removeLineNumbersFromTree
 
 from .CodeHelpers import withObjectCodeTemporaryAssignment
 from .ErrorCodes import getAssertionCode
@@ -153,7 +156,11 @@ def _getCodeObjectCreationCode(context, marshalled, function_identifier, first_l
 def _getAnnotateCodeAndClosureVariables(function_body, function_identifier):
     source = generateFunctionSourceFromBody(function_body)
 
-    compiled = compile(source, "", "exec")
+    # Generated source lines and PEP 657 column spans are synthetic, so collapse
+    # them to line 1 before runtime first_lineno shifting.
+    tree = ast.parse(source, "")
+    removeLineNumbersFromTree(tree)
+    compiled = compile(tree, "", "exec")
 
     annotate_code = getFunctionCodeObjectFromSource(
         function_body=function_body, compiled=compiled

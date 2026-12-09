@@ -5,6 +5,7 @@
 
 from .CodeHelpers import decideConversionCheckNeeded
 from .PythonAPICodes import (
+    CArg,
     ConstantArg,
     TupleArg,
     generateCAPIObjectCode,
@@ -13,13 +14,19 @@ from .PythonAPICodes import (
 
 
 def generateTypeAliasCode(to_name, expression, emit, context):
+    type_params = expression.subnode_type_params
+
     generateCAPIObjectCode(
         to_name=to_name,
         capi="MAKE_TYPE_ALIAS",
         tstate=False,
         arg_desc=(
             ConstantArg(expression.subnode_name.getCompileTimeConstant()),
-            TupleArg("type_params_value", expression.subnode_type_params),
+            (
+                TupleArg("type_params_value", type_params)
+                if type_params
+                else CArg("NULL")
+            ),
             ("value_value", expression.subnode_value),
             ConstantArg(context.getModuleName().asString()),
         ),

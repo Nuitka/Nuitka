@@ -280,7 +280,10 @@ def buildClassNode3(provider, node, source_ref):
 
     if has_type_params:
         type_params_scope = ExpressionOutlineFunction(
-            provider=provider, name="class_type_params", source_ref=source_ref
+            provider=provider,
+            name="class_type_params",
+            flags=frozenset(("type_params",)),
+            source_ref=source_ref,
         )
         class_provider = type_params_scope
         class_body = type_params_scope
@@ -443,6 +446,21 @@ def buildClassNode3(provider, node, source_ref):
                 source=ExpressionConstantIntRef(
                     constant=first_lineno,
                     source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            )
+        )
+
+    if has_type_params:
+        tmp_type_params = class_body.allocateTempVariable(
+            temp_scope=temp_scope, name="type_params", temp_type="object"
+        )
+        statements.append(
+            StatementAssignmentVariableName(
+                provider=class_dict_creation_function,
+                variable_name="__type_params__",
+                source=ExpressionTempVariableRef(
+                    variable=tmp_type_params, source_ref=source_ref
                 ),
                 source_ref=source_ref,
             )
@@ -612,9 +630,6 @@ def buildClassNode3(provider, node, source_ref):
 
     new_statements = []
     if has_type_params:
-        tmp_type_params = class_body.allocateTempVariable(
-            temp_scope=temp_scope, name="type_params", temp_type="object"
-        )
         new_statements.append(
             makeStatementAssignmentVariable(
                 variable=tmp_type_params,
@@ -626,16 +641,6 @@ def buildClassNode3(provider, node, source_ref):
                         for _, type_param_var in type_variables
                     ),
                     source_ref=source_ref,
-                ),
-                source_ref=source_ref,
-            )
-        )
-        statements.append(
-            StatementAssignmentVariableName(
-                provider=class_dict_creation_function,
-                variable_name="__type_params__",
-                source=ExpressionTempVariableRef(
-                    variable=tmp_type_params, source_ref=source_ref
                 ),
                 source_ref=source_ref,
             )
@@ -798,14 +803,14 @@ def buildClassNode3(provider, node, source_ref):
         # mode can use the cheaper dictionary unpacking.
         if states.is_full_compat:
             make_keywords_dict = _makeClassKeywordsDict(
-                provider=provider,
+                provider=class_provider,
                 keys=keyword_keys,
                 values=keyword_values,
                 source_ref=source_ref,
             )
         else:
             make_keywords_dict = buildDictionaryUnpacking(
-                provider,
+                class_provider,
                 keys=keyword_keys,
                 values=keyword_values,
                 source_ref=source_ref,
@@ -813,7 +818,7 @@ def buildClassNode3(provider, node, source_ref):
     else:
         make_keywords_dict = makeDictCreationOrConstant2(
             keys=keyword_keys,
-            values=buildNodeTuple(provider, keyword_values, source_ref),
+            values=buildNodeTuple(class_provider, keyword_values, source_ref),
             source_ref=source_ref,
         )
 

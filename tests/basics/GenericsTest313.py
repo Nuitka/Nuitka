@@ -330,6 +330,26 @@ print(
     ClassNestedDependentDefaults().method(1) == (cnd_t, cnd_u, cnd_w),
 )
 
+
+class KwLambdaBase:
+    def __init_subclass__(cls, **kwargs):
+        cls.saved_kw = kwargs
+
+
+class OuterClassShadowingKwLambda:
+    T = "outer_class_T"
+
+    class Inner[T](KwLambdaBase, kw=T, lam=lambda: T):
+        pass
+
+
+print(
+    "OuterClassShadowingKwLambda:",
+    OuterClassShadowingKwLambda.Inner.saved_kw["kw"],
+    OuterClassShadowingKwLambda.Inner.saved_kw["lam"]()
+    is OuterClassShadowingKwLambda.Inner.__type_params__[0],
+)
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

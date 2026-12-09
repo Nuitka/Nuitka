@@ -27,7 +27,8 @@ def _removeDocFromBody(node):
             node.body[0].value.value = ""
 
 
-def _removeLineNumbersFromTree(tree):
+def removeLineNumbersFromTree(tree):
+    """Normalize AST line numbers to 1 and strip PEP 657 column spans on Python 3.11+."""
     # Python 3.11+ encodes col_offset=-1 as PY_CODE_LOCATION_INFO_NO_COLUMNS;
     # using 0 emits empty (0, 0) spans that print blank caret lines in tracebacks.
     column_value = -1 if python_version >= 0x3B0 else 0
@@ -101,7 +102,7 @@ def compileSourceToBytecode(
     tree = ast.parse(source_code, filename)
 
     if remove_line_numbers:
-        _removeLineNumbersFromTree(tree)
+        removeLineNumbersFromTree(tree)
     elif remove_column_numbers:
         _removeColumnNumbersFromTree(tree)
 

@@ -241,17 +241,20 @@ def _getFrameVariableErrorCode(
     user = context.getOwner().getEntryPoint()
 
     if owner is not user:
-        closure_variables = user.getClosureVariables()
-
         assert frame_identifier is not None
-        assert variable in closure_variables, (variable, closure_variables)
 
-        return "Nuitka_Frame_FormatUnboundClosureError(tstate, &%s, %s, %s, %d);" % (
-            exception_state_name,
-            keeper_exception_state_code,
-            frame_identifier,
-            closure_variables.index(variable),
-        )
+        freevar_names = user.getCodeObject().getFreeVarNames()
+
+        if variable.getName() in freevar_names:
+            return (
+                "Nuitka_Frame_FormatUnboundClosureError(tstate, &%s, %s, %s, %d);"
+                % (
+                    exception_state_name,
+                    keeper_exception_state_code,
+                    frame_identifier,
+                    freevar_names.index(variable.getName()),
+                )
+            )
 
     if frame_identifier is not None:
         frame_variables = context.getFrameVariables()

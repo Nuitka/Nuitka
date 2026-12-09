@@ -475,19 +475,28 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
 
     __slots__ = ("locals_scope",)
 
-    def __init__(self, provider, name, source_ref, body=None):
+    def __init__(self, provider, name, source_ref, body=None, flags=None):
         ExpressionOutlineFunctionBase.__init__(
             self,
             provider=provider,
             name=name,
             code_prefix="outline",
             body=body,
+            flags=flags,
             source_ref=source_ref,
         )
 
         self.locals_scope = getLocalsDictHandle(
             "locals_%s" % self.getCodeName(), "python_function", self
         )
+
+    def getDetails(self):
+        result = ExpressionOutlineFunctionBase.getDetails(self)
+
+        if self.flags is not None:
+            result["flags"] = frozenset(self.flags)
+
+        return result
 
     def getChildQualname(self, function_name):
         return self.provider.getChildQualname(function_name)

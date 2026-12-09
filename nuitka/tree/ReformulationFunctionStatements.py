@@ -482,6 +482,7 @@ def buildFunctionNode(provider, node, source_ref):
 
     if python_version >= 0x300:
         function_body.qualname_setup = result.getVariableName()
+        code_body.qualname_setup = result.getVariableName()
 
     return result
 
@@ -645,6 +646,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
         source_ref=source_ref,
     )
 
+    creator_function_body.qualname_setup = result.getVariableName()
     function_body.qualname_setup = result.getVariableName()
 
     # TODO: This may also apply to generators.
