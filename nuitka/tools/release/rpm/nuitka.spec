@@ -244,6 +244,8 @@ python3=`which python3 || true`
 if [ "$python2" != "" ]
 then
     $python2 setup.py install --skip-build --prefix %{_prefix} --root=%{buildroot}
+    python2_sitelib=`$python2 -c "import sys, distutils.sysconfig; sys.stdout.write(distutils.sysconfig.get_python_lib(0))"`
+    rm -rf "%{buildroot}${python2_sitelib}/nuitka/build/inline_copy/lib/scons-4.10.1"
 fi
 
 if [ "$python3" != "" ]
