@@ -1523,7 +1523,7 @@ def _makeDeferredEvaluationFunction(
     flags,
     source_ref,
 ):
-    class_body = getClassBodyForDeferredScope(provider)
+    class_body = getClassBodyForDeferredScope(provider, require_annotation_scope=False)
 
     if class_body is not None:
         # Ensure the enclosing class body captures its namespace for deferred lookups.
@@ -1652,6 +1652,7 @@ def buildTypeAliasNode(provider, node, source_ref):
             provider=provider,
             name="type_alias_params",
             flags=frozenset(("type_params",)),
+            type_params_owner_name=node.name.id,
             source_ref=source_ref,
         )
 

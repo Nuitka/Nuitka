@@ -41,45 +41,7 @@ from .Operations import VisitorNoopMixin, visitTree
 from .ReformulationFunctionStatements import addFunctionVariableReleases
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .SyntaxErrors import raiseSyntaxError
-
-
-def _getClassBodyForDeferredScope(provider):
-    """Return the enclosing class body if provider is an annotation scope in it.
-
-    Annotation scopes (type aliases, type variables, and deferred annotations)
-    resolve names in the class namespace first, unlike normal nested functions.
-    """
-    current = provider
-    seen_annotation_scope = False
-
-    while not current.isCompiledPythonModule():
-        if current.isExpressionClassBodyBase():
-            return current if seen_annotation_scope else None
-
-        if current.isExpressionFunctionBody():
-            if (
-                current.hasFlag("type_alias")
-                or current.hasFlag("typevar")
-                or current.hasFlag("annotate")
-            ):
-                seen_annotation_scope = True
-            else:
-                # A normal function is a boundary, class variables are not
-                # visible in it.
-                return None
-        elif current.isExpressionOutlineFunction():
-            if current.hasFlag("contraction"):
-                # Comprehensions inside an annotation scope within a class are
-                # separate scopes in CPython and do not see the class dict.
-                return None
-        else:
-            # Generator expressions, coroutines, and async generators do not
-            # see the enclosing class namespace in CPython.
-            return None
-
-        current = current.getParentVariableProvider()
-
-    return None
+from .TreeHelpers import getClassBodyForDeferredScope
 
 
 def _addModuleVariableToClosureChain(provider, variable):
@@ -590,6 +552,8 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
             if current.isExpressionFunctionBody():
                 current.addClosureVariable(class_dict_variable)
                 class_dict_variable.addVariableUser(current)
+            else:
+                assert current.isExpressionOutlineFunction(), current
 
             current = current.getParentVariableProvider()
 
@@ -621,7 +585,9 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
                     class_body=provider.getParentVariableProvider(),
                 )
             else:
-                class_body = _getClassBodyForDeferredScope(provider)
+                class_body = getClassBodyForDeferredScope(
+                    provider, require_annotation_scope=True
+                )
 
                 if (
                     class_body is not None

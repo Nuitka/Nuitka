@@ -598,6 +598,81 @@ if sys.version_info >= (3, 14):
         ),
     )
 
+    class QualClassLambdas:
+        type ClsLam = lambda: 1
+        type ClsGenLam[T] = lambda: T
+        type __PrivGenLam[T] = lambda: T
+
+        class Inner[T: (lambda: 1), U = (lambda: 2)]:
+            pass
+
+        class __PrivInner[T: (lambda: 1)]:
+            x: lambda: 1
+
+        def __privMethod[T](self, x: lambda: T):
+            return x
+
+    class OuterGenQual[T]:
+        type InnerGenLam[U] = lambda: (T, U)
+
+        def method[U](self, a: lambda: (T, U)):
+            return a
+
+    print(
+        "class nested lambda qualnames:",
+        QualClassLambdas.ClsLam.__value__.__qualname__,
+        QualClassLambdas.ClsGenLam.__value__.__qualname__,
+        QualClassLambdas._QualClassLambdas__PrivGenLam.__value__.__qualname__,
+        QualClassLambdas.Inner.__type_params__[0].__bound__.__qualname__,
+        QualClassLambdas.Inner.__type_params__[1].__default__.__qualname__,
+        QualClassLambdas._QualClassLambdas__PrivInner.__type_params__[
+            0
+        ].__bound__.__qualname__,
+        QualClassLambdas._QualClassLambdas__PrivInner.__annotations__["x"].__qualname__,
+        QualClassLambdas._QualClassLambdas__privMethod.__annotations__[
+            "x"
+        ].__qualname__,
+        OuterGenQual.InnerGenLam.__value__.__qualname__,
+        OuterGenQual.method.__annotations__["a"].__qualname__,
+    )
+
+    class SuperLamBase:
+        def hello(self):
+            return "SuperLamBase.hello"
+
+    class SuperLamSub(SuperLamBase):
+        type AliasLam = lambda self: super().hello()
+
+        class Inner[
+            T: (lambda self: super().hello()),
+            U = (lambda self: super().hello()),
+        ]:
+            pass
+
+        def method(self, x: lambda self: super().hello()):
+            return x(self)
+
+        ann_lam: lambda self: super().hello()
+
+    super_sub = SuperLamSub()
+    print(
+        "super in deferred lambdas:",
+        SuperLamSub.AliasLam.__value__(super_sub),
+        annotationlib.call_evaluate_function(
+            SuperLamSub.AliasLam.evaluate_value, annotationlib.Format.FORWARDREF
+        )(super_sub),
+        annotationlib.call_evaluate_function(
+            SuperLamSub.AliasLam.evaluate_value, annotationlib.Format.STRING
+        ),
+        SuperLamSub.Inner.__type_params__[0].__bound__(super_sub),
+        SuperLamSub.Inner.__type_params__[1].__default__(super_sub),
+        SuperLamSub.method.__annotations__["x"](super_sub),
+        SuperLamSub.__annotations__["ann_lam"](super_sub),
+        annotationlib.get_annotations(
+            SuperLamSub, format=annotationlib.Format.FORWARDREF
+        )["ann_lam"](super_sub),
+    )
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

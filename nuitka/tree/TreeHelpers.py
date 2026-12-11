@@ -48,31 +48,44 @@ def getKind(node):
     return node.__class__.__name__.rsplit(".", 1)[-1]
 
 
-def getClassBodyForDeferredScope(provider):
-    """Return the class body that provides names to a deferred scope.
+def getClassBodyForDeferredScope(provider, require_annotation_scope):
+    """Return the enclosing class body that provides names to a deferred scope.
 
-    Annotation scopes, e.g. the ones created for type aliases, type variables,
-    and deferred annotations, resolve names in the class namespace first,
-    unlike normal functions nested in a class body.
+    Notes:
+        Annotation scopes (type aliases, type variables, and deferred
+        annotations) resolve names in the enclosing class namespace first,
+        unlike normal nested functions, comprehensions, and generators.
+
+    Args:
+        provider: Variable provider to start walking upward from.
+        require_annotation_scope: Require traversing an annotation scope before
+            matching the class body ('True' during closure resolution, 'False'
+            before constructing the annotation scope).
     """
-
     current = provider
+    seen_annotation_scope = not require_annotation_scope
 
     while not current.isCompiledPythonModule():
         if current.isExpressionClassBodyBase():
-            return current
+            return current if seen_annotation_scope else None
 
         if current.isExpressionFunctionBody():
-            if not (
+            if (
                 current.hasFlag("type_alias")
                 or current.hasFlag("typevar")
                 or current.hasFlag("annotate")
             ):
+                seen_annotation_scope = True
+            else:
                 return None
         elif current.isExpressionOutlineFunction():
             if current.hasFlag("contraction"):
+                # Comprehensions inside an annotation scope within a class are
+                # separate scopes in CPython and do not see the class dict.
                 return None
         else:
+            # Generator expressions, coroutines, and async generators do not
+            # see the enclosing class namespace in CPython.
             return None
 
         current = current.getParentVariableProvider()

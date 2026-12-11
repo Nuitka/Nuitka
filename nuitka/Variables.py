@@ -168,9 +168,17 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         Notes:
             Function bodies consumed by CPython, e.g. source backed functions
             re-wrapped by 'annotationlib', reject Nuitka cells for closures.
+            Only variables from enclosing scopes become closures of such a
+            function, variables local to it, including outlined code, do not.
         """
+        owner_entry_point = self.getEntryPoint()
+
         for user in self.traces:
-            if user.isExpressionFunctionBodyBase() and user.hasFlag("python_closure"):
+            if (
+                user.getEntryPoint() is not owner_entry_point
+                and user.isExpressionFunctionBodyBase()
+                and user.hasFlag("python_closure")
+            ):
                 return True
 
         return False

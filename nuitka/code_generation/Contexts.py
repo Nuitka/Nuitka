@@ -463,6 +463,10 @@ class PythonContextBase(getMetaClassBase("Context", require_slots=True)):
         pass
 
     @abstractmethod
+    def getHelperCode(self, key):
+        pass
+
+    @abstractmethod
     def addDeclaration(self, key, code):
         pass
 
@@ -631,6 +635,9 @@ class PythonChildContextBase(PythonContextBase):
 
     def hasHelperCode(self, key):
         return self.parent.hasHelperCode(key)
+
+    def getHelperCode(self, key):
+        return self.parent.getHelperCode(key)
 
     def addDeclaration(self, key, code):
         self.parent.addDeclaration(key, code)
@@ -992,6 +999,9 @@ class PythonModuleContext(
 
     def hasHelperCode(self, key):
         return key in self.helper_codes
+
+    def getHelperCode(self, key):
+        return self.helper_codes[key]
 
     def getHelperCodes(self):
         return self.helper_codes

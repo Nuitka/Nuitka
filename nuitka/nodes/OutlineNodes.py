@@ -474,7 +474,7 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
 class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
     kind = "EXPRESSION_OUTLINE_FUNCTION"
 
-    __slots__ = ("locals_scope", "type_param_mangling")
+    __slots__ = ("locals_scope", "type_param_mangling", "type_params_owner_name")
 
     def __init__(
         self,
@@ -484,6 +484,7 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
         body=None,
         flags=None,
         type_param_mangling=None,
+        type_params_owner_name=None,
     ):
         ExpressionOutlineFunctionBase.__init__(
             self,
@@ -500,9 +501,13 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
         )
 
         self.type_param_mangling = type_param_mangling
+        self.type_params_owner_name = type_params_owner_name
 
     def getTypeParamMangling(self):
         return self.type_param_mangling
+
+    def getTypeParamsOwnerName(self):
+        return self.type_params_owner_name
 
     def getDetails(self):
         result = ExpressionOutlineFunctionBase.getDetails(self)
@@ -512,6 +517,9 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
 
         if self.type_param_mangling is not None:
             result["type_param_mangling"] = self.type_param_mangling
+
+        if self.type_params_owner_name is not None:
+            result["type_params_owner_name"] = self.type_params_owner_name
 
         return result
 
@@ -527,6 +535,9 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
                 class_name,
                 ",".join(sorted(type_param_names)),
             )
+
+        if self.type_params_owner_name is not None:
+            result["type_params_owner_name"] = self.type_params_owner_name
 
         return result
 

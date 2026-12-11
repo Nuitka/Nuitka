@@ -278,6 +278,7 @@ def buildClassNode3(provider, node, source_ref):
                 node.name,
                 frozenset(type_param.name for type_param in node.type_params),
             ),
+            type_params_owner_name=node.name,
             source_ref=source_ref,
         )
         class_provider = type_params_scope

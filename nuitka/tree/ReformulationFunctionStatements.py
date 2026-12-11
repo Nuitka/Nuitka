@@ -248,6 +248,7 @@ def _getFunctionProvider(provider, node, source_ref):
             provider=provider,
             name="create_type_annotations",
             flags=frozenset(("type_params",)),
+            type_params_owner_name=node.name,
             source_ref=source_ref,
         )
         type_variables = tuple(
@@ -787,7 +788,7 @@ _annotate_flags = frozenset(("annotate", "python_source", "python_closure"))
 def makeDeferredAnnotateFunctionBody(provider, ast_nodes, source_ref):
     function_name = "__annotate__"
 
-    class_body = getClassBodyForDeferredScope(provider)
+    class_body = getClassBodyForDeferredScope(provider, require_annotation_scope=False)
 
     if class_body is not None:
         # Ensure the enclosing class body captures its namespace for deferred lookups.
@@ -802,12 +803,12 @@ def makeDeferredAnnotateFunctionBody(provider, ast_nodes, source_ref):
 
     parameters = ParameterSpec(
         ps_name=function_name,
-        ps_normal_args=(format_arg_name,),
+        ps_normal_args=(),
         ps_list_star_arg=None,
         ps_dict_star_arg=None,
         ps_default_count=0,
         ps_kw_only_args=(),
-        ps_pos_only_args=(),
+        ps_pos_only_args=(format_arg_name,),
     )
     parent_module = provider.getParentModule()
     code_object = CodeObjectSpec(

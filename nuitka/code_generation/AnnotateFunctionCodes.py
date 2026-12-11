@@ -60,6 +60,18 @@ def generateAnnotateFunctionCreationCode(to_name, expression, emit, context):
             defaults_tuple=defaults_tuple,
             context=context,
         )
+    else:
+        cached_maker = context.getHelperCode(function_identifier)
+        if defaults_tuple is not None:
+            assert _getDefaultsSetupCode(defaults_tuple, context) in cached_maker, (
+                function_identifier,
+                defaults_tuple,
+            )
+        else:
+            assert "PyFunction_SetDefaults(" not in cached_maker, (
+                function_identifier,
+                defaults_tuple,
+            )
 
     closure_variables = expression.getClosureVariableVersions()
 
@@ -204,6 +216,16 @@ def checkAnnotateFunction(function_body):
     )
 
 
+def _getDefaultsSetupCode(defaults_tuple, context):
+    if defaults_tuple is None:
+        return ""
+
+    return """\
+    NUITKA_MAY_BE_UNUSED int set_defaults_result = PyFunction_SetDefaults(result, %s);
+    assert(set_defaults_result == 0);
+""" % context.getConstantCode(constant=defaults_tuple)
+
+
 def _generateAnnotateFunctionMaker(
     function_body, function_identifier, defaults_tuple, context
 ):
@@ -216,14 +238,7 @@ def _generateAnnotateFunctionMaker(
     marshalled = marshal.dumps(annotate_code)
 
     closure_parameter, closure_setup = _getClosureSetupCode(closure_variables)
-
-    if defaults_tuple is not None:
-        defaults_setup = """\
-    NUITKA_MAY_BE_UNUSED int set_defaults_result = PyFunction_SetDefaults(result, %s);
-    assert(set_defaults_result == 0);
-""" % context.getConstantCode(constant=defaults_tuple)
-    else:
-        defaults_setup = ""
+    defaults_setup = _getDefaultsSetupCode(defaults_tuple, context)
 
     code_object_setup, code_object_release = _getCodeObjectCreationCode(
         context=context,

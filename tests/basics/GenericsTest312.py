@@ -2268,6 +2268,243 @@ if sys.version_info >= (3, 14):
         ),
     )
 
+    type QualModLam = lambda: 1
+    type QualModGenLam[T] = lambda: T
+    type QualModNestedLam[T] = lambda: (lambda: T)
+
+    def qualFuncAnn(x: lambda: 1):
+        return x
+
+    def qualGenFuncAnn[T](x: lambda: T):
+        return x
+
+    class QualClsAnn:
+        x: lambda: 1
+
+    class QualGenClsAnn[T]:
+        x: lambda: T
+
+        def plainMethod(self, a: lambda: T):
+            return a
+
+    def makeQualNestedLambdas():
+        type LocalLam = lambda: 1
+        type LocalGenLam[T] = lambda: T
+
+        def innerAnn(x: lambda: 1):
+            return x
+
+        def innerGenAnn[T](x: lambda: T):
+            return x
+
+        global GlobQualGenFn, GlobQualGenAlias, GlobQualCls
+
+        def GlobQualGenFn[T](x: lambda: T):
+            return x
+
+        type GlobQualGenAlias[T] = lambda: T
+
+        class GlobQualCls:
+            x: lambda: 1
+
+        return (
+            LocalLam.__value__.__qualname__,
+            LocalGenLam.__value__.__qualname__,
+            innerAnn.__annotations__["x"].__qualname__,
+            innerGenAnn.__annotations__["x"].__qualname__,
+            GlobQualGenFn.__annotations__["x"].__qualname__,
+            GlobQualGenAlias.__value__.__qualname__,
+            GlobQualCls.__annotations__["x"].__qualname__,
+        )
+
+    print(
+        "nested lambda qualnames:",
+        QualModLam.__value__.__qualname__,
+        QualModGenLam.__value__.__qualname__,
+        QualModNestedLam.__value__.__qualname__,
+        QualModNestedLam.__value__().__qualname__,
+        qualFuncAnn.__annotations__["x"].__qualname__,
+        qualGenFuncAnn.__annotations__["x"].__qualname__,
+        QualClsAnn.__annotations__["x"].__qualname__,
+        QualGenClsAnn.__annotations__["x"].__qualname__,
+        QualGenClsAnn.plainMethod.__annotations__["a"].__qualname__,
+        annotationlib.call_evaluate_function(
+            QualModGenLam.evaluate_value, annotationlib.Format.STRING
+        ),
+        makeQualNestedLambdas(),
+    )
+
+    class _Stringifier(dict):
+        pass
+
+    class UserStringifierMeta(type):
+        @classmethod
+        def __prepare__(mcls, name, bases):
+            return _Stringifier()
+
+    class UserStringifierClass(metaclass=UserStringifierMeta):
+        LocalType = int
+        type Alias = LocalType
+        attr: LocalType
+
+    print(
+        "user _Stringifier mapping:",
+        UserStringifierClass.Alias.__value__,
+        annotationlib.call_evaluate_function(
+            UserStringifierClass.Alias.evaluate_value, annotationlib.Format.STRING
+        ),
+        annotationlib.get_annotations(
+            UserStringifierClass, format=annotationlib.Format.VALUE
+        ),
+        annotationlib.get_annotations(
+            UserStringifierClass, format=annotationlib.Format.STRING
+        ),
+    )
+
+    class _SliceBox:
+        def __class_getitem__(cls, item):
+            return item
+
+    def shadowedConstBuiltins[float, complex, set, slice](
+        a: 1e309,
+        b: -1e309,
+        c: 1e309j,
+        d: {1} - {1},
+        e: _SliceBox[1:2, 3:4],
+        f: (float, complex, set, slice),
+    ):
+        return a, b, c, d, e, f
+
+    print(
+        "shadowed const builtins:",
+        annotationlib.get_annotations(
+            shadowedConstBuiltins, format=annotationlib.Format.VALUE
+        ),
+    )
+
+    def testClonedDeferredInFinally(flag):
+        result = []
+        try:
+            if flag:
+                return result
+        finally:
+            type FinAlias[T] = list[T]
+
+            def finAnn(x: int):
+                return x
+
+            result.append(
+                (
+                    FinAlias.evaluate_value(),
+                    annotationlib.get_annotations(
+                        finAnn, format=annotationlib.Format.VALUE
+                    ),
+                )
+            )
+        return result
+
+    print(
+        "cloned deferred in finally:",
+        testClonedDeferredInFinally(True),
+        testClonedDeferredInFinally(False),
+    )
+
+    CondErrFlagT = True
+    CondErrFlagF = False
+
+    type CondErrT = 1 / 0 if CondErrFlagT else int
+    type CondErrF = 1 / 0 if CondErrFlagF else int
+    type CondErrU = 1 / 0 if UndefCondErrFlag else int
+    type CondElseErr = int if CondErrFlagF else 1 / 0
+
+    def condAnnT(x: 1 / 0 if CondErrFlagT else int):
+        return x
+
+    def condAnnF(x: 1 / 0 if CondErrFlagF else int):
+        return x
+
+    def condAnnU(x: 1 / 0 if UndefCondErrFlag else int):
+        return x
+
+    for label, alias in (
+        ("CondErrT", CondErrT),
+        ("CondErrF", CondErrF),
+        ("CondErrU", CondErrU),
+        ("CondElseErr", CondElseErr),
+    ):
+        for fmt in (
+            annotationlib.Format.VALUE,
+            annotationlib.Format.FORWARDREF,
+            annotationlib.Format.STRING,
+        ):
+            try:
+                res = repr(
+                    annotationlib.call_evaluate_function(alias.evaluate_value, fmt)
+                )
+            except Exception as exc:
+                res = (type(exc).__name__, str(exc))
+            print("cond raise eval:", label, fmt.name, res)
+
+    for label, fn in (
+        ("condAnnT", condAnnT),
+        ("condAnnF", condAnnF),
+        ("condAnnU", condAnnU),
+    ):
+        for fmt in (
+            annotationlib.Format.VALUE,
+            annotationlib.Format.FORWARDREF,
+            annotationlib.Format.STRING,
+        ):
+            try:
+                res = repr(annotationlib.get_annotations(fn, format=fmt))
+            except Exception as exc:
+                res = (type(exc).__name__, str(exc))
+            print("cond raise ann:", label, fmt.name, res)
+
+    def annSigPlain(x: int) -> str:
+        return str(x)
+
+    class AnnSigClass:
+        x: int
+
+    def makeAnnSigFormatClosure():
+        format = int
+
+        def inner(x: format):
+            return x
+
+        return inner
+
+    annSigFormatClosure = makeAnnSigFormatClosure()
+
+    def annSigGenFormat[format](x: format):
+        return x
+
+    for label, ann in (
+        ("plain", annSigPlain.__annotate__),
+        ("class", AnnSigClass.__annotate__),
+        ("closure_format", annSigFormatClosure.__annotate__),
+        ("gen_format", annSigGenFormat.__annotate__),
+    ):
+        code = ann.__code__
+        try:
+            ann(format=1)
+            kw_res = "unexpected_ok"
+        except TypeError as exc:
+            kw_res = ("TypeError", "positional-only" in str(exc))
+        print(
+            "annotate sig:",
+            label,
+            code.co_varnames,
+            code.co_argcount,
+            code.co_posonlyargcount,
+            ann.__defaults__,
+            str(inspect.signature(ann)),
+            kw_res,
+            ann(1),
+            annotationlib.call_annotate_function(ann, annotationlib.Format.STRING),
+        )
+
 
 if sys.version_info >= (3, 15):
     type ModQualAlias[T] = list[T]
