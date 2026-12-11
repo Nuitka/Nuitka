@@ -1181,10 +1181,15 @@ def _getContractionIteratorVariable(node_provider, provider):
             outer_body = outer_body.getParent()
 
         (object_variable,) = provider.getTempVariables(outer_body)
+        assert (
+            object_variable.getName().endswith("__.0")
+            or "__.0_clone" in object_variable.getName()
+        ), object_variable
         return object_variable
 
     # Generator expressions are always separate functions whose first argument
-    # is the outermost iterator '.0'.
+    # '.0' is the outermost iterator before Python 3.15 and the outermost
+    # iterable since Python 3.15.
     if (
         provider.isExpressionGeneratorObjectBody()
         or provider.isExpressionAsyncgenObjectBody()
@@ -1235,6 +1240,17 @@ def super_extractor(node, trace_collection):
                     exception_value="super(): no arguments",
                 )
 
+            if (
+                enclosing_provider.isExpressionOutlineFunction()
+                and enclosing_provider.hasFlag("type_params")
+            ):
+                # PEP 695 type-parameter scopes are separate 0-argument scopes in CPython.
+                return makeRaiseExceptionReplacementExpression(
+                    expression=node,
+                    exception_type="RuntimeError",
+                    exception_value="super(): no arguments",
+                )
+
             if provider.isCompiledPythonModule():
                 return makeRaiseExceptionReplacementExpression(
                     expression=node,
@@ -1242,36 +1258,7 @@ def super_extractor(node, trace_collection):
                     exception_value="super(): no arguments",
                 )
 
-            class_variable = provider.getVariableForReference(variable_name="__class__")
-
-            class_trace = trace_collection.getVariableCurrentTrace(class_variable)
-
-            if class_trace.mustNotHaveValue():
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): empty __class__ cell",
-                )
-
-            class_trace.addUsage()
-
-            type_arg = ExpressionVariableRef(
-                variable=class_variable,
-                source_ref=source_ref,
-            )
-
-            type_arg_owner = class_variable.getOwner()
-            if type_arg_owner is provider or not (
-                type_arg_owner.isExpressionFunctionBody()
-                or type_arg_owner.isExpressionClassBodyBase()
-            ):
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type=(
-                        "SystemError" if python_version < 0x331 else "RuntimeError"
-                    ),
-                    exception_value="super(): __class__ cell not found",
-                )
+            object_trace = None
 
             if object_arg is None:
                 object_variable = _getContractionIteratorVariable(
@@ -1284,30 +1271,28 @@ def super_extractor(node, trace_collection):
                         object_variable
                     )
                     assert not object_trace.mustNotHaveValue(), object_variable
-                    object_trace.addUsage()
 
                     object_arg = ExpressionTempVariableRef(
                         variable=object_variable,
                         source_ref=source_ref,
                     )
-
-            if object_arg is None:
-                if (
-                    provider.isExpressionGeneratorObjectBody()
-                    or provider.isExpressionCoroutineObjectBody()
-                    or provider.isExpressionAsyncgenObjectBody()
-                ):
-                    parameter_provider = provider.getParentVariableProvider()
                 else:
-                    parameter_provider = provider
+                    if (
+                        provider.isExpressionGeneratorObjectBody()
+                        or provider.isExpressionCoroutineObjectBody()
+                        or provider.isExpressionAsyncgenObjectBody()
+                    ):
+                        parameter_provider = provider.getParentVariableProvider()
+                    else:
+                        parameter_provider = provider
 
-                if parameter_provider.getParameters().getArgumentCount() == 0:
-                    return makeRaiseExceptionReplacementExpression(
-                        expression=node,
-                        exception_type="RuntimeError",
-                        exception_value="super(): no arguments",
-                    )
-                else:
+                    if parameter_provider.getParameters().getArgumentCount() == 0:
+                        return makeRaiseExceptionReplacementExpression(
+                            expression=node,
+                            exception_type="RuntimeError",
+                            exception_value="super(): no arguments",
+                        )
+
                     par1_name = parameter_provider.getParameters().getArgumentNames()[0]
 
                     object_variable = provider.getVariableForReference(
@@ -1325,22 +1310,47 @@ def super_extractor(node, trace_collection):
                             exception_value="super(): arg[0] deleted",
                         )
 
-                    object_trace.addUsage()
+                    if not object_variable.isParameterVariable():
+                        return makeRaiseExceptionReplacementExpression(
+                            expression=node,
+                            exception_type="RuntimeError",
+                            exception_value="super(): __class__ cell not found",
+                        )
 
                     object_arg = ExpressionVariableRef(
                         variable=object_variable, source_ref=source_ref
                     )
 
-                    if not object_arg.getVariable().isParameterVariable():
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type=(
-                                "SystemError"
-                                if python_version < 0x300
-                                else "RuntimeError"
-                            ),
-                            exception_value="super(): __class__ cell not found",
-                        )
+            class_variable = provider.getVariableForReference(variable_name="__class__")
+
+            class_trace = trace_collection.getVariableCurrentTrace(class_variable)
+
+            if class_trace.mustNotHaveValue():
+                return makeRaiseExceptionReplacementExpression(
+                    expression=node,
+                    exception_type="RuntimeError",
+                    exception_value="super(): empty __class__ cell",
+                )
+
+            type_arg_owner = class_variable.getOwner()
+            if type_arg_owner is provider or not (
+                type_arg_owner.isExpressionFunctionBody()
+                or type_arg_owner.isExpressionClassBodyBase()
+            ):
+                return makeRaiseExceptionReplacementExpression(
+                    expression=node,
+                    exception_type="RuntimeError",
+                    exception_value="super(): __class__ cell not found",
+                )
+
+            class_trace.addUsage()
+            if object_trace is not None:
+                object_trace.addUsage()
+
+            type_arg = ExpressionVariableRef(
+                variable=class_variable,
+                source_ref=source_ref,
+            )
 
             return ExpressionBuiltinSuper0(
                 type_arg=type_arg,

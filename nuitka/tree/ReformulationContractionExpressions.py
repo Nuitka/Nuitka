@@ -72,13 +72,13 @@ from .TreeHelpers import (
 )
 
 
-def _makeIteratorCreation(provider, qual, for_asyncgen, source_ref):
+def _makeIteratorCreationFromValue(value, qual, for_asyncgen, source_ref):
     if python_version > 0x3C0:
         source_ref = source_ref.atLineNumber(qual.iter.lineno)
 
     if getattr(qual, "is_async", 0):
         result = ExpressionAsyncIter(
-            value=buildNode(provider=provider, node=qual.iter, source_ref=source_ref),
+            value=value,
             source_ref=source_ref,
         )
 
@@ -90,9 +90,21 @@ def _makeIteratorCreation(provider, qual, for_asyncgen, source_ref):
         return result
     else:
         return ExpressionBuiltinIter1(
-            value=buildNode(provider=provider, node=qual.iter, source_ref=source_ref),
+            value=value,
             source_ref=source_ref,
         )
+
+
+def _makeIteratorCreation(provider, qual, for_asyncgen, source_ref):
+    if python_version > 0x3C0:
+        source_ref = source_ref.atLineNumber(qual.iter.lineno)
+
+    return _makeIteratorCreationFromValue(
+        value=buildNode(provider=provider, node=qual.iter, source_ref=source_ref),
+        qual=qual,
+        for_asyncgen=for_asyncgen,
+        source_ref=source_ref,
+    )
 
 
 def _makeIteratorNext(qual, iterator_ref, source_ref):
@@ -202,15 +214,109 @@ def buildDictContractionNode(provider, node, source_ref):
     )
 
 
+def _buildGeneratorExpressionOuterBody(
+    provider,
+    function_body,
+    code_body,
+    maker_class,
+    qual,
+    is_async,
+    source_ref,
+):
+    make_genexpr_statement = StatementReturn(
+        expression=maker_class(
+            ExpressionFunctionRef(function_body=code_body, source_ref=source_ref),
+            source_ref=source_ref,
+        ),
+        source_ref=source_ref,
+    )
+
+    if python_version >= 0x3F0 and code_body.hasFlag("has_super"):
+        # CPython 3.15 passes the outermost iterable as '.0' and invokes
+        # GET_ITER/GET_AITER inside '<genexpr>' before RETURN_GENERATOR, so
+        # '.0' holds the iterable rather than its iterator.
+        iterable_tmp = function_body.allocateTempVariable(
+            temp_scope=None, name=".0", temp_type="object"
+        )
+        iter_tmp = function_body.allocateTempVariable(
+            temp_scope=None, name="iter_0", temp_type="object"
+        )
+
+        code_body.addClosureVariable(iterable_tmp)
+
+        iter_source_ref = source_ref.atLineNumber(qual.iter.lineno)
+
+        outer_body = makeStatementsSequenceFromStatements(
+            makeStatementAssignmentVariable(
+                variable=iterable_tmp,
+                source=buildNode(
+                    provider=provider,
+                    node=qual.iter,
+                    source_ref=iter_source_ref,
+                ),
+                source_ref=iter_source_ref,
+            ),
+            makeTryFinallyReleaseStatement(
+                provider=function_body,
+                tried=makeStatementsSequenceFromStatements(
+                    makeStatementAssignmentVariable(
+                        variable=iter_tmp,
+                        source=_makeIteratorCreationFromValue(
+                            value=ExpressionTempVariableRef(
+                                variable=iterable_tmp,
+                                source_ref=iter_source_ref,
+                            ),
+                            qual=qual,
+                            for_asyncgen=is_async,
+                            source_ref=source_ref,
+                        ),
+                        source_ref=source_ref,
+                    ),
+                    makeTryFinallyReleaseStatement(
+                        provider=function_body,
+                        tried=make_genexpr_statement,
+                        variables=(iter_tmp,),
+                        source_ref=source_ref,
+                    ),
+                ),
+                variables=(iterable_tmp,),
+                source_ref=source_ref,
+            ),
+        )
+    else:
+        iter_tmp = function_body.allocateTempVariable(
+            temp_scope=None, name=".0", temp_type="object"
+        )
+
+        outer_body = makeStatementsSequenceFromStatements(
+            makeStatementAssignmentVariable(
+                variable=iter_tmp,
+                source=_makeIteratorCreation(
+                    provider=provider,
+                    qual=qual,
+                    for_asyncgen=is_async,
+                    source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            ),
+            makeTryFinallyReleaseStatement(
+                provider=function_body,
+                tried=make_genexpr_statement,
+                variables=(iter_tmp,),
+                source_ref=source_ref,
+            ),
+        )
+
+    function_body.setChildBody(outer_body)
+
+    return iter_tmp
+
+
 def buildGeneratorExpressionNode(provider, node, source_ref):
     assert getKind(node) == "GeneratorExp"
 
     function_body = ExpressionOutlineBody(
         provider=provider, name="genexpr", source_ref=source_ref
-    )
-
-    iter_tmp = function_body.allocateTempVariable(
-        temp_scope=None, name=".0", temp_type="object"
     )
 
     parent_module = provider.getParentModule()
@@ -259,33 +365,14 @@ def buildGeneratorExpressionNode(provider, node, source_ref):
 
         maker_class = ExpressionMakeGeneratorObject
 
-    function_body.setChildBody(
-        makeStatementsSequenceFromStatements(
-            makeStatementAssignmentVariable(
-                variable=iter_tmp,
-                source=_makeIteratorCreation(
-                    provider=provider,
-                    qual=node.generators[0],
-                    for_asyncgen=is_async,
-                    source_ref=source_ref,
-                ),
-                source_ref=source_ref,
-            ),
-            makeTryFinallyReleaseStatement(
-                provider=function_body,
-                tried=StatementReturn(
-                    expression=maker_class(
-                        ExpressionFunctionRef(
-                            function_body=code_body, source_ref=source_ref
-                        ),
-                        source_ref=source_ref,
-                    ),
-                    source_ref=source_ref,
-                ),
-                variables=(iter_tmp,),
-                source_ref=source_ref,
-            ),
-        )
+    iter_tmp = _buildGeneratorExpressionOuterBody(
+        provider=provider,
+        function_body=function_body,
+        code_body=code_body,
+        maker_class=maker_class,
+        qual=node.generators[0],
+        is_async=is_async,
+        source_ref=source_ref,
     )
 
     statements, release_variables = _buildContractionBodyNode(

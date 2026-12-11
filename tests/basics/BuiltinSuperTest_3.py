@@ -56,6 +56,11 @@ class Child(Base):
     def gen_outer(self):
         return list(x for x in super().items())
 
+    def gen_outer_freevars(self):
+        g1 = (x for x in super().items())
+        g2 = ([x for x in super().items()] for _ in [1])
+        return (g1.gi_code.co_freevars, list(g1), g2.gi_code.co_freevars, list(g2))
+
     def list_body_range(self):
         return [super().value() for _ in range(2)]
 
@@ -256,6 +261,7 @@ for name in (
     "set_outer",
     "dict_outer",
     "gen_outer",
+    "gen_outer_freevars",
     "list_body_range",
     "set_body_range",
     "dict_body_range",
@@ -342,8 +348,60 @@ class TopLevelClass(Base):
     else:
         gen = None
 
+    try:
+        zero_arg_lambda = (lambda: super())()
+    except Exception as exc:
+        zero_arg_lambda = "%s: %s" % (type(exc).__name__, exc)
 
-print("TopLevelClass", (TopLevelClass.outer, TopLevelClass.body, TopLevelClass.gen))
+    def _deleted_arg0(a):
+        del a
+        return super()
+
+    try:
+        deleted_arg0 = _deleted_arg0(1)
+    except Exception as exc:
+        deleted_arg0 = "%s: %s" % (type(exc).__name__, exc)
+
+
+print(
+    "TopLevelClass",
+    (
+        TopLevelClass.outer,
+        TopLevelClass.body,
+        TopLevelClass.gen,
+        TopLevelClass.zero_arg_lambda,
+        TopLevelClass.deleted_arg0,
+    ),
+)
+
+
+class SeparateIterator:
+    def __init__(self):
+        self._n = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._n < 2:
+            self._n += 1
+            return self._n
+        raise StopIteration
+
+
+class SeparateIterChild(Base):
+    def __iter__(self):
+        return SeparateIterator()
+
+    def gen_body_self(self):
+        return list(super().value() for _ in self)
+
+
+print("separate_iter_gen_body_self")
+try:
+    print("  ->", SeparateIterChild().gen_body_self())
+except Exception as exc:
+    print("  -> %s: %s" % (type(exc).__name__, exc))
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
