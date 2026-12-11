@@ -979,6 +979,7 @@ According to Yaml 'overridden-environment-variables' configuration."""
         "google.protobuf.*_pb2",  #  Too large generated code
         "sqlfluff.dialects.*",  #  Too large generated code
         "sqlalchemy.dialects.oracle.dictionary",  #  Too large generated code
+        "faiss.swigfaiss*",  #  Too large generated code (SWIG), spell-checker: ignore swigfaiss
     )
 
     def decideCompilation(self, module_name):
