@@ -338,20 +338,6 @@ version for lto mode (>= 4.6). Disabled.""" % (env["CXX"], env["CXXVERSION"]))
         lto_mode = False
         reason = "gcc 4.6 is doesn't have good enough LTO support"
 
-    if (
-        lto_mode
-        and (env.gcc_mode or env.zig_mode)
-        and not env.clang_mode
-        and not isWin32Windows()
-        and not isMacOS()
-        and getExecutablePath("make", env=env) is None
-    ):
-        scons_logger.warning("""\
-The gcc compiler for LTO mode requires 'make' to be installed \
-for parallel linking to be used, compilation might be a lot \
-slower without it.
-""")
-
     if (env.gcc_mode or env.zig_mode) and lto_mode:
         if env.clang_mode:
             if is_linux_clang or "thin-lto" in env.experimental_flags:
@@ -370,7 +356,28 @@ slower without it.
                 env.Append(LINKFLAGS=["-flto"])
         else:
             env.Append(CCFLAGS=["-flto"])
-            env.Append(LINKFLAGS=["-flto=%d" % env.job_count])
+
+            if (
+                env.job_count > 1
+                and not isWin32Windows()
+                and not isMacOS()
+                and getExecutablePath(os.getenv("MAKE") or "make", env=env) is None
+            ):
+                scons_logger.warning("""\
+The gcc compiler for LTO mode requires 'make' to be installed \
+for parallel linking to be used, compilation might be a lot \
+slower without it.""")
+
+                # GCC lto-wrapper invokes 'make' for '-flto=N' (N > 1) and
+                # aborts on older GCC (e.g. GCC 8) when 'make' is absent.
+                use_parallel_lto = False
+            else:
+                use_parallel_lto = env.job_count > 1
+
+            if use_parallel_lto:
+                env.Append(LINKFLAGS=["-flto=%d" % env.job_count])
+            else:
+                env.Append(LINKFLAGS=["-flto"])
 
             env.Append(CCFLAGS=["-fuse-linker-plugin", "-fno-fat-lto-objects"])
             env.Append(LINKFLAGS=["-fuse-linker-plugin"])
