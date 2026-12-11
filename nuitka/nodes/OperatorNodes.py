@@ -17,6 +17,10 @@ from nuitka.PythonVersions import python_version
 from .ChildrenHavingMixins import ChildrenExpressionOperationBinaryBaseMixin
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import (
+    MAX_COLLECTION_SIZE,
+    MAX_INT_SIZE,
+    MAX_STR_SIZE,
+    MAX_TOTAL_ITEMS,
     makeConstantReplacementNode,
     makeRaiseExceptionReplacementExpressionFromInstance,
     wrapExpressionWithSideEffects,
@@ -29,12 +33,6 @@ from .shapes.StandardShapes import (
     tshape_unknown,
     vshape_unknown,
 )
-
-# Limits for compile time constant folding, values taken from CPython.
-MAX_INT_SIZE = 128  # bits
-MAX_COLLECTION_SIZE = 256  # items
-MAX_STR_SIZE = 4096  # characters
-MAX_TOTAL_ITEMS = 1024  # including nested collections
 
 _INT_TYPES = (int, long, bool)
 _STR_TYPES = (str, bytes, unicode)
@@ -248,7 +246,7 @@ class ExpressionOperationBinaryBase(
             )
 
     @staticmethod
-    def getTooLargeShape():
+    def getLargeConstantShape():
         return None
 
     def _simulateOperation(self, trace_collection):
@@ -282,12 +280,12 @@ class ExpressionOperationBinaryBase(
         )
 
         if left.isCompileTimeConstant() and right.isCompileTimeConstant():
-            too_large_shape = self.getTooLargeShape()
+            shape = self.getLargeConstantShape()
 
-            if too_large_shape is None:
+            if shape is None:
                 return self._simulateOperation(trace_collection)
 
-            self.shape = too_large_shape
+            self.shape = shape
 
         exception_raise_exit = self.escape_desc.getExceptionExit()
         if exception_raise_exit is not None:
@@ -336,7 +334,7 @@ class ExpressionOperationAddMixin(object):
     def getValueShape(self):
         return self.shape
 
-    def getTooLargeShape(self):
+    def getLargeConstantShape(self):
         if self.subnode_left.isKnownToBeIterable(
             None
         ) and self.subnode_right.isKnownToBeIterable(None):
@@ -391,7 +389,7 @@ class ExpressionOperationMultMixin(object):
     def getValueShape(self):
         return self.shape
 
-    def getTooLargeShape(self):
+    def getLargeConstantShape(self):
         left_value = self.subnode_left.getCompileTimeConstant()
         right_value = self.subnode_right.getCompileTimeConstant()
 
@@ -524,7 +522,7 @@ class ExpressionOperationModMixin(object):
     def getValueShape(self):
         return self.shape
 
-    def getTooLargeShape(self):
+    def getLargeConstantShape(self):
         if not self.subnode_right.isCompileTimeConstant():
             return None
 
@@ -602,7 +600,7 @@ class ExpressionOperationPowMixin(object):
     def getValueShape(self):
         return self.shape
 
-    def getTooLargeShape(self):
+    def getLargeConstantShape(self):
         left_value = self.subnode_left.getCompileTimeConstant()
         right_value = self.subnode_right.getCompileTimeConstant()
 
@@ -631,7 +629,7 @@ class ExpressionOperationLshiftMixin(object):
     def getValueShape(self):
         return self.shape
 
-    def getTooLargeShape(self):
+    def getLargeConstantShape(self):
         left_value = self.subnode_left.getCompileTimeConstant()
         right_value = self.subnode_right.getCompileTimeConstant()
 
@@ -743,7 +741,7 @@ def makeBinaryOperationNode(operator, left, right, source_ref):
     # become an operation.
     if left.isCompileTimeConstant() and right.isCompileTimeConstant():
         # Do not compute too large constants, leave that to the optimization.
-        if node.getTooLargeShape() is not None:
+        if node.getLargeConstantShape() is not None:
             return node
 
         try:
@@ -795,12 +793,12 @@ class ExpressionOperationBinaryInplaceBase(ExpressionOperationBinaryBase):
         )
 
         if left.isCompileTimeConstant() and right.isCompileTimeConstant():
-            too_large_shape = self.getTooLargeShape()
+            shape = self.getLargeConstantShape()
 
-            if too_large_shape is None:
+            if shape is None:
                 return self._simulateOperation(trace_collection)
 
-            self.shape = too_large_shape
+            self.shape = shape
 
         exception_raise_exit = self.escape_desc.getExceptionExit()
         if exception_raise_exit is not None:

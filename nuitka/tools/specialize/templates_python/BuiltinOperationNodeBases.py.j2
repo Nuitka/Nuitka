@@ -1,9 +1,77 @@
 {#-  Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file -#}
 
+{% macro size_guard_imports(arg_names, is_str) %}
+{% if attribute_name in ("zfill", "ljust", "rjust", "center") %}
+from .NodeMakingHelpers import getLargeConstantShapeForPadding
+from .shapes.StandardShapes import vshape_unknown
+{% elif attribute_name == "expandtabs" %}
+from .NodeMakingHelpers import getLargeConstantShapeForExpandtabs
+from .shapes.StandardShapes import vshape_unknown
+{% elif attribute_name == "replace" %}
+from .NodeMakingHelpers import getLargeConstantShapeForReplace
+from .shapes.StandardShapes import vshape_unknown
+{% elif attribute_name == "join" %}
+from .NodeMakingHelpers import getLargeConstantShapeForJoin
+from .shapes.StandardShapes import vshape_unknown
+{% elif is_str and attribute_name == "translate" and "delete" not in arg_names %}
+from .NodeMakingHelpers import getLargeConstantShapeForTranslate
+from .shapes.StandardShapes import vshape_unknown
+{% endif %}
+{% endmacro %}
+{% macro size_guard_expression(value_arg, arg_names, is_str) %}
+{% if attribute_name in ("zfill", "ljust", "rjust", "center") %}
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_{{value_arg}}.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+{% if "fillchar" in arg_names %}
+                self.subnode_fillchar.getCompileTimeConstant(),
+{% else %}
+                None,
+{% endif %}
+                self.getTypeShape(),
+            )
+{% elif attribute_name == "expandtabs" %}
+            shape = getLargeConstantShapeForExpandtabs(
+                self.subnode_{{value_arg}}.getCompileTimeConstant(),
+{% if "tabsize" in arg_names %}
+                self.subnode_tabsize.getCompileTimeConstant(),
+{% else %}
+                8,
+{% endif %}
+                self.getTypeShape(),
+            )
+{% elif attribute_name == "replace" %}
+            shape = getLargeConstantShapeForReplace(
+                self.subnode_{{value_arg}}.getCompileTimeConstant(),
+                self.subnode_old.getCompileTimeConstant(),
+                self.subnode_new.getCompileTimeConstant(),
+{% if "count" in arg_names %}
+                self.subnode_count.getCompileTimeConstant(),
+{% else %}
+                None,
+{% endif %}
+                self.getTypeShape(),
+            )
+{% elif attribute_name == "join" %}
+            shape = getLargeConstantShapeForJoin(
+                self.subnode_{{value_arg}}.getCompileTimeConstant(),
+                self.subnode_iterable.getCompileTimeConstant(),
+                self.getTypeShape(),
+            )
+{% elif is_str and attribute_name == "translate" and "delete" not in arg_names %}
+            shape = getLargeConstantShapeForTranslate(
+                self.subnode_{{value_arg}}.getCompileTimeConstant(),
+                self.subnode_table.getCompileTimeConstant(),
+                self.getTypeShape(),
+            )
+{% endif %}
+{% endmacro %}
 {% macro make_bytes_class(class_name, arg_names) %}
 {% set bytes_operation_arg_types = {} %}
 {% set bytes_operation_mixin_name = addChildrenMixin(True, False, None, ("bytes_arg",) + arg_names, bytes_operation_arg_types, {}) %}
+{% set has_size_guard = attribute_name in ("zfill", "ljust", "rjust", "center", "expandtabs", "replace", "join") %}
 from .ChildrenHavingMixins import {{bytes_operation_mixin_name}}
+{{ size_guard_imports(arg_names, False) }}
 
 class {{class_name}}(
 {% for extra_mixin in bytes_operation_mixin_classes %}
@@ -13,6 +81,10 @@ class {{class_name}}(
     ExpressionBase):
     """Base class for 'bytes.{{attribute_name}}' operation node."""
 
+{% if has_size_guard %}
+    __slots__ = ("shape",)
+
+{% endif %}
     named_children = ("bytes_arg",
 {% for named_child in arg_names %}
 {% if named_child in bytes_operation_arg_types %}
@@ -32,8 +104,23 @@ class {{class_name}}(
         )
 
         ExpressionBase.__init__(self, source_ref)
+{% if has_size_guard %}
+
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+{% endif %}
 
     def computeExpression(self, trace_collection):
+{% if has_size_guard %}
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
+{% endif %}
         if (
             ( self.subnode_bytes_arg.isCompileTimeConstant()
 {% for named_child in arg_names %}
@@ -41,6 +128,23 @@ class {{class_name}}(
 {% endfor %}
             )
         ):
+{% if has_size_guard %}
+{{ size_guard_expression("bytes_arg", arg_names, False) }}
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.{{attribute_name}}(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+{% for named_child in arg_names %}
+                        self.subnode_{{named_child}}.getCompileTimeConstant(),
+{% endfor %}
+                    ),
+                    description="Built-in 'bytes.{{attribute_name}}' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
+{% else %}
             return trace_collection.getCompileTimeComputationResult(
                 node=self,
                 computation=lambda: bytes.{{attribute_name}}(
@@ -52,6 +156,7 @@ class {{class_name}}(
                 description="Built-in 'bytes.{{attribute_name}}' with constant values.",
                 user_provided=self.subnode_bytes_arg.user_provided,
             )
+{% endif %}
 
         {# TODO: For actual implementers, lets use this: return self.computeExpressionOperation(trace_collection) #}
         if self.mayRaiseExceptionOperation():
@@ -86,7 +191,9 @@ class {{class_name}}(
 {% set str_operation_arg_types = {} %}
 {% endif %}
 {% set str_operation_mixin_name = addChildrenMixin(True, False, None, ("str_arg",) + arg_names, str_operation_arg_types, {}) %}
+{% set has_size_guard = attribute_name in ("zfill", "ljust", "rjust", "center", "expandtabs", "replace", "join") or (attribute_name == "translate" and "delete" not in arg_names) %}
 from .ChildrenHavingMixins import {{str_operation_mixin_name}}
+{{ size_guard_imports(arg_names, True) }}
 
 class {{class_name}}(
 {% for extra_mixin in str_operation_mixin_classes %}
@@ -96,6 +203,10 @@ class {{class_name}}(
     ExpressionBase):
     """Base class for 'str.{{attribute_name}}' operation node."""
 
+{% if has_size_guard %}
+    __slots__ = ("shape",)
+
+{% endif %}
     named_children = ("str_arg",
 {% for named_child in arg_names %}
 {% if named_child in str_operation_arg_types %}
@@ -115,8 +226,23 @@ class {{class_name}}(
         )
 
         ExpressionBase.__init__(self, source_ref)
+{% if has_size_guard %}
+
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+{% endif %}
 
     def computeExpression(self, trace_collection):
+{% if has_size_guard %}
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
+{% endif %}
         if (
             ( self.subnode_str_arg.isCompileTimeConstant()
 {% for named_child in arg_names %}
@@ -124,6 +250,23 @@ class {{class_name}}(
 {% endfor %}
             )
         ):
+{% if has_size_guard %}
+{{ size_guard_expression("str_arg", arg_names, True) }}
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.{{attribute_name}}(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+{% for named_child in arg_names %}
+                        self.subnode_{{named_child}}.getCompileTimeConstant(),
+{% endfor %}
+                    ),
+                    description="Built-in 'str.{{attribute_name}}' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
+{% else %}
             return trace_collection.getCompileTimeComputationResult(
                 node=self,
                 computation=lambda: str.{{attribute_name}}(
@@ -135,6 +278,7 @@ class {{class_name}}(
                 description="Built-in 'str.{{attribute_name}}' with constant values.",
                 user_provided=self.subnode_str_arg.user_provided,
             )
+{% endif %}
 
         {# TODO: For actual implementers, lets use this: return self.computeExpressionOperation(trace_collection) #}
         if self.mayRaiseExceptionOperation():

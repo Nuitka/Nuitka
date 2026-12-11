@@ -513,7 +513,7 @@ class BuiltinBytearraySpec(BuiltinParameterSpecPosArgs):
             if index_value is None:
                 return result
 
-            return index_value < 256
+            return index_value <= 256
         else:
             return result
 

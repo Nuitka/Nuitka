@@ -21,6 +21,7 @@ from nuitka.States import states
 from .ChildrenHavingMixins import ChildrenExpressionBuiltinSingleArgBaseMixin
 from .NodeBases import NodeBase
 from .NodeMakingHelpers import (
+    MAX_STR_SIZE,
     makeConstantReplacementNode,
     makeRaiseTypeErrorExceptionReplacementFromTemplateAndValue,
     wrapExpressionWithNodeSideEffects,
@@ -34,7 +35,7 @@ from .shapes.BuiltinTypeShapes import (
     tshape_type,
     tshape_unicode,
 )
-from .shapes.StandardShapes import tshape_unknown
+from .shapes.StandardShapes import ShapeLargeConstantValue, tshape_unknown
 
 
 class ExpressionBase(NodeBase):
@@ -323,9 +324,10 @@ class ExpressionBase(NodeBase):
                     "Predicted 'len' result from value shape.",
                 )
 
-        self.onContentEscapes(trace_collection)
-        trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if len_node.mayRaiseExceptionOperation():
+            self.onContentEscapes(trace_collection)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return len_node, None, None
 
@@ -913,7 +915,11 @@ Compile time constant float value pre-computed.""",
     def computeExpressionBytes(self, bytes_node, trace_collection):
         constant_value = self.getCompileTimeConstant()
 
-        if type(constant_value) in (int, long) and constant_value > 1000:
+        if type(constant_value) in (int, long) and constant_value > MAX_STR_SIZE:
+            bytes_node.shape = ShapeLargeConstantValue(
+                size=constant_value, shape=tshape_bytes
+            )
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
             return bytes_node, None, None
 
         return trace_collection.getCompileTimeComputationResult(

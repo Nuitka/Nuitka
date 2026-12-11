@@ -33,15 +33,18 @@ from .ExpressionShapeMixins import (
 )
 from .HardImportNodesGenerated import ExpressionBuiltinsMemoryviewCallBase
 from .NodeMakingHelpers import (
+    MAX_COLLECTION_SIZE,
     makeConstantReplacementNode,
     wrapExpressionWithNodeSideEffects,
 )
 from .shapes.BuiltinTypeShapes import (
+    tshape_bytearray,
     tshape_bytes_derived,
     tshape_float_derived,
     tshape_str_derived,
     tshape_unicode_derived,
 )
+from .shapes.StandardShapes import ShapeLargeConstantValue, vshape_unknown
 
 
 class ExpressionBuiltinTypeBase(ExpressionBuiltinSingleArgBase):
@@ -53,6 +56,8 @@ class ExpressionBuiltinContainerBase(
     ChildrenExpressionBuiltinContainerBaseMixin,
     ExpressionBase,
 ):
+    __slots__ = ("shape",)
+
     builtin_spec = None
 
     named_children = ("value",)
@@ -66,7 +71,16 @@ class ExpressionBuiltinContainerBase(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
         value = self.subnode_value
 
         if value is None:
@@ -74,12 +88,17 @@ class ExpressionBuiltinContainerBase(
                 trace_collection=trace_collection, given_values=()
             )
         elif value.isExpressionConstantXrangeRef():
-            if value.getIterationLength() <= 256:
+            iteration_length = value.getIterationLength()
+
+            if iteration_length is not None and iteration_length <= MAX_COLLECTION_SIZE:
                 return self.computeBuiltinSpec(
                     trace_collection=trace_collection, given_values=(value,)
                 )
             else:
-                trace_collection.onExceptionRaiseExit(MemoryError)
+                self.shape = ShapeLargeConstantValue(
+                    size=iteration_length, shape=self.getTypeShape()
+                )
+                trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
 
                 return self, None, None
         else:
@@ -303,6 +322,8 @@ class ExpressionBuiltinBytes3(
 class ExpressionBuiltinBytes1(ChildrenExpressionBuiltinBytes1Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_BYTES1"
 
+    __slots__ = ("shape",)
+
     named_children = ("value",)
 
     @staticmethod
@@ -314,12 +335,23 @@ class ExpressionBuiltinBytes1(ChildrenExpressionBuiltinBytes1Mixin, ExpressionBa
 
         ExpressionBase.__init__(self, source_ref)
 
-    @staticmethod
-    def getTypeShape():
+        self.shape = vshape_unknown
+
+    def getTypeShape(self):
+        if self.shape is not vshape_unknown:
+            return self.shape.getTypeShape()
+
         # TODO: Depending on input type shape, we should improve this.
         return tshape_bytes_derived
 
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
         return self.subnode_value.computeExpressionBytes(
             bytes_node=self, trace_collection=trace_collection
         )
@@ -336,6 +368,8 @@ class ExpressionBuiltinBytearray1(
 ):
     kind = "EXPRESSION_BUILTIN_BYTEARRAY1"
 
+    __slots__ = ("shape",)
+
     builtin_spec = BuiltinParameterSpecs.builtin_bytearray_spec
 
     @staticmethod
@@ -344,6 +378,32 @@ class ExpressionBuiltinBytearray1(
 
     def __init__(self, value, source_ref):
         ExpressionBuiltinTypeBase.__init__(self, value=value, source_ref=source_ref)
+
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
+    def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
+        value = self.subnode_value
+
+        if value.isCompileTimeConstant():
+            index_value = value.getIndexValue()
+
+            if index_value is not None and index_value > MAX_COLLECTION_SIZE:
+                self.shape = ShapeLargeConstantValue(
+                    size=index_value, shape=tshape_bytearray
+                )
+                trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+                return self, None, None
+
+        return self.computeBuiltinSpec(
+            trace_collection=trace_collection, given_values=(value,)
+        )
 
 
 class ExpressionBuiltinBytearray3(

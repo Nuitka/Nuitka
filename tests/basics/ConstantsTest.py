@@ -211,6 +211,142 @@ def aliasMutationInCheck():
 
 print("Aliased constant dict mutation:", aliasMutationInCheck())
 
+
+def uncalledLargeConstantFolding():
+    return (
+        "a".zfill(10**9),
+        "a".ljust(10**9),
+        "a".rjust(10**9, "*"),
+        "a".center(10**9),
+        "\t".expandtabs(10**9),
+        b"a".zfill(10**9),
+        b"\t".expandtabs(10**9),
+        bytes(10**9) if str is not bytes else b"",
+        bytearray(10**9),
+        list(range(10**9)),
+        tuple(range(10**9)),
+    )
+
+
+def largeStringMethodConstants():
+    try:
+        len("a".zfill(10**18))
+        zfill_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        zfill_oom = "caught"
+
+    try:
+        len(b"a".zfill(10**18))
+        bytes_zfill_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        bytes_zfill_oom = "caught"
+
+    try:
+        len("\t".expandtabs(10**18))
+        expandtabs_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        expandtabs_oom = "caught"
+
+    try:
+        len("{0:1000000000000000000}".format("a"))
+        format_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        format_oom = "caught"
+
+    try:
+        "a".ljust(10**9, "xy")
+        bad_fillchar = "unexpected"
+    except TypeError:
+        bad_fillchar = "caught"
+
+    try:
+        ("a" * 3000).join(("x", 123, "z"))
+        bad_join = "unexpected"
+    except TypeError:
+        bad_join = "caught"
+
+    try:
+        len(bytearray(10**18))
+        bytearray_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        bytearray_oom = "caught"
+
+    try:
+        len(list(range(10**18)))
+        list_range_oom = "unexpected"
+    except (MemoryError, OverflowError):
+        list_range_oom = "caught"
+
+    if str is not bytes:
+        try:
+            len(range(10**30))
+            range_len_overflow = "unexpected"
+        except OverflowError:
+            range_len_overflow = "caught"
+
+        try:
+            len(bytes(10**18))
+            bytes_oom = "unexpected"
+        except (MemoryError, OverflowError):
+            bytes_oom = "caught"
+
+        try:
+            len(bytes(10**30))
+            bytes_overflow = "unexpected"
+        except (MemoryError, OverflowError):
+            bytes_overflow = "caught"
+
+        try:
+            len(list(range(10**30)))
+            list_range_overflow = "unexpected"
+        except (MemoryError, OverflowError):
+            list_range_overflow = "caught"
+
+        bytes_large_len = len(bytes(10000))
+        translated_len = len(("a" * 1000).translate({97: "b" * 10}))
+    else:
+        range_len_overflow = "caught"
+        bytes_oom = "caught"
+        bytes_overflow = "caught"
+        list_range_overflow = "caught"
+        bytes_large_len = 10000
+        translated_len = 10000
+
+    return (
+        zfill_oom,
+        bytes_zfill_oom,
+        expandtabs_oom,
+        format_oom,
+        bad_fillchar,
+        bad_join,
+        bytearray_oom,
+        list_range_oom,
+        range_len_overflow,
+        bytes_oom,
+        bytes_overflow,
+        list_range_overflow,
+        bytes_large_len,
+        len(bytearray(10000)),
+        len(list(range(1000))),
+        len("a".ljust(10000)),
+        len("a".rjust(10000, "*")),
+        len("a".center(10000)),
+        len("a".zfill(10000)),
+        len(("\t" * 1000).expandtabs()),
+        len("\t".expandtabs(10000)),
+        len(b"a".ljust(10000)),
+        len(b"a".rjust(10000, b"*")),
+        len(b"a".center(10000)),
+        len((b"\t" * 1000).expandtabs()),
+        len(("a" * 1000).replace("a", "b" * 10)),
+        len(("a" * 1000).replace("a", "b" * 10, 5)),
+        len(("a" * 1000).join(("x", "y", "z", "w", "v", "u"))),
+        translated_len,
+    )
+
+
+print("Large string method constants:", largeStringMethodConstants())
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

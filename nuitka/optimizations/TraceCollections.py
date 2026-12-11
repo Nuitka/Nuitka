@@ -1026,6 +1026,8 @@ class TraceCollectionBase(object):
 
         if change_tags == "new_raise":
             self.onExceptionRaiseExit(BaseException)
+        elif new_node is node and node.mayRaiseException(BaseException):
+            self.onExceptionRaiseExit(BaseException)
 
         return new_node, change_tags, message
 

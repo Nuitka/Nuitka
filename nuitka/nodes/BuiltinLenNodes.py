@@ -3,10 +3,13 @@
 
 """Node for calls to the 'len' built-in."""
 
+from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ExpressionBases import ExpressionBuiltinSingleArgBase
 from .ExpressionShapeMixins import ExpressionIntOrLongExactMixin
+from .shapes.BuiltinTypeShapes import tshape_xrange
+from .shapes.StandardShapes import ShapeLoopCompleteAlternative
 
 
 class ExpressionBuiltinLen(
@@ -29,17 +32,26 @@ class ExpressionBuiltinLen(
             len_node=self, trace_collection=trace_collection
         )
 
-    @staticmethod
-    def mayRaiseExceptionOperation():
-        return True
+    def mayRaiseExceptionOperation(self):
+        shape = self.subnode_value.getTypeShape()
 
-    def mayRaiseException(self, exception_type):
-        value = self.subnode_value
-
-        if value.mayRaiseException(exception_type):
+        if not shape.hasShapeSlotLen():
             return True
 
-        return not value.getTypeShape().hasShapeSlotLen()
+        # Python 3 range.__len__ raises OverflowError when length exceeds Py_ssize_t.
+        return python_version >= 0x300 and (
+            shape is tshape_xrange
+            or (
+                type(shape) is ShapeLoopCompleteAlternative
+                and tshape_xrange in shape.type_shapes
+            )
+        )
+
+    def mayRaiseException(self, exception_type):
+        return (
+            self.subnode_value.mayRaiseException(exception_type)
+            or self.mayRaiseExceptionOperation()
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

@@ -108,9 +108,10 @@ class ExpressionVariableRefBase(ExpressionBase):
                         % self.getVariableName(),
                     )
 
-        trace_collection.markActiveVariableAsEscaped(self.variable)
-        trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if len_node.mayRaiseExceptionOperation():
+            trace_collection.markActiveVariableAsEscaped(self.variable)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return len_node, None, None
 

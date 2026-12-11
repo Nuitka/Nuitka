@@ -3,13 +3,177 @@
 
 """Helpers for creating nodes, often to replace existing nodes during optimization."""
 
-from nuitka.__past__ import GenericAlias, UnionType
+from nuitka.__past__ import GenericAlias, UnionType, frozendict, long, unicode
 from nuitka.Builtins import builtin_names
 from nuitka.Constants import isConstant
 from nuitka.options import Options
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 from nuitka.Tracing import my_print, unusual_logger
+
+from .shapes.StandardShapes import (
+    ShapeLargeConstantValue,
+    ShapeLargeConstantValueRange,
+)
+
+# Limits for compile time constant folding, values taken from CPython.
+MAX_INT_SIZE = 128  # bits
+MAX_COLLECTION_SIZE = 256  # items
+MAX_STR_SIZE = 4096  # characters
+MAX_TOTAL_ITEMS = 1024  # including nested collections
+
+_INT_TYPES = (int, long, bool)
+
+
+def _isSameStrOrBytesOperand(value, other):
+    if type(other) is type(value):
+        return True
+
+    if str is bytes:
+        return type(other) in (str, unicode)
+
+    return type(value) is bytes and type(other) is bytearray
+
+
+def getLargeConstantShapeForPadding(value, width, fillchar, type_shape):
+    if fillchar is not None and (
+        (
+            type(fillchar) is not type(value)
+            and not (
+                str is not bytes
+                and type(value) is bytes
+                and type(fillchar) is bytearray
+            )
+        )
+        or len(fillchar) != 1
+    ):
+        return None
+
+    if type(width) in _INT_TYPES and width > MAX_STR_SIZE and width > len(value):
+        return ShapeLargeConstantValue(size=width, shape=type_shape)
+
+    return None
+
+
+def getLargeConstantShapeForExpandtabs(value, tabsize, type_shape):
+    if type(tabsize) not in _INT_TYPES or tabsize <= 1:
+        return None
+
+    tab_count = value.count(b"\t" if type(value) is bytes else "\t")
+    if tab_count == 0:
+        return None
+
+    max_size = len(value) + tab_count * (tabsize - 1)
+    if max_size > MAX_STR_SIZE:
+        return ShapeLargeConstantValueRange(
+            min_size=len(value),
+            max_size=max_size,
+            shape=type_shape,
+        )
+
+    return None
+
+
+def getLargeConstantShapeForReplace(value, old, new, count, type_shape):
+    if (
+        not _isSameStrOrBytesOperand(value, old)
+        or not _isSameStrOrBytesOperand(value, new)
+        or (count is not None and (type(count) not in _INT_TYPES or count == 0))
+    ):
+        return None
+
+    growth = len(new) - len(old)
+    if growth <= 0:
+        return None
+
+    if old:
+        if type(old) is type(value):
+            replacements = value.count(old)
+            is_exact = True
+        else:
+            replacements = len(value) // len(old)
+            is_exact = False
+    else:
+        replacements = len(value) + 1
+        is_exact = True
+
+    if count is not None and 0 < count < replacements:
+        replacements = count
+
+    if replacements == 0:
+        return None
+
+    max_size = len(value) + replacements * growth
+    if max_size <= MAX_STR_SIZE:
+        return None
+
+    if is_exact:
+        return ShapeLargeConstantValue(size=max_size, shape=type_shape)
+
+    return ShapeLargeConstantValueRange(
+        min_size=len(value),
+        max_size=max_size,
+        shape=type_shape,
+    )
+
+
+def getLargeConstantShapeForJoin(value, iterable, type_shape):
+    if type(iterable) not in (
+        tuple,
+        list,
+        set,
+        frozenset,
+        dict,
+        frozendict,
+        str,
+        bytes,
+        unicode,
+    ):
+        return None
+
+    item_count = len(iterable)
+    if item_count <= 1:
+        return None
+
+    total_size = (item_count - 1) * len(value)
+
+    for item in iterable:
+        if not _isSameStrOrBytesOperand(value, item):
+            return None
+
+        total_size += len(item)
+
+    if total_size > MAX_STR_SIZE:
+        return ShapeLargeConstantValue(size=total_size, shape=type_shape)
+
+    return None
+
+
+def getLargeConstantShapeForTranslate(value, table, type_shape):
+    if str is bytes or type(value) is not str:
+        return None
+
+    if type(table) in (dict, frozendict):
+        replacements = table.values()
+    elif type(table) in (list, tuple):
+        replacements = table
+    else:
+        return None
+
+    max_len = 1
+    for replacement in replacements:
+        if type(replacement) is str and len(replacement) > max_len:
+            max_len = len(replacement)
+
+    max_size = len(value) * max_len
+    if max_len > 1 and max_size > MAX_STR_SIZE:
+        return ShapeLargeConstantValueRange(
+            min_size=0,
+            max_size=max_size,
+            shape=type_shape,
+        )
+
+    return None
 
 
 def makeConstantReplacementNode(constant, node, user_provided):
@@ -109,6 +273,7 @@ def makeRaiseExceptionReplacementStatement(
 
 def makeRaiseExceptionReplacementExpressionFromInstance(expression, exception):
     assert isinstance(exception, Exception)
+    assert not isinstance(exception, MemoryError)
 
     return makeRaiseExceptionReplacementExpression(
         expression=expression,
@@ -287,6 +452,9 @@ def getComputationResult(node, computation, description, user_provided):
     # pylint: disable=broad-except
     try:
         result = computation()
+    except MemoryError:
+        # Host memory limits must not bake a static MemoryError into compiled code.
+        return node, None, None
     except Exception as e:
         new_node = makeRaiseExceptionReplacementExpressionFromInstance(
             expression=node, exception=e
