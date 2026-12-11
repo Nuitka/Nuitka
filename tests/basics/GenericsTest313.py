@@ -532,6 +532,66 @@ if sys.version_info >= (3, 14):
                 res = (type(exc).__name__, str(exc))
             print("pep749 invalid starred:", label, fmt.name, res)
 
+    StarVarX = (int,)
+    StarVarY = (str,)
+
+    class StarDirectTuple1[*Ts = *(StarVarX,)]:
+        pass
+
+    class StarDirectList1[*Ts = *[StarVarX]]:
+        pass
+
+    class StarDirectSet1[*Ts = *{StarVarX}]:
+        pass
+
+    class StarDirectNested[*Ts = *(*StarVarX,)]:
+        pass
+
+    class StarDirectTwo[*Ts = *(StarVarX, StarVarY)]:
+        pass
+
+    class StarDirectUndefTuple[*Ts = *(UndefStarVar,)]:
+        pass
+
+    class StarDirectUndefList[*Ts = *[UndefStarVar]]:
+        pass
+
+    for label, cls in (
+        ("tuple1", StarDirectTuple1),
+        ("list1", StarDirectList1),
+        ("set1", StarDirectSet1),
+        ("nested", StarDirectNested),
+        ("two", StarDirectTwo),
+        ("undef_tuple", StarDirectUndefTuple),
+        ("undef_list", StarDirectUndefList),
+    ):
+        fn = cls.__type_params__[0].evaluate_default
+        for fmt in (
+            annotationlib.Format.VALUE,
+            annotationlib.Format.FORWARDREF,
+            annotationlib.Format.STRING,
+        ):
+            try:
+                res = repr(annotationlib.call_evaluate_function(fn, fmt))
+            except Exception as exc:
+                res = (type(exc).__name__, str(exc))
+            print("pep749 direct starred:", label, fmt.name, res)
+
+    a_list_fn = ClassDeferredComprehensionsAndLambda.A_list_iter.evaluate_value
+    print(
+        "pep749 force_c class comp:",
+        annotationlib.call_evaluate_function(a_list_fn, annotationlib.Format.VALUE),
+        annotationlib.call_evaluate_function(
+            a_list_fn, annotationlib.Format.FORWARDREF
+        ),
+        isinstance(
+            annotationlib.call_evaluate_function(
+                a_list_fn, annotationlib.Format.STRING
+            ),
+            str,
+        ),
+    )
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

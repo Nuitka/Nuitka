@@ -13,6 +13,7 @@ from .AnnotateFunctionCodes import (
 from .c_types.CTypePyObjectPointers import (
     CTypeCellObject,
     CTypePyCellObject,
+    CTypePyObjectPtr,
     CTypePyObjectPtrPtr,
 )
 from .CodeHelpers import (
@@ -741,6 +742,40 @@ def getFunctionCode(
         raise
 
 
+def _emitForceCAnnotateFormatPrologue(function_body, parameters, emit, context):
+    assert python_version >= 0x3E0
+    param_variables = parameters.getAllVariables()
+    assert len(param_variables) == 1, param_variables
+
+    format_variable = param_variables[0]
+    format_decl = getLocalVariableDeclaration(
+        context=context, variable=format_variable, variable_trace=None
+    )
+    assert format_decl.getCType() is CTypePyObjectPtr, format_decl.getCType()
+
+    allow_string = "true" if function_body.hasFlag("generic") else "false"
+    const_1 = context.getConstantCode(constant=1)
+
+    emit(
+        """\
+NUITKA_MAY_BE_UNUSED int force_c_format = Nuitka_NormalizeForceCAnnotateFormat(tstate, %(format_decl)s, %(allow_string)s);
+if (unlikely(force_c_format < 0)) {
+    Py_DECREF(%(format_decl)s);
+    return NULL;
+}
+if (%(format_decl)s != %(const_1)s) {
+    Py_DECREF(%(format_decl)s);
+    Py_INCREF(%(const_1)s);
+    %(format_decl)s = %(const_1)s;
+}"""
+        % {
+            "format_decl": format_decl,
+            "allow_string": allow_string,
+            "const_1": const_1,
+        }
+    )
+
+
 def _getFunctionCode(
     context,
     function_identifier,
@@ -768,8 +803,18 @@ def _getFunctionCode(
 
     function_codes = SourceCodeCollector()
 
+    function_body = context.getOwner()
+
+    if function_body.hasFlag("force_c"):
+        _emitForceCAnnotateFormatPrologue(
+            function_body=function_body,
+            parameters=parameters,
+            emit=function_codes,
+            context=context,
+        )
+
     generateStatementSequenceCode(
-        statement_sequence=context.getOwner().subnode_body,
+        statement_sequence=function_body.subnode_body,
         allow_none=True,
         emit=function_codes,
         context=context,
@@ -827,9 +872,19 @@ def _getFunctionCode(
         }
 
     if context.hasTempName("return_value"):
-        if context.getOwner().needsReturnExit():
+        if function_body.needsReturnExit():
+            return_cleanup = function_cleanup
+            if function_body.hasFlag("force_c") and function_body.hasFlag("generic"):
+                return_cleanup = return_cleanup + ["""\
+if (unlikely(force_c_format == 4)) {
+    tmp_return_value = Nuitka_FormatEvaluateStringResult(tstate, tmp_return_value);
+    if (unlikely(tmp_return_value == NULL)) {
+        return NULL;
+    }
+}"""]
+
             function_exit += template_function_return_exit % {
-                "function_cleanup": indented(function_cleanup)
+                "function_cleanup": indented(return_cleanup)
             }
         else:
             # The return value is set, but never used, e.g. when returns are

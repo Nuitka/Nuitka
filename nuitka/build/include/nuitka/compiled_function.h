@@ -97,6 +97,11 @@ extern void Nuitka_Function_EnableConstReturnFalse(struct Nuitka_FunctionObject 
 
 extern void Nuitka_Function_EnableConstReturnGeneric(struct Nuitka_FunctionObject *function, PyObject *value);
 
+#if PYTHON_VERSION >= 0x3e0
+extern int Nuitka_NormalizeForceCAnnotateFormat(PyThreadState *tstate, PyObject *format, bool allow_string);
+extern PyObject *Nuitka_FormatEvaluateStringResult(PyThreadState *tstate, PyObject *value);
+#endif
+
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
 extern PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *function,
                                                   function_impl_code const *function_table);

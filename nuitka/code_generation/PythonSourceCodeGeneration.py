@@ -77,10 +77,16 @@ def _isNameShadowedInLocalOrClosureScope(node, name):
     if current is None or not current.isExpressionFunctionBodyBase():
         return False
 
+    argument_name = None
+
     for parameter_name in current.getParameters().getParameterNames():
-        source_name = (
-            parameter_name if parameter_name.isidentifier() else _annotate_argument_name
-        )
+        if parameter_name.isidentifier():
+            source_name = parameter_name
+        else:
+            if argument_name is None:
+                argument_name = _getAnnotateArgumentName(current)
+            source_name = argument_name
+
         if source_name == name:
             return True
 
@@ -1910,10 +1916,8 @@ def %(factory_name)s(%(factory_parameters)s):
     return %(function_name)s"""
 
 
-# The ".0" argument of annotate functions is not a valid Python identifier,
-# and is replaced in generated source with this name. A user variable of that
-# name in an annotation falls back to compiled C code, where scopes are kept
-# apart.
+# The ".0" argument of annotate and evaluate functions is not a valid Python
+# identifier and is replaced with a synthetic name based on this prefix.
 _annotate_argument_name = "_annotate_argument"
 
 # Synthetic name for the inner function in generated Python source so it cannot
@@ -1921,6 +1925,54 @@ _annotate_argument_name = "_annotate_argument"
 # 'T' referencing 'T', or a recursive type alias). Replaced back via
 # CodeType.replace() after compiling.
 _annotate_inner_function_name = "__nuitka_source_fn__"
+
+
+def _getAnnotateArgumentName(function_body):
+    used_names = set(
+        getAnnotateSourceVariableName(variable)
+        for variable in function_body.getClosureVariables()
+    )
+
+    for parameter_name in function_body.getParameters().getParameterNames():
+        if parameter_name.isidentifier():
+            used_names.add(parameter_name)
+
+    if function_body.subnode_body is not None:
+        stack = [function_body.subnode_body]
+
+        while stack:
+            current = stack.pop()
+            if current is None:
+                continue
+
+            if (
+                current.isExpressionVariableRef()
+                or current.isExpressionVariableOrBuiltinRef()
+                or current.isExpressionTempVariableRef()
+            ):
+                variable = current.getVariable()
+                if not (
+                    variable.isParameterVariable()
+                    and not variable.getName().isidentifier()
+                ):
+                    used_names.add(getAnnotateSourceVariableName(variable))
+            elif current.isExpressionFunctionRef():
+                inner_body = current.getFunctionBody()
+                if inner_body.subnode_body is not None:
+                    stack.append(inner_body.subnode_body)
+                continue
+
+            stack.extend(current.getVisitableNodes())
+
+    if _annotate_argument_name not in used_names:
+        return _annotate_argument_name
+
+    index = 1
+    while True:
+        candidate = "%s_%d" % (_annotate_argument_name, index)
+        if candidate not in used_names:
+            return candidate
+        index += 1
 
 
 def getAnnotateSourceVariableName(variable):
@@ -1971,8 +2023,9 @@ def generateFunctionSourceFromBody(function_body):
     else:
         indent = " " * 4
 
+    argument_name = _getAnnotateArgumentName(function_body)
     parameter_source_names = [
-        parameter_name if parameter_name.isidentifier() else _annotate_argument_name
+        parameter_name if parameter_name.isidentifier() else argument_name
         for parameter_name in parameter_names
     ]
 
@@ -2054,10 +2107,12 @@ def getFunctionCodeObjectFromSource(function_body, compiled):
         "co_qualname": function_body.getFunctionQualname(),
     }
 
+    argument_name = _getAnnotateArgumentName(function_body)
+
     if (
         function_body.hasFlag("generic")
         and result.co_varnames
-        and result.co_varnames[0] == _annotate_argument_name
+        and result.co_varnames[0] == argument_name
     ):
         # CPython names the single positional-only format parameter of PEP 695
         # evaluate functions '.format', which inspect.signature() displays as 'format'.
@@ -2679,13 +2734,7 @@ def _generateVariableRefSource(expression):
     variable = expression.variable
 
     if variable.isParameterVariable() and not variable.getName().isidentifier():
-        return _annotate_argument_name, _PREC_ATOM
-
-    if variable.getName() == _annotate_argument_name:
-        raise PythonSourceGenerationError(
-            "Variable name '%s' conflicts with the annotate function argument"
-            % _annotate_argument_name
-        )
+        return _getAnnotateArgumentName(variable.getOwner()), _PREC_ATOM
 
     return getAnnotateSourceVariableName(variable), _PREC_ATOM
 
@@ -2715,22 +2764,30 @@ else %(fallback)s)"""
 
 
 def _generateOutlineBodySource(expression):
-    if expression.name == "unpack_typevar_tuple_default":
+    if (
+        expression.name == "unpack_typevar_tuple_default"
+        and expression.subnode_body is not None
+        and expression.subnode_body.subnode_statements
+    ):
         first_statement = expression.subnode_body.subnode_statements[0]
-        if (
-            first_statement.isStatementAssignmentVariable()
-            and first_statement.subnode_source.isExpressionBuiltinIterForUnpack()
-        ):
-            # Single-element unpack without global lookups so Format.STRING
-            # iterates '_Stringifier' into '*...' and invalid values raise the
-            # same unpack error messages as CPython.
-            return (
-                "(lambda _v: [e for (e,) in (_v,)][0])(%s)"
-                % generateExpressionSource(
-                    first_statement.subnode_source.subnode_value
-                ),
-                _PREC_POSTFIX,
-            )
+        if first_statement.isStatementAssignmentVariable():
+            source = first_statement.subnode_source
+            if source.isExpressionBuiltinIterForUnpack():
+                unpacked_value = source.subnode_value
+            elif first_statement.getVariableName().endswith("__iterated_value"):
+                unpacked_value = source
+            else:
+                unpacked_value = None
+
+            if unpacked_value is not None:
+                # Single-element unpack without global lookups so Format.STRING
+                # iterates '_Stringifier' into '*...' and invalid values raise the
+                # same unpack error messages as CPython.
+                return (
+                    "(lambda _v: [e for (e,) in (_v,)][0])(%s)"
+                    % generateExpressionSource(unpacked_value),
+                    _PREC_POSTFIX,
+                )
 
     raise PythonSourceGenerationError(
         "Unsupported outline body '%s' for source generation" % expression.name

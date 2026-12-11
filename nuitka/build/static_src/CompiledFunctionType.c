@@ -537,24 +537,93 @@ static int Nuitka_Function_set_annotations(PyObject *self, PyObject *value, void
 #endif
 
 #if PYTHON_VERSION >= 0x3e0
+static nuitka_bool _Nuitka_FormatEqualsLong(PyObject *format, long expected) {
+    PyObject *expected_obj = Nuitka_PyLong_FromLong(expected);
+    nuitka_bool result = RICH_COMPARE_EQ_NBOOL_OBJECT_LONG(format, expected_obj);
+    Py_DECREF(expected_obj);
+
+    return result;
+}
+
+int Nuitka_NormalizeForceCAnnotateFormat(PyThreadState *tstate, PyObject *format, bool allow_string) {
+    CHECK_OBJECT(format);
+
+    nuitka_bool is_value = RICH_COMPARE_EQ_NBOOL_OBJECT_LONG(format, const_int_pos_1);
+    if (unlikely(is_value == NUITKA_BOOL_EXCEPTION)) {
+        return -1;
+    }
+
+    if (is_value == NUITKA_BOOL_TRUE) {
+        return 1;
+    }
+
+    // Compiled annotate/evaluate functions cannot be re-executed by annotationlib
+    // with fake globals, so handle FORWARDREF directly as VALUE and reject
+    // VALUE_WITH_FAKE_GLOBALS (2) with NotImplementedError.
+    nuitka_bool is_forwardref = _Nuitka_FormatEqualsLong(format, 3);
+    if (unlikely(is_forwardref == NUITKA_BOOL_EXCEPTION)) {
+        return -1;
+    }
+
+    if (is_forwardref == NUITKA_BOOL_TRUE) {
+        return 1;
+    }
+
+    if (allow_string) {
+        // annotationlib.call_evaluate_function falls back to annotations_to_string
+        // (which expects a dict) when VALUE_WITH_FAKE_GLOBALS raises NotImplementedError,
+        // so compiled evaluate_* functions must handle Format.STRING (4) directly.
+        nuitka_bool is_string = _Nuitka_FormatEqualsLong(format, 4);
+        if (unlikely(is_string == NUITKA_BOOL_EXCEPTION)) {
+            return -1;
+        }
+
+        if (is_string == NUITKA_BOOL_TRUE) {
+            return 4;
+        }
+    }
+
+    SET_CURRENT_EXCEPTION_TYPE0(tstate, PyExc_NotImplementedError);
+    return -1;
+}
+
+PyObject *Nuitka_FormatEvaluateStringResult(PyThreadState *tstate, PyObject *value) {
+    CHECK_OBJECT(value);
+
+    if (PyUnicode_Check(value)) {
+        return value;
+    }
+
+    PyObject *annotationlib_module = PyImport_ImportModule("annotationlib");
+    if (unlikely(annotationlib_module == NULL)) {
+        Py_DECREF(value);
+        return NULL;
+    }
+
+    PyObject *type_repr = PyObject_GetAttrString(annotationlib_module, "type_repr");
+    Py_DECREF(annotationlib_module);
+
+    if (unlikely(type_repr == NULL)) {
+        Py_DECREF(value);
+        return NULL;
+    }
+
+    PyObject *result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, type_repr, value);
+    Py_DECREF(type_repr);
+    Py_DECREF(value);
+
+    return result;
+}
+
 static PyObject *Nuitka_Function_annotateFromMaterialized(PyObject *self, PyObject *format) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
     CHECK_OBJECT(format);
 
-    PyObject *two = Nuitka_PyLong_FromLong(2);
-    nuitka_bool needs_forward_ref_annotations = RICH_COMPARE_GT_NBOOL_OBJECT_LONG(format, two);
-    Py_DECREF(two);
+    PyThreadState *tstate = PyThreadState_GET();
 
-    if (unlikely(needs_forward_ref_annotations == NUITKA_BOOL_EXCEPTION)) {
-        return NULL;
-    }
-
-    if (needs_forward_ref_annotations == NUITKA_BOOL_TRUE) {
-        PyThreadState *tstate = PyThreadState_GET();
-
-        SET_CURRENT_EXCEPTION_TYPE0(tstate, PyExc_NotImplementedError);
+    if (unlikely(Nuitka_NormalizeForceCAnnotateFormat(tstate, format, false) < 0)) {
         return NULL;
     }
 

@@ -1,11 +1,12 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Code generation for annotate functions.
+"""Code generation for Python-source-backed functions.
 
-Annotate functions (marked with flag 'annotate') are backed by real Python
-bytecode instead of compiled C code. This allows 'annotationlib' to re-wrap
-them with '_StringifierDict' globals for FORWARDREF resolution.
+Functions marked with flag 'python_source' (such as '__annotate__' and PEP 749
+'evaluate_*' functions) are backed by real Python bytecode instead of compiled
+C code. This allows 'annotationlib' to re-wrap them with '_StringifierDict'
+globals for FORWARDREF and STRING resolution.
 """
 
 import ast
@@ -33,8 +34,8 @@ from .VariableCodes import getClosureCopyCode
 def isBytecodeBackedFunction(function_body):
     """Decide if a function is backed by Python bytecode, not compiled C code.
 
-    This is true for function bodies created by the source backed machinery,
-    e.g. 'annotate' functions.
+    This is true for function bodies created by the source-backed machinery,
+    such as '__annotate__' and PEP 749 'evaluate_*' functions.
     """
     return function_body.hasFlag("python_source") and not function_body.hasFlag(
         "force_c"
