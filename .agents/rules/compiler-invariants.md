@@ -10,13 +10,21 @@ description: Core Nuitka compiler invariants for OOM/MemoryError modeling, excep
 Nuitka distinguishes between bounded routine allocations and runtime-sized allocations that can
 overflow or exhaust memory:
 
-- **Ignored (`MemoryError` not modeled):** Fixed-size, compile-time-sized, or input-bounded
-  allocations are assumed to succeed. Nodes whose C helper can only fail on OOM return `False` from
-  `mayRaiseException()` and `mayRaiseExceptionOperation()`, do not call
-  `trace_collection.onExceptionRaiseExit(...)`, and generate `needs_check=False` (emitting an
-  assertion in debug builds).
-  - Examples: `MAKE_SLICE_OBJECT*`, `LIST_COPY`, `DICT_COPY`, `LIST_APPEND*`, `str.splitlines()`,
-    and `str.capitalize()`.
+- **Ignored (`MemoryError` not modeled):** Small, fixed-size, compile-time-sized, or input-bounded
+  allocations are assumed to succeed; do **not** add OOM error-handling branches for them.
+  - **Compiler nodes & codegen:** Nodes whose C helper can only fail on OOM return `False` from
+    `mayRaiseException()` and `mayRaiseExceptionOperation()`, do not call
+    `trace_collection.onExceptionRaiseExit(...)`, and generate `needs_check=False` (emitting an
+    assertion in debug builds).
+    - Examples: `MAKE_SLICE_OBJECT*`, `LIST_COPY`, `DICT_COPY`, `LIST_APPEND*`, `str.splitlines()`,
+      and `str.capitalize()`.
+  - **C runtime (`nuitka/build/`):** Do **not** add `if (ptr == NULL) { PyErr_NoMemory(); ... }` or
+    OOM `NULL`-return rollback branches for small, fixed-size, or bounded C allocations (e.g.,
+    `NuitkaMem_Malloc`, `NuitkaMem_Calloc`, `NuitkaObject_Malloc`, `PyMem_Malloc`, `malloc`, small
+    `MAKE_TUPLE*`, or fixed-size object and buffer allocations). Check them **only** with assertions
+    (`assert(ptr != NULL)` / `CHECK_OBJECT(...)`). Continue to handle genuine non-OOM failure
+    returns (such as codec/encoding errors or `%R`/`%S` formatting callbacks that can raise Python
+    exceptions).
 - **Handled (`MemoryError` / `OverflowError` modeled):** Operations whose allocation size comes from
   runtime values and can overflow `Py_ssize_t` or deliberately trigger `MemoryError` (including in
   tests) **must** keep exception exits (`onExceptionRaiseExit(MemoryError)` / `BaseException`,

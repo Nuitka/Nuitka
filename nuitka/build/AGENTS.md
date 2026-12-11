@@ -14,6 +14,11 @@ this file holds the build-local detail.
   `unlikely(...)` on error branches) over slow or hookable CPython DLL calls. Do not add redundant
   `PyUnicode_Check` checks before helpers that already check it, and avoid hashing-error paths for
   known string constants.
+- **No OOM handling for small or bounded allocations:** Do not add
+  `if (ptr == NULL) { PyErr_NoMemory(); ... }` or OOM `NULL`-return rollback branches for small,
+  fixed-size, or bounded C allocations; assume they succeed and check only with
+  `assert(ptr != NULL)` or `CHECK_OBJECT(...)` (see "Out-of-Memory (`MemoryError`) Handling" in
+  `.agents/rules/compiler-invariants.md`).
 - **Debug-only checks stay out of release builds:** Sanity magic markers, extra payload-name checks,
   and heap-preservation capacity checks belong under `#ifdef _NUITKA_DEBUG` inside a single shared
   function body (never duplicated debug/release function bodies).
