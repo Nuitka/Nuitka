@@ -38,6 +38,19 @@ endif
 override_dh_auto_build:
 	cp Developer_Manual.rst Developer_Manual.txt
 
+override_dh_install:
+	dh_install
+	if [ -d debian/nuitka/usr/lib/python2.7/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1 ]; then \
+		mkdir -p debian/nuitka/usr/share/python/bcep; \
+		printf 'dir|-3.0|/usr/lib/python2.7/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1/|\n' \
+			> debian/nuitka/usr/share/python/bcep/nuitka; \
+	fi
+	if ls -d debian/nuitka/usr/lib/python3*/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1 >/dev/null 2>&1; then \
+		mkdir -p debian/nuitka/usr/share/python3/bcep; \
+		printf 'dir|-3.7|/usr/lib/python3/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1/|\n' \
+			> debian/nuitka/usr/share/python3/bcep/nuitka; \
+	fi
+
 override_dh_auto_test:
 	# The RUN_TEST_PYTHON is not the one to execute tests, just the for the
 	# test runner.
