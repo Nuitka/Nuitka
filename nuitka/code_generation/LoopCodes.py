@@ -65,6 +65,11 @@ def generateLoopCode(statement, emit, context):
 
     getLabelCode(loop_start_label, emit)
 
+    with context.withCurrentSourceCodeReference(statement.getSourceReference()):
+        getErrorExitBoolCode(
+            condition="CONSIDER_THREADING(tstate) == false", emit=emit, context=context
+        )
+
     old_loop_break = context.setLoopBreakTarget(loop_end_label)
     old_loop_continue = context.setLoopContinueTarget(loop_start_label)
 
@@ -77,12 +82,6 @@ def generateLoopCode(statement, emit, context):
 
     context.setLoopBreakTarget(old_loop_break)
     context.setLoopContinueTarget(old_loop_continue)
-
-    # Note: We are using the wrong line here, but it's an exception, it's unclear what line it would be anyway.
-    with context.withCurrentSourceCodeReference(statement.getSourceReference()):
-        getErrorExitBoolCode(
-            condition="CONSIDER_THREADING(tstate) == false", emit=emit, context=context
-        )
 
     getGotoCode(loop_start_label, emit)
 
