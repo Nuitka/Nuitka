@@ -332,23 +332,40 @@ try:
 except AttributeError:
     pass
 
-if hasattr(setuptools_scripts, "load_launcher_manifest") and hasattr(
-    setuptools_scripts, "resources"
-):
+if hasattr(setuptools_scripts, "load_launcher_manifest"):
     orig_load_launcher_manifest = setuptools_scripts.load_launcher_manifest
 
     def load_launcher_manifest(name):
         try:
             return orig_load_launcher_manifest(name)
         except (TypeError, OSError):
-            # Setuptools moved load_launcher_manifest into setuptools._scripts
-            # while leaving 'launcher manifest.xml' in setuptools.command and
-            # still passing __name__ to resources.files(), which raises
-            # TypeError on Python < 3.12 and FileNotFoundError on Python 3.12+.
-            res = setuptools_scripts.resources.files("setuptools.command").joinpath(
-                "launcher manifest.xml"
-            )
-            return res.read_text(encoding="utf-8") % {"name": name}
+            # Setuptools 80.3.1 moved load_launcher_manifest into
+            # setuptools._scripts while passing __name__ to pkg_resources (until
+            # 80.6.0) and then importlib.resources.files() (which raises
+            # TypeError for module names on Python < 3.12). The 'launcher
+            # manifest.xml' file moved from setuptools.command to setuptools in
+            # version 82.0.1.
+            if hasattr(setuptools_scripts, "resources"):
+                for package_name in ("setuptools", "setuptools.command"):
+                    res = setuptools_scripts.resources.files(package_name).joinpath(
+                        "launcher manifest.xml"
+                    )
+                    if res.is_file():
+                        return res.read_text(encoding="utf-8") % {"name": name}
+            elif hasattr(setuptools_scripts, "pkg_resources"):
+                for package_name in ("setuptools", "setuptools.command"):
+                    try:
+                        manifest = setuptools_scripts.pkg_resources.resource_string(
+                            package_name, "launcher manifest.xml"
+                        )
+                    except OSError:
+                        continue
+                    if str is bytes:
+                        return manifest % {"name": name}
+                    else:
+                        return manifest.decode("utf8") % {"name": name}
+
+            raise
 
     setuptools_scripts.load_launcher_manifest = load_launcher_manifest
 
