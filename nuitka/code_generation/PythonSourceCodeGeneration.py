@@ -88,9 +88,6 @@ def _isNameShadowedInLocalOrClosureScope(node, name):
         if getAnnotateSourceVariableName(closure_variable) == name:
             return True
 
-    if current.getClosureVariables() and current.getFunctionName() == name:
-        return True
-
     return False
 
 
@@ -1763,6 +1760,45 @@ def _generateConditionalSource(statement, indent):
         )
 
 
+_builtin_make_exception_kinds = frozenset(
+    (
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_NAME_ERROR",
+    )
+)
+
+
+def _getRaiseBuiltinExceptionClassSource(exception_name):
+    # annotationlib replaces globals with _StringifierDict for STRING and
+    # FORWARDREF fallback, which intercepts builtin exception names before
+    # builtins lookup; read the real exception class from function builtins.
+    return "(lambda: None).__builtins__[%r]" % exception_name
+
+
+def _generateRaiseExceptionTypeSource(exception_type_node, min_precedence):
+    if python_version >= 0x3A0:
+        if exception_type_node.isExpressionBuiltinExceptionRef():
+            return _getRaiseBuiltinExceptionClassSource(
+                exception_type_node.getExceptionName()
+            )
+
+        if exception_type_node.kind in _builtin_make_exception_kinds:
+            return _formatBuiltinMakeExceptionSource(
+                exception_type_node,
+                _getRaiseBuiltinExceptionClassSource(
+                    exception_type_node.getExceptionName()
+                ),
+            )
+
+    if min_precedence is None:
+        return generateExpressionSource(exception_type_node)
+
+    return _generateSubExpressionSource(exception_type_node, min_precedence)
+
+
 def _formatRaiseExceptionWithValueSource(
     statement, exception_type_node, exception_value
 ):
@@ -1772,7 +1808,9 @@ def _formatRaiseExceptionWithValueSource(
             generateExpressionSource(exception_value),
         )
 
-    exception_type = _generateSubExpressionSource(exception_type_node, _PREC_POSTFIX)
+    exception_type = _generateRaiseExceptionTypeSource(
+        exception_type_node, _PREC_POSTFIX
+    )
 
     if exception_value.isExpressionMakeTuple():
         arg_sources = [
@@ -1808,7 +1846,7 @@ def _generateRaiseExceptionSource(statement, indent):
         assert exception_trace is None
         return "%sraise %s from %s" % (
             indent,
-            generateExpressionSource(exception_type_node),
+            _generateRaiseExceptionTypeSource(exception_type_node, None),
             generateExpressionSource(exception_cause),
         )
 
@@ -1838,7 +1876,10 @@ def _generateRaiseExceptionSource(statement, indent):
             ),
         )
 
-    return "%sraise %s" % (indent, generateExpressionSource(exception_type_node))
+    return "%sraise %s" % (
+        indent,
+        _generateRaiseExceptionTypeSource(exception_type_node, None),
+    )
 
 
 def _generateStatementsFrameSource(statement, indent):
@@ -1874,6 +1915,12 @@ def %(factory_name)s(%(factory_parameters)s):
 # name in an annotation falls back to compiled C code, where scopes are kept
 # apart.
 _annotate_argument_name = "_annotate_argument"
+
+# Synthetic name for the inner function in generated Python source so it cannot
+# shadow closure variables, globals, or builtins (e.g. a TypeVar bound named
+# 'T' referencing 'T', or a recursive type alias). Replaced back via
+# CodeType.replace() after compiling.
+_annotate_inner_function_name = "__nuitka_source_fn__"
 
 
 def getAnnotateSourceVariableName(variable):
@@ -1915,8 +1962,9 @@ def generateFunctionSourceFromBody(function_body):
     """
     closure_variables = getAnnotateClosureVariables(function_body)
 
-    function_name = function_body.getFunctionName()
-    parameter_names = function_body.getParameters().getParameterNames()
+    parameters = function_body.getParameters()
+    parameter_names = parameters.getParameterNames()
+    pos_only_count = parameters.getPosOnlyParameterCount()
 
     if closure_variables:
         indent = " " * 8
@@ -1932,13 +1980,19 @@ def generateFunctionSourceFromBody(function_body):
         getAnnotateSourceVariableName(variable) for variable in closure_variables
     ]
 
-    if len(set(closure_source_names)) != len(closure_source_names) or set(
-        closure_source_names
-    ).intersection(parameter_source_names):
+    if (
+        len(set(closure_source_names)) != len(closure_source_names)
+        or set(closure_source_names).intersection(parameter_source_names)
+        or _annotate_inner_function_name in closure_source_names
+        or _annotate_inner_function_name in parameter_source_names
+    ):
         raise PythonSourceGenerationError(
             "Closure variable source names of annotate function '%s' collide"
             % function_body.getCodeName()
         )
+
+    if pos_only_count:
+        parameter_source_names.insert(pos_only_count, "/")
 
     parameter_spec = ", ".join(parameter_source_names)
 
@@ -1955,13 +2009,13 @@ def generateFunctionSourceFromBody(function_body):
                 getAnnotateSourceVariableName(variable)
                 for variable in closure_variables
             ),
-            "function_name": function_name,
+            "function_name": _annotate_inner_function_name,
             "parameters": parameter_spec,
             "body_source": body_source,
         }
     else:
         source = _annotate_function_source_template % {
-            "function_name": function_name,
+            "function_name": _annotate_inner_function_name,
             "parameters": parameter_spec,
             "body_source": body_source,
         }
@@ -1981,20 +2035,35 @@ def getFunctionCodeObjectFromSource(function_body, compiled):
     """Extract the generated function code object (unwrapping closure factory if used)."""
     result = compiled.co_consts[0]
 
-    if not function_body.getClosureVariables():
-        return result
+    if function_body.getClosureVariables():
+        for constant in result.co_consts:
+            if (
+                isinstance(constant, types.CodeType)
+                and constant.co_name == _annotate_inner_function_name
+            ):
+                result = constant
+                break
+        else:
+            raise PythonSourceGenerationError(
+                "Could not find function code object in generated factory source for '%s'"
+                % function_body.getCodeName()
+            )
 
-    for constant in result.co_consts:
-        if (
-            isinstance(constant, types.CodeType)
-            and constant.co_name == function_body.getFunctionName()
-        ):
-            return constant
+    replace_kwargs = {
+        "co_name": function_body.getFunctionName(),
+        "co_qualname": function_body.getFunctionQualname(),
+    }
 
-    raise PythonSourceGenerationError(
-        "Could not find function code object in generated factory source for '%s'"
-        % function_body.getCodeName()
-    )
+    if (
+        function_body.hasFlag("generic")
+        and result.co_varnames
+        and result.co_varnames[0] == _annotate_argument_name
+    ):
+        # CPython names the single positional-only format parameter of PEP 695
+        # evaluate functions '.format', which inspect.signature() displays as 'format'.
+        replace_kwargs["co_varnames"] = (".format",) + result.co_varnames[1:]
+
+    return result.replace(**replace_kwargs)
 
 
 def _generateBuiltinNext1Source(expression):
@@ -2411,10 +2480,7 @@ def _generateBuiltinSuper2Source(expression):
     )
 
 
-def _generateBuiltinMakeExceptionSource(expression):
-    callable_source = _getBuiltinCallableSource(
-        expression, expression.getExceptionName()
-    )
+def _formatBuiltinMakeExceptionSource(expression, callable_source):
     arguments = [generateExpressionSource(arg) for arg in expression.subnode_args]
 
     for kw_name in ("name", "path", "obj"):
@@ -2422,7 +2488,14 @@ def _generateBuiltinMakeExceptionSource(expression):
         if kw_node is not None:
             arguments.append("%s=%s" % (kw_name, generateExpressionSource(kw_node)))
 
-    return "%s(%s)" % (callable_source, ", ".join(arguments)), _PREC_POSTFIX
+    return "%s(%s)" % (callable_source, ", ".join(arguments))
+
+
+def _generateBuiltinMakeExceptionSource(expression):
+    callable_source = _getBuiltinCallableSource(
+        expression, expression.getExceptionName()
+    )
+    return _formatBuiltinMakeExceptionSource(expression, callable_source), _PREC_POSTFIX
 
 
 def _generateBuiltinCompileSource(expression):
@@ -2638,6 +2711,29 @@ else %(fallback)s)"""
             "fallback": fallback,
         },
         _PREC_ATOM,
+    )
+
+
+def _generateOutlineBodySource(expression):
+    if expression.name == "unpack_typevar_tuple_default":
+        first_statement = expression.subnode_body.subnode_statements[0]
+        if (
+            first_statement.isStatementAssignmentVariable()
+            and first_statement.subnode_source.isExpressionBuiltinIterForUnpack()
+        ):
+            # Single-element unpack without global lookups so Format.STRING
+            # iterates '_Stringifier' into '*...' and invalid values raise the
+            # same unpack error messages as CPython.
+            return (
+                "(lambda _v: [e for (e,) in (_v,)][0])(%s)"
+                % generateExpressionSource(
+                    first_statement.subnode_source.subnode_value
+                ),
+                _PREC_POSTFIX,
+            )
+
+    raise PythonSourceGenerationError(
+        "Unsupported outline body '%s' for source generation" % expression.name
     )
 
 
@@ -3549,6 +3645,7 @@ _expression_source_dispatch = {
     "EXPRESSION_OPERATION_UNARY_REPR": _generateUnaryOperationSource,
     "EXPRESSION_YIELD": _generateYieldSource,
     "EXPRESSION_YIELD_FROM": _generateYieldFromSource,
+    "EXPRESSION_OUTLINE_BODY": _generateOutlineBodySource,
     "EXPRESSION_FUNCTION_CREATION": _generateLambdaSource,
     "EXPRESSION_BUILTIN_REF": _generateBuiltinRefSource,
     "EXPRESSION_BUILTIN_WITH_CONTEXT_REF": _generateBuiltinRefSource,

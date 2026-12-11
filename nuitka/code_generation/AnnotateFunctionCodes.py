@@ -45,8 +45,20 @@ def generateAnnotateFunctionCreationCode(to_name, expression, emit, context):
     function_body = expression.subnode_function_ref.getFunctionBody()
     function_identifier = function_body.getCodeName()
 
+    defaults = expression.subnode_defaults
+    if defaults:
+        assert all(default.isCompileTimeConstant() for default in defaults), defaults
+        defaults_tuple = tuple(default.getCompileTimeConstant() for default in defaults)
+    else:
+        defaults_tuple = None
+
     if not context.hasHelperCode(function_identifier):
-        _generateAnnotateFunctionMaker(function_body, function_identifier, context)
+        _generateAnnotateFunctionMaker(
+            function_body=function_body,
+            function_identifier=function_identifier,
+            defaults_tuple=defaults_tuple,
+            context=context,
+        )
 
     closure_variables = expression.getClosureVariableVersions()
 
@@ -191,7 +203,9 @@ def checkAnnotateFunction(function_body):
     )
 
 
-def _generateAnnotateFunctionMaker(function_body, function_identifier, context):
+def _generateAnnotateFunctionMaker(
+    function_body, function_identifier, defaults_tuple, context
+):
     maker_identifier = getFunctionMakerIdentifier(function_identifier)
 
     annotate_code, closure_variables = _getAnnotateCodeAndClosureVariables(
@@ -201,6 +215,14 @@ def _generateAnnotateFunctionMaker(function_body, function_identifier, context):
     marshalled = marshal.dumps(annotate_code)
 
     closure_parameter, closure_setup = _getClosureSetupCode(closure_variables)
+
+    if defaults_tuple is not None:
+        defaults_setup = """\
+    NUITKA_MAY_BE_UNUSED int set_defaults_result = PyFunction_SetDefaults(result, %s);
+    assert(set_defaults_result == 0);
+""" % context.getConstantCode(constant=defaults_tuple)
+    else:
+        defaults_setup = ""
 
     code_object_setup, code_object_release = _getCodeObjectCreationCode(
         context=context,
@@ -216,7 +238,7 @@ static PyObject *%(maker)s(PyThreadState *tstate%(closure_parameter)s) {
     result = PyFunction_NewWithQualName(code, %(module_dict)s, %(qualname)s);
     assert(result != NULL);
 %(code_object_release)s
-%(closure_setup)s
+%(defaults_setup)s%(closure_setup)s
     return result;
 }
 """ % {
@@ -226,6 +248,7 @@ static PyObject *%(maker)s(PyThreadState *tstate%(closure_parameter)s) {
             constant=function_body.getFunctionQualname()
         ),
         "closure_parameter": closure_parameter,
+        "defaults_setup": defaults_setup,
         "closure_setup": closure_setup,
         "code_object_setup": code_object_setup,
         "code_object_release": code_object_release,

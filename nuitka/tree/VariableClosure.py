@@ -67,6 +67,15 @@ def _getClassBodyForDeferredScope(provider):
                 # A normal function is a boundary, class variables are not
                 # visible in it.
                 return None
+        elif current.isExpressionOutlineFunction():
+            if current.hasFlag("contraction"):
+                # Comprehensions inside an annotation scope within a class are
+                # separate scopes in CPython and do not see the class dict.
+                return None
+        else:
+            # Generator expressions, coroutines, and async generators do not
+            # see the enclosing class namespace in CPython.
+            return None
 
         current = current.getParentVariableProvider()
 
@@ -194,14 +203,26 @@ class VariableClosureLookupVisitorPhase1(VisitorNoopMixin):
 
         # Names bound in the class body use LOAD_NAME with a fallback to the
         # module, not to a closure variable.
-        if provider.getLocalsScope().hasBoundVariableName(
-            variable_name
-        ) and not provider.hasProvidedVariable(variable_name):
+        if provider.getLocalsScope().hasBoundVariableName(variable_name) and (
+            not provider.hasProvidedVariable(variable_name)
+            or provider.getProvidedVariable(variable_name).getOwner() is provider
+        ):
             variable = provider.getParentModule().getVariableForReference(
                 variable_name=variable_name
             )
 
             _addModuleVariableToClosureChain(provider=provider, variable=variable)
+        elif (
+            provider.hasProvidedVariable(variable_name)
+            and provider.getProvidedVariable(variable_name).getOwner() is provider
+        ):
+            # A class body's own implicit '__class__' cell is only visible to
+            # nested scopes; references directly in the class body resolve in
+            # the enclosing scope instead.
+            variable = provider.getParentVariableProvider().getVariableForClosure(
+                variable_name=variable_name
+            )
+            provider.addClosureVariable(variable)
         else:
             variable = provider.getVariableForReference(variable_name=variable_name)
 
@@ -462,6 +483,25 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
         assert node.needsFallback(), node
         variable_name = node.getVariableName()
 
+        # In CPython, an explicit 'global' in the enclosing class body bypasses
+        # the class dict for names not shadowed by this type-parameter scope.
+        if (
+            not provider.hasProvidedVariable(variable_name)
+            and class_body.hasProvidedVariable(variable_name)
+            and class_body.getProvidedVariable(variable_name).isModuleVariable()
+        ):
+            variable = class_body.getParentModule().getVariableForReference(
+                variable_name=variable_name
+            )
+            _addModuleVariableToClosureChain(provider=provider, variable=variable)
+            variable.addVariableUser(provider)
+
+            return makeExpressionVariableRef(
+                variable=variable,
+                locals_scope=provider.getLocalsScope(),
+                source_ref=node.source_ref,
+            )
+
         # PEP 695 annotation scopes inside a class body check the enclosing
         # class namespace first; names bound in that class fall back to module
         # globals (unless provided by this type-parameter scope).
@@ -491,6 +531,81 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
             source_ref=node.source_ref,
         )
 
+    def _makeDeferredClassVariableRef(self, node, provider, class_body):
+        variable_name = node.getVariableName()
+
+        # In CPython, an explicit 'global' in the enclosing class body takes
+        # precedence over both the class dict and any inner type parameter.
+        if (
+            class_body.hasProvidedVariable(variable_name)
+            and class_body.getProvidedVariable(variable_name).isModuleVariable()
+        ):
+            variable = class_body.getParentModule().getVariableForReference(
+                variable_name=variable_name
+            )
+            _addModuleVariableToClosureChain(provider=provider, variable=variable)
+            variable.addVariableUser(provider)
+
+            return makeExpressionVariableRef(
+                variable=variable,
+                locals_scope=provider.getLocalsScope(),
+                source_ref=node.source_ref,
+            )
+
+        # In CPython, names bound in the enclosing class body emit
+        # LOAD_FROM_DICT_OR_GLOBALS (falling back to module globals rather than
+        # any closure variable or type parameter), while unbound names emit
+        # LOAD_FROM_DICT_OR_DEREF or LOAD_FROM_DICT_OR_GLOBALS.
+        has_class_binding = class_body.getLocalsScope().hasBoundVariableName(
+            variable_name
+        ) and (
+            not class_body.hasProvidedVariable(variable_name)
+            or class_body.getProvidedVariable(variable_name).getOwner() is class_body
+        )
+
+        if has_class_binding and not provider.hasProvidedVariable(variable_name):
+            variable = class_body.getParentModule().getVariableForReference(
+                variable_name=variable_name
+            )
+            _addModuleVariableToClosureChain(provider=provider, variable=variable)
+        else:
+            variable = self._attachVariable(node, provider)
+
+        variable.addVariableUser(provider)
+
+        if not variable.isModuleVariable() and variable.getOwner() is provider:
+            return makeExpressionVariableRef(
+                variable=variable,
+                locals_scope=provider.getLocalsScope(),
+                source_ref=node.source_ref,
+            )
+
+        class_dict_variable = class_body.deferred_class_dict
+
+        # The class namespace needs to be a closure variable of all deferred
+        # scopes in between.
+        current = provider
+
+        while current is not class_body:
+            if current.isExpressionFunctionBody():
+                current.addClosureVariable(class_dict_variable)
+                class_dict_variable.addVariableUser(current)
+
+            current = current.getParentVariableProvider()
+
+        return ExpressionClassMappingVariableRefOrFallback(
+            mapping=ExpressionVariableRef(
+                variable=class_dict_variable, source_ref=node.source_ref
+            ),
+            fallback=makeExpressionVariableRef(
+                variable=variable,
+                locals_scope=provider.getLocalsScope(),
+                source_ref=node.source_ref,
+            ),
+            variable_name=variable_name,
+            source_ref=node.source_ref,
+        )
+
     def onEnterNode(self, node):
         if node.isExpressionVariableNameRef():
             provider = node.provider
@@ -506,59 +621,35 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
                     class_body=provider.getParentVariableProvider(),
                 )
             else:
-                try:
-                    variable = self._attachVariable(node, provider)
-                except MaybeLocalVariableUsage:
-                    variable_name = node.getVariableName()
+                class_body = _getClassBodyForDeferredScope(provider)
 
-                    new_node = ExpressionLocalsVariableRefOrFallback(
-                        locals_scope=provider.getLocalsScope(),
-                        variable_name=variable_name,
-                        fallback=makeExpressionVariableRef(
-                            variable=node.getParentModule().getVariableForReference(
-                                variable_name
-                            ),
-                            locals_scope=provider.getLocalsScope(),
-                            source_ref=node.source_ref,
-                        ),
-                        source_ref=node.source_ref,
+                if (
+                    class_body is not None
+                    and class_body.deferred_class_dict is not None
+                ):
+                    new_node = self._makeDeferredClassVariableRef(
+                        node=node,
+                        provider=provider,
+                        class_body=class_body,
                     )
                 else:
-                    class_body = (
-                        _getClassBodyForDeferredScope(provider)
-                        if variable.isModuleVariable()
-                        else None
-                    )
+                    try:
+                        variable = self._attachVariable(node, provider)
+                    except MaybeLocalVariableUsage:
+                        variable_name = node.getVariableName()
 
-                    if (
-                        class_body is not None
-                        and class_body.deferred_class_dict is not None
-                    ):
-                        class_dict_variable = class_body.deferred_class_dict
-
-                        new_node = ExpressionClassMappingVariableRefOrFallback(
-                            mapping=ExpressionVariableRef(
-                                variable=class_dict_variable, source_ref=node.source_ref
-                            ),
+                        new_node = ExpressionLocalsVariableRefOrFallback(
+                            locals_scope=provider.getLocalsScope(),
+                            variable_name=variable_name,
                             fallback=makeExpressionVariableRef(
-                                variable=variable,
+                                variable=node.getParentModule().getVariableForReference(
+                                    variable_name
+                                ),
                                 locals_scope=provider.getLocalsScope(),
                                 source_ref=node.source_ref,
                             ),
-                            variable_name=node.getVariableName(),
                             source_ref=node.source_ref,
                         )
-
-                        # The class namespace needs to be a closure variable of
-                        # all deferred scopes in between.
-                        current = provider
-
-                        while current is not class_body:
-                            if current.isExpressionFunctionBody():
-                                current.addClosureVariable(class_dict_variable)
-                                class_dict_variable.addVariableUser(current)
-
-                            current = current.getParentVariableProvider()
                     else:
                         new_node = makeExpressionVariableRef(
                             variable=variable,
@@ -566,7 +657,7 @@ class VariableClosureLookupVisitorPhase2(VisitorNoopMixin):
                             source_ref=node.source_ref,
                         )
 
-                    variable.addVariableUser(provider)
+                        variable.addVariableUser(provider)
 
             parent = node.parent
             node.finalize()

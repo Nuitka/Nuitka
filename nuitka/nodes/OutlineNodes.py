@@ -473,9 +473,17 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
 class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
     kind = "EXPRESSION_OUTLINE_FUNCTION"
 
-    __slots__ = ("locals_scope",)
+    __slots__ = ("locals_scope", "type_param_mangling")
 
-    def __init__(self, provider, name, source_ref, body=None, flags=None):
+    def __init__(
+        self,
+        provider,
+        name,
+        source_ref,
+        body=None,
+        flags=None,
+        type_param_mangling=None,
+    ):
         ExpressionOutlineFunctionBase.__init__(
             self,
             provider=provider,
@@ -490,11 +498,19 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
             "locals_%s" % self.getCodeName(), "python_function", self
         )
 
+        self.type_param_mangling = type_param_mangling
+
+    def getTypeParamMangling(self):
+        return self.type_param_mangling
+
     def getDetails(self):
         result = ExpressionOutlineFunctionBase.getDetails(self)
 
         if self.flags is not None:
             result["flags"] = frozenset(self.flags)
+
+        if self.type_param_mangling is not None:
+            result["type_param_mangling"] = self.type_param_mangling
 
         return result
 

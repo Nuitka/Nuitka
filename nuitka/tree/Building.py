@@ -815,7 +815,9 @@ def _makeModuleDeferredAnnotateStatement(provider, source_ref):
     # annotation values are built inside the annotate function body, so a module-level
     # forward reference is only resolved when "__annotations__" is accessed, not at import.
     outer_body, return_statement = makeDeferredAnnotateFunctionBody(
-        provider=provider, source_ref=source_ref
+        provider=provider,
+        ast_nodes=[ast_node for _, ast_node, _ in provider.deferred_annotations],
+        source_ref=source_ref,
     )
 
     annotations = []

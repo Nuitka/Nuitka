@@ -378,9 +378,11 @@ def getFunctionCreationCode(
         args.append(defaults_name)
 
     if kw_defaults_name is not None:
+        getReferenceExportCode(kw_defaults_name, emit, context)
         args.append(kw_defaults_name)
 
     if annotations_name is not None:
+        getReferenceExportCode(annotations_name, emit, context)
         args.append(annotations_name)
 
     closure_name, closure_copy = getClosureCopyCode(
@@ -391,6 +393,7 @@ def getFunctionCreationCode(
         args.append(closure_name)
 
     if type_params_name:
+        getReferenceExportCode(type_params_name, emit, context)
         args.append(type_params_name)
 
     function_maker_identifier = getFunctionMakerIdentifier(

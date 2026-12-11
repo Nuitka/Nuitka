@@ -28,6 +28,7 @@ from nuitka.plugins.Plugins import (
     replaceFakeModule,
     replaceTriggerModule,
 )
+from nuitka.PythonVersions import python_version
 from nuitka.Tracing import inclusion_logger
 from nuitka.utils.FileOperations import getNormalizedPath
 
@@ -68,7 +69,10 @@ def demoteSourceCodeToBytecode(
         remove_asserts=not decideAssertions(module_name),
         remove_line_numbers=remove_line_numbers,
         remove_column_numbers=(
-            remove_line_numbers or not decideBytecodeColumnNumbers(module_name)
+            remove_line_numbers
+            or (
+                python_version >= 0x3B0 and not decideBytecodeColumnNumbers(module_name)
+            )
         ),
     )
 

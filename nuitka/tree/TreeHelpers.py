@@ -62,11 +62,17 @@ def getClassBodyForDeferredScope(provider):
         if current.isExpressionClassBodyBase():
             return current
 
-        if current.isExpressionFunctionBody() and not (
-            current.hasFlag("type_alias")
-            or current.hasFlag("typevar")
-            or current.hasFlag("annotate")
-        ):
+        if current.isExpressionFunctionBody():
+            if not (
+                current.hasFlag("type_alias")
+                or current.hasFlag("typevar")
+                or current.hasFlag("annotate")
+            ):
+                return None
+        elif current.isExpressionOutlineFunction():
+            if current.hasFlag("contraction"):
+                return None
+        else:
             return None
 
         current = current.getParentVariableProvider()
@@ -686,23 +692,42 @@ def makeReraiseExceptionStatement(source_ref):
     return StatementReraiseException(source_ref=source_ref)
 
 
+def _mangleWithClassName(name, class_name):
+    class_name = class_name.lstrip("_")
+
+    if not class_name:
+        return name
+    else:
+        return "_%s%s" % (class_name, name)
+
+
 def mangleName(name, owner):
-    """Mangle private class attribute names with leading '__'."""
+    """Mangle private names with leading '__' for class and PEP 695 class scopes."""
 
     if not name.startswith("__") or name.endswith("__"):
         return name
-    else:
-        class_container = owner.getContainingClassDictCreation()
 
-        if class_container is None:
-            return name
-        else:
-            class_name = class_container.getName().lstrip("_")
+    current = owner
+    while not current.isCompiledPythonModule():
+        if current.isExpressionClassBodyBase():
+            return _mangleWithClassName(name, current.getName())
 
-            if not class_name:
-                return name
-            else:
-                return "_%s%s" % (class_name, name)
+        if current.isExpressionOutlineFunction():
+            type_param_mangling = current.getTypeParamMangling()
+            if type_param_mangling is not None:
+                # CPython (PEP 695) resets private name mangling inside a
+                # generic class's type-parameter scope; only that class's own
+                # type parameters are mangled with its class name. Generic
+                # functions and type aliases keep the enclosing class's mangling.
+                class_name, type_param_names = type_param_mangling
+                if name in type_param_names:
+                    return _mangleWithClassName(name, class_name)
+                else:
+                    return name
+
+        current = current.getParentVariableProvider()
+
+    return name
 
 
 def makeCallNode(called, *args, **kwargs):

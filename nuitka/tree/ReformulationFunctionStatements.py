@@ -245,7 +245,10 @@ def _maybeWrapClassMethod(provider, node, decorators, decorated_function, source
 def _getFunctionProvider(provider, node, source_ref):
     if python_version >= 0x3C0 and node.type_params:
         type_params_outline = ExpressionOutlineFunction(
-            provider, "create_type_annotations", source_ref
+            provider=provider,
+            name="create_type_annotations",
+            flags=frozenset(("type_params",)),
+            source_ref=source_ref,
         )
         type_variables = tuple(
             (
@@ -274,31 +277,139 @@ def _makeTypeParamsTuple(type_variables, source_ref):
         return None
 
 
-def _maybeWrapWithAnnotations(
-    function_provider, type_variables, function_creation, source_ref
-):
-    if type_variables:
-        type_statements = [
+def _hoistFunctionDefaults(provider, defaults, kw_defaults, source_ref):
+    outer_body = ExpressionOutlineBody(
+        provider=provider, name="generic_function_defaults", source_ref=source_ref
+    )
+    outer_statements = []
+    tmp_variables = []
+    new_defaults = []
+
+    for index, default_node in enumerate(defaults):
+        tmp_default = outer_body.allocateTempVariable(
+            temp_scope=None, name="default_%d" % index, temp_type="object"
+        )
+        outer_statements.append(
             makeStatementAssignmentVariable(
-                variable=type_param_var,
-                source=buildNode(
-                    provider=function_provider,
-                    node=type_param,
-                    source_ref=source_ref,
-                ),
+                source=default_node,
+                variable=tmp_default,
+                source_ref=default_node.source_ref,
+            )
+        )
+        tmp_variables.append(tmp_default)
+        new_defaults.append(
+            ExpressionTempVariableRef(
+                variable=tmp_default, source_ref=default_node.source_ref
+            )
+        )
+
+    if kw_defaults is not None:
+        tmp_kw_defaults = outer_body.allocateTempVariable(
+            temp_scope=None, name="kw_defaults", temp_type="object"
+        )
+        outer_statements.append(
+            makeStatementAssignmentVariable(
+                source=kw_defaults,
+                variable=tmp_kw_defaults,
+                source_ref=kw_defaults.source_ref,
+            )
+        )
+        tmp_variables.append(tmp_kw_defaults)
+        kw_defaults = ExpressionTempVariableRef(
+            variable=tmp_kw_defaults, source_ref=kw_defaults.source_ref
+        )
+
+    return outer_body, outer_statements, tmp_variables, tuple(new_defaults), kw_defaults
+
+
+def _makeFunctionCreationWithTypeParams(
+    provider,
+    function_provider,
+    type_variables,
+    function_body,
+    defaults,
+    kw_defaults,
+    annotations,
+    source_ref,
+):
+    if kw_defaults is not None and kw_defaults.isExpressionConstantDictEmptyRef():
+        kw_defaults = None
+
+    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
+
+    if not type_variables:
+        return makeExpressionFunctionCreation(
+            function_ref=ExpressionFunctionRef(
+                function_body=function_body, source_ref=source_ref
+            ),
+            defaults=defaults,
+            kw_defaults=kw_defaults,
+            annotations=annotations,
+            type_params=type_params_tuple,
+            source_ref=source_ref,
+        )
+
+    if defaults or kw_defaults is not None:
+        outer_body, outer_statements, tmp_variables, defaults, kw_defaults = (
+            _hoistFunctionDefaults(
+                provider=provider,
+                defaults=defaults,
+                kw_defaults=kw_defaults,
                 source_ref=source_ref,
             )
-            for type_param, type_param_var in type_variables
-        ]
-
-        type_statements.append(StatementReturn(function_creation, source_ref))
-        assert function_provider.isExpressionOutlineFunction()
-        function_provider.setChildBody(
-            makeStatementsSequenceFromStatements(type_statements)
         )
-        return function_provider
     else:
-        return function_creation
+        outer_body = None
+        outer_statements = None
+        tmp_variables = None
+
+    function_creation = makeExpressionFunctionCreation(
+        function_ref=ExpressionFunctionRef(
+            function_body=function_body, source_ref=source_ref
+        ),
+        defaults=defaults,
+        kw_defaults=kw_defaults,
+        annotations=annotations,
+        type_params=type_params_tuple,
+        source_ref=source_ref,
+    )
+
+    type_statements = [
+        makeStatementAssignmentVariable(
+            variable=type_param_var,
+            source=buildNode(
+                provider=function_provider,
+                node=type_param,
+                source_ref=source_ref,
+            ),
+            source_ref=source_ref,
+        )
+        for type_param, type_param_var in type_variables
+    ]
+
+    type_statements.append(StatementReturn(function_creation, source_ref))
+    assert function_provider.isExpressionOutlineFunction()
+    function_provider.setChildBody(
+        makeStatementsSequenceFromStatements(type_statements)
+    )
+
+    if outer_body is not None:
+        outer_statements.append(
+            StatementReturn(expression=function_provider, source_ref=source_ref)
+        )
+        outer_body.setChildBody(
+            makeStatementsSequenceFromStatement(
+                statement=makeTryFinallyReleaseStatement(
+                    provider=outer_body,
+                    tried=makeStatementsSequenceFromStatements(outer_statements),
+                    variables=tmp_variables,
+                    source_ref=source_ref.atInternal(),
+                )
+            )
+        )
+        return outer_body
+    else:
+        return function_provider
 
 
 def buildFunctionNode(provider, node, source_ref):
@@ -426,21 +537,15 @@ def buildFunctionNode(provider, node, source_ref):
 
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
-    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
-
-    function_creation = makeExpressionFunctionCreation(
-        function_ref=ExpressionFunctionRef(
-            function_body=function_body, source_ref=source_ref
-        ),
+    function_creation = _makeFunctionCreationWithTypeParams(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        function_body=function_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        type_params=type_params_tuple,
         source_ref=source_ref,
-    )
-
-    function_creation = _maybeWrapWithAnnotations(
-        function_provider, type_variables, function_creation, source_ref
     )
 
     # Add the "staticmethod" decorator to __new__ methods if not provided.
@@ -608,21 +713,15 @@ def buildAsyncFunctionNode(provider, node, source_ref):
         )
     )
 
-    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
-
-    function_creation = makeExpressionFunctionCreation(
-        function_ref=ExpressionFunctionRef(
-            function_body=creator_function_body, source_ref=source_ref
-        ),
+    function_creation = _makeFunctionCreationWithTypeParams(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        function_body=creator_function_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        type_params=type_params_tuple,
         source_ref=source_ref,
-    )
-
-    function_creation = _maybeWrapWithAnnotations(
-        function_provider, type_variables, function_creation, source_ref
     )
 
     decorated_function = function_creation
@@ -687,7 +786,7 @@ def buildParameterKwDefaults(provider, node, function_body, source_ref):
 _annotate_flags = frozenset(("annotate", "python_source", "python_closure"))
 
 
-def makeDeferredAnnotateFunctionBody(provider, source_ref):
+def makeDeferredAnnotateFunctionBody(provider, ast_nodes, source_ref):
     function_name = "__annotate__"
 
     class_body = getClassBodyForDeferredScope(provider)
@@ -729,11 +828,15 @@ def makeDeferredAnnotateFunctionBody(provider, source_ref):
         future_spec=parent_module.getFutureSpec(),
     )
 
+    flags = _annotate_flags
+    if "has_super" in detectFunctionBodyKind(nodes=ast_nodes)[1]:
+        flags = flags | frozenset(("has_super",))
+
     outer_body = ExpressionFunctionBody(
         provider=provider,
         name=function_name,
         code_object=code_object,
-        flags=_annotate_flags,
+        flags=flags,
         doc=None,
         parameters=parameters,
         auto_release=None,
@@ -972,6 +1075,7 @@ def buildParameterAnnotations(provider, node, source_ref):
         if annotation_specs:
             outer_body, return_statement = makeDeferredAnnotateFunctionBody(
                 provider=provider,
+                ast_nodes=[ast_node for _, ast_node, _ in annotation_specs],
                 source_ref=source_ref,
             )
 

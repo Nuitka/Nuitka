@@ -3,6 +3,7 @@
 
 """Generic tests for Python 3.13+ type parameter defaults and error paths."""
 
+import sys
 from typing import Callable, NoDefault
 
 print("Generic class with defaulted TypeVar after TypeVarTuple:")
@@ -349,6 +350,187 @@ print(
     OuterClassShadowingKwLambda.Inner.saved_kw["lam"]()
     is OuterClassShadowingKwLambda.Inner.__type_params__[0],
 )
+
+
+__X = "global_priv_X"
+__Y = "global_priv_Y"
+
+
+class OuterPrivDefaultsAndLambda:
+    __X = "outer_priv_X"
+    __Y = "outer_priv_Y"
+
+    class __Inner[__T: __X = __Y, __U = list[__T], *__Ts = *tuple[__T, ...]](
+        KwLambdaBase, lam=lambda: (__T, __X)
+    ):
+        y = __T
+
+
+opd_inner = OuterPrivDefaultsAndLambda._OuterPrivDefaultsAndLambda__Inner
+opd_t, opd_u, opd_ts = opd_inner.__type_params__
+print(
+    "OuterPrivDefaultsAndLambda:",
+    opd_t.__bound__,
+    opd_t.__default__,
+    opd_u.__default__ == list[opd_t],
+    opd_u.__default__.__args__[0] is opd_t,
+    opd_ts.__default__.__args__[0] is opd_t,
+    opd_inner.saved_kw["lam"]() == (opd_t, "global_priv_X"),
+    opd_inner.y is opd_t,
+)
+
+
+CompX = ("global_CompX",)
+CompT = ("global_CompT",)
+
+
+class ClassDeferredComprehensionsAndLambda:
+    CompX = ("class_CompX",)
+    CompT = ("class_CompT",)
+
+    type A_list_iter = [i for i in CompX]
+    type A_list_body = [CompX for _ in (1,)]
+    type A_set_iter = {i for i in CompX}
+    type A_set_body = {CompX for _ in (1,)}
+    type A_dict = {i: CompX for i in CompX}
+    type A_gen_iter = tuple(i for i in CompX)
+    type A_gen_body = tuple(CompX for _ in (1,))
+    type A_tp_iter[CompT] = [i for i in CompT]
+    type A_tp_body[CompT] = [CompT for _ in (1,)]
+    type A_lam[CompT] = (lambda: CompT)()
+
+    x_iter: [i for i in CompX]
+    x_body: [CompX for _ in (1,)]
+
+
+print(
+    "ClassDeferredComprehensionsAndLambda:",
+    ClassDeferredComprehensionsAndLambda.A_list_iter.__value__,
+    ClassDeferredComprehensionsAndLambda.A_list_body.__value__,
+    ClassDeferredComprehensionsAndLambda.A_set_iter.__value__,
+    ClassDeferredComprehensionsAndLambda.A_set_body.__value__,
+    ClassDeferredComprehensionsAndLambda.A_dict.__value__,
+    ClassDeferredComprehensionsAndLambda.A_gen_iter.__value__,
+    ClassDeferredComprehensionsAndLambda.A_gen_body.__value__,
+    ClassDeferredComprehensionsAndLambda.A_tp_iter.__value__,
+    ClassDeferredComprehensionsAndLambda.A_tp_body.__value__
+    == [ClassDeferredComprehensionsAndLambda.A_tp_body.__type_params__[0]],
+    ClassDeferredComprehensionsAndLambda.A_lam.__value__
+    is ClassDeferredComprehensionsAndLambda.A_lam.__type_params__[0],
+    ClassDeferredComprehensionsAndLambda.__annotations__,
+)
+
+
+class ClassAttrShadowDefaults:
+    DefT = int
+
+    def m[DefT, U = list[DefT]](self):
+        return DefT
+
+    type A[DefT, U = list[DefT], *Ts = *tuple[DefT, ...]] = tuple[DefT, U, *Ts]
+
+
+print(
+    "ClassAttrShadowDefaults:",
+    ClassAttrShadowDefaults.m.__type_params__[1].__default__,
+    ClassAttrShadowDefaults().m() is ClassAttrShadowDefaults.m.__type_params__[0],
+    ClassAttrShadowDefaults.A.__type_params__[1].__default__,
+    ClassAttrShadowDefaults.A.__type_params__[2].__default__,
+    ClassAttrShadowDefaults.A.__value__,
+)
+
+
+if sys.version_info >= (3, 14):
+    import annotationlib
+    import inspect
+
+    class Pep749DefaultsTv[
+        T = list[int],
+        U = UndefDefault,
+        *Ts = *tuple[int, str],
+    ]:
+        pass
+
+    class Pep749DefaultsDep[T, *Us = *tuple[T, ...]]:
+        pass
+
+    class Pep749DefaultsUndefTvt[*Vs = *tuple[UndefTvt, ...]]:
+        pass
+
+    class Pep749DefaultsPs[
+        **P = [int, str],
+        **Q = [UndefPs],
+    ]:
+        pass
+
+    def checkDefaultEval(label, fn, check_value=True):
+        sig = str(inspect.signature(fn))
+        defaults = fn.__defaults__
+        if check_value:
+            val0 = fn()
+            val1 = fn(annotationlib.Format.VALUE)
+            val_call = annotationlib.call_evaluate_function(
+                fn, annotationlib.Format.VALUE
+            )
+            val_info = (val0 == val1 == val_call, repr(val0))
+        else:
+            val_info = "skipped"
+
+        try:
+            fn(3)
+            fmt3 = "no-error"
+        except NotImplementedError:
+            fmt3 = "NotImplementedError"
+
+        fwd = repr(
+            annotationlib.call_evaluate_function(fn, annotationlib.Format.FORWARDREF)
+        )
+        as_str = annotationlib.call_evaluate_function(fn, annotationlib.Format.STRING)
+        print(
+            "pep749 default:",
+            label,
+            fn.__name__,
+            fn.__qualname__,
+            sig,
+            defaults,
+            fmt3,
+            val_info,
+            fwd,
+            repr(as_str),
+        )
+
+    for label, tp, check_val in (
+        ("T", Pep749DefaultsTv.__type_params__[0], True),
+        ("U_undef", Pep749DefaultsTv.__type_params__[1], False),
+        ("Ts_const", Pep749DefaultsTv.__type_params__[2], True),
+        ("Us_dep", Pep749DefaultsDep.__type_params__[1], True),
+        ("Vs_undef", Pep749DefaultsUndefTvt.__type_params__[0], False),
+        ("P", Pep749DefaultsPs.__type_params__[0], True),
+        ("Q_undef", Pep749DefaultsPs.__type_params__[1], False),
+        ("cls_ns_T", ClassNamespaceDefault.Alias.__type_params__[0], True),
+        ("cls_ns_Ts", ClassNamespaceDefault.Alias.__type_params__[1], True),
+        ("cls_ns_P", ClassNamespaceDefault.ParamAlias.__type_params__[0], True),
+        ("cls_shadow_U", ClassAttrShadowDefaults.A.__type_params__[1], True),
+        ("cls_shadow_Ts", ClassAttrShadowDefaults.A.__type_params__[2], True),
+    ):
+        checkDefaultEval(label, tp.evaluate_default, check_value=check_val)
+
+    for label, cls in (
+        ("too_many", TooManyStarredTupleDefault),
+        ("empty", EmptyStarredTupleDefault),
+        ("non_iterable", NonIterableStarredTupleDefault),
+    ):
+        fn = cls.__type_params__[0].evaluate_default
+        for fmt in (
+            annotationlib.Format.VALUE,
+            annotationlib.Format.FORWARDREF,
+            annotationlib.Format.STRING,
+        ):
+            try:
+                res = repr(annotationlib.call_evaluate_function(fn, fmt))
+            except Exception as exc:
+                res = (type(exc).__name__, str(exc))
+            print("pep749 invalid starred:", label, fmt.name, res)
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

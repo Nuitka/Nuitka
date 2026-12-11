@@ -78,10 +78,7 @@ from nuitka.nodes.OutlineNodes import (
     ExpressionOutlineBody,
     ExpressionOutlineFunction,
 )
-from nuitka.nodes.ReturnNodes import (
-    StatementReturn,
-    makeStatementReturnConstant,
-)
+from nuitka.nodes.ReturnNodes import StatementReturn
 from nuitka.nodes.shapes.BuiltinTypeShapes import (
     getTypeShapeFromValue,
     tshape_dict,
@@ -266,12 +263,6 @@ def buildClassNode3(provider, node, source_ref):
 
     onClassBodyParsing(provider=provider, class_name=node.name, node=node)
 
-    helper_name = "class_container"
-
-    outline_body = ExpressionOutlineBody(
-        provider=provider, name=helper_name, source_ref=source_ref
-    )
-
     class_statement_nodes, class_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
     )
@@ -283,6 +274,10 @@ def buildClassNode3(provider, node, source_ref):
             provider=provider,
             name="class_type_params",
             flags=frozenset(("type_params",)),
+            type_param_mangling=(
+                node.name,
+                frozenset(type_param.name for type_param in node.type_params),
+            ),
             source_ref=source_ref,
         )
         class_provider = type_params_scope
@@ -290,7 +285,9 @@ def buildClassNode3(provider, node, source_ref):
     else:
         type_params_scope = None
         class_provider = provider
-        class_body = outline_body
+        class_body = ExpressionOutlineBody(
+            provider=provider, name="class_container", source_ref=source_ref
+        )
 
     temp_scope = class_body.allocateTempScope(name="class_creation")
 
@@ -308,7 +305,7 @@ def buildClassNode3(provider, node, source_ref):
     if type_params_scope is not None:
         for type_param in node.type_params:
             type_var = type_params_scope.getVariableForAssignment(
-                variable_name=type_param.name
+                variable_name=mangleName(type_param.name, type_params_scope)
             )
             data = (type_param, type_var)
             type_variables.append(data)
@@ -488,6 +485,10 @@ def buildClassNode3(provider, node, source_ref):
 
             outer_body, return_statement = makeDeferredAnnotateFunctionBody(
                 provider=class_dict_creation_function,
+                ast_nodes=[
+                    ast_node
+                    for _, ast_node, _ in class_dict_creation_function.deferred_annotations
+                ],
                 source_ref=source_ref,
             )
 
@@ -719,20 +720,6 @@ def buildClassNode3(provider, node, source_ref):
     )
 
     class_dict_creation_function.setChildBody(body)
-
-    decorated_body = class_dict_creation_function
-
-    for decorator in buildNodeTuple(
-        provider, reversed(node.decorator_list), source_ref
-    ):
-        decorated_body = makeExpressionCall(
-            called=decorator,
-            args=makeExpressionMakeTuple(
-                elements=(decorated_body,), source_ref=source_ref
-            ),
-            kw=None,
-            source_ref=decorator.getSourceReference(),
-        )
 
     statements = new_statements
 
@@ -1015,19 +1002,21 @@ def buildClassNode3(provider, node, source_ref):
     if has_type_params:
         tmp_variables.append(tmp_type_params)
 
+    statements.append(
+        StatementReturn(
+            expression=class_dict_creation_function,
+            source_ref=source_ref,
+        )
+    )
+
+    class_try_finally = makeTryFinallyReleaseStatement(
+        provider=class_body,
+        tried=statements,
+        variables=tmp_variables,
+        source_ref=source_ref,
+    )
+
     if has_type_params:
-        tmp_class = class_body.allocateTempVariable(
-            temp_scope=temp_scope, name="class", temp_type="object"
-        )
-
-        statements.append(
-            makeStatementAssignmentVariable(
-                variable=tmp_class,
-                source=decorated_body,
-                source_ref=source_ref,
-            )
-        )
-
         type_variable_assignments = [
             makeStatementAssignmentVariable(
                 variable=type_param_var,
@@ -1040,61 +1029,34 @@ def buildClassNode3(provider, node, source_ref):
         type_params_scope.setChildBody(
             makeStatementsSequenceFromStatements(
                 type_variable_assignments,
-                makeTryFinallyReleaseStatement(
-                    provider=type_params_scope,
-                    tried=statements,
-                    variables=tmp_variables,
-                    source_ref=source_ref,
-                ),
-                makeTryFinallyReleaseStatement(
-                    provider=type_params_scope,
-                    tried=makeStatementsSequenceFromStatement(
-                        StatementReturn(
-                            expression=ExpressionTempVariableRef(
-                                variable=tmp_class, source_ref=source_ref
-                            ),
-                            source_ref=source_ref,
-                        )
-                    ),
-                    variables=[tmp_class],
-                    source_ref=source_ref,
-                ),
-            )
-        )
-
-        outline_body.setChildBody(
-            makeStatementsSequenceFromStatements(
-                StatementAssignmentVariableName(
-                    provider=provider,
-                    variable_name=mangleName(node.name, provider),
-                    source=type_params_scope,
-                    source_ref=source_ref,
-                ),
-                makeStatementReturnConstant(constant=None, source_ref=source_ref),
+                class_try_finally,
             )
         )
     else:
-        statements.append(
-            StatementAssignmentVariableName(
-                provider=provider,
-                variable_name=mangleName(node.name, provider),
-                source=decorated_body,
-                source_ref=source_ref,
-            )
+        class_body.setChildBody(
+            makeStatementsSequenceFromStatement(statement=class_try_finally)
         )
 
-        body = makeStatementsSequenceFromStatements(
-            makeTryFinallyReleaseStatement(
-                provider=outline_body,
-                tried=statements,
-                variables=tmp_variables,
-                source_ref=source_ref,
+    decorated_class = class_body
+
+    for decorator in buildNodeTuple(
+        provider, reversed(node.decorator_list), source_ref
+    ):
+        decorated_class = makeExpressionCall(
+            called=decorator,
+            args=makeExpressionMakeTuple(
+                elements=(decorated_class,), source_ref=source_ref
             ),
-            makeStatementReturnConstant(constant=None, source_ref=source_ref),
+            kw=None,
+            source_ref=decorator.getSourceReference(),
         )
-        outline_body.setChildBody(body)
 
-    return StatementExpressionOnly(expression=outline_body, source_ref=source_ref)
+    return StatementAssignmentVariableName(
+        provider=provider,
+        variable_name=mangleName(node.name, provider),
+        source=decorated_class,
+        source_ref=source_ref,
+    )
 
 
 # Note: This emulates "Python/bltinmodule.c/update_bases" function. We have it

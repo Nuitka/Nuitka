@@ -7,6 +7,7 @@
 #
 # pylint: disable=redefined-outer-name,used-before-assignment
 
+import sys
 from typing import (
     Callable,
     ParamSpec,
@@ -1017,6 +1018,1101 @@ for label, obj in (
 ):
     tp = obj.__type_params__[0]
     print("const tuple typevar:", label, repr(tp.__bound__), repr(tp.__constraints__))
+
+
+__X = "global___X"
+__A = "global___A"
+__loc = "global___loc"
+
+
+class GlobalPrivMeta(type):
+    meta_tag = "global_priv_meta"
+
+
+class OuterPrivMeta(type):
+    meta_tag = "outer_priv_meta"
+
+
+__Meta = GlobalPrivMeta
+
+
+class PrivAttrObj:
+    _PrivGenericTop__T = "Top_T_attr"
+    _Inner__T = "Inner_T_attr"
+    _OuterPrivMangle__attr = "Outer_attr"
+
+
+setattr(PrivAttrObj, "__attr", "plain_attr")
+setattr(PrivAttrObj, "__T", "plain_T_attr")
+
+
+class PrivGenericTop[__T, __U: list[__T], *__Ts, **__P](
+    list[__T],
+    KwCaptureBase,
+    kw=__T,
+    ts=__Ts,
+    p=__P,
+    ta=PrivAttrObj.__T,
+    a=PrivAttrObj.__attr,
+    lam=lambda: (__T, PrivAttrObj.__T, PrivAttrObj.__attr),
+    lam_args=lambda __T, __a: (__T, __a),
+):
+    x: __T
+    y = __T
+
+    def method(self, __a: __T) -> tuple[__T, __U, __Ts, __P]:
+        return (__T, __U, __Ts, __P, __a)
+
+    type InnerAlias[__V] = tuple[__T, __V]
+
+
+pt_t, pt_u, pt_ts, pt_p = PrivGenericTop.__type_params__
+print(
+    "private generic class top:",
+    (pt_t.__name__, pt_u.__name__, pt_ts.__name__, pt_p.__name__),
+    pt_u.__bound__.__args__[0] is pt_t,
+    PrivGenericTop.__orig_bases__[0].__args__[0] is pt_t,
+    PrivGenericTop.saved_kw["kw"] is pt_t,
+    PrivGenericTop.saved_kw["ts"] is pt_ts,
+    PrivGenericTop.saved_kw["p"] is pt_p,
+    PrivGenericTop.saved_kw["ta"],
+    PrivGenericTop.saved_kw["a"],
+    PrivGenericTop.saved_kw["lam"]() == (pt_t, "Top_T_attr", "plain_attr"),
+    PrivGenericTop.saved_kw["lam_args"].__code__.co_varnames,
+    PrivGenericTop.saved_kw["lam_args"](1, 2),
+    PrivGenericTop.__annotations__["x"] is pt_t,
+    PrivGenericTop.y is pt_t,
+    PrivGenericTop().method(7) == (pt_t, pt_u, pt_ts, pt_p, 7),
+    PrivGenericTop.InnerAlias.__value__.__args__[0] is pt_t,
+    PrivGenericTop.InnerAlias.__value__.__args__[1]
+    is PrivGenericTop.InnerAlias.__type_params__[0],
+)
+
+
+class _LeadPrivGeneric[__T](list[__T]):
+    x: __T
+    y = __T
+
+
+class ___[__T](list[__T]):
+    x: __T
+    y = __T
+
+
+class DunderParamGeneric[__T__](list[__T__]):
+    x: __T__
+    y = __T__
+
+
+print(
+    "private generic class underscore edge cases:",
+    _LeadPrivGeneric.__orig_bases__[0].__args__[0]
+    is _LeadPrivGeneric.__type_params__[0],
+    _LeadPrivGeneric.y is _LeadPrivGeneric.__type_params__[0],
+    _LeadPrivGeneric.__annotations__["x"] is _LeadPrivGeneric.__type_params__[0],
+    ___.__orig_bases__[0].__args__[0] is ___.__type_params__[0],
+    ___.y is ___.__type_params__[0],
+    ___.__annotations__["x"] is ___.__type_params__[0],
+    DunderParamGeneric.__orig_bases__[0].__args__[0]
+    is DunderParamGeneric.__type_params__[0],
+    DunderParamGeneric.y is DunderParamGeneric.__type_params__[0],
+    DunderParamGeneric.__annotations__["x"] is DunderParamGeneric.__type_params__[0],
+)
+
+
+class OuterPrivMangle:
+    __X = "outer_priv_X"
+    __Meta = OuterPrivMeta
+
+    def __dec(cls):
+        cls.decorated_by = "outer_priv_dec"
+        return cls
+
+    @__dec
+    class __Inner[__T: __X](
+        list[__T],
+        KwCaptureBase,
+        metaclass=__Meta,
+        kw=__T,
+        x=__X,
+        a=PrivAttrObj.__attr,
+        ta=PrivAttrObj.__T,
+    ):
+        x_ann: __T
+        y = __T
+
+        def get_t(self):
+            return __T
+
+    class InnerPublicParam[T](KwCaptureBase, x=__X, a=PrivAttrObj.__attr):
+        pass
+
+    class ___[__T](
+        list[__T],
+        KwCaptureBase,
+        x=__X,
+        a=PrivAttrObj.__attr,
+        t=__T,
+        ta=PrivAttrObj.__T,
+    ):
+        y = __T
+
+
+outer_inner = OuterPrivMangle._OuterPrivMangle__Inner
+(oi_t,) = outer_inner.__type_params__
+print(
+    "nested private generic class in outer class:",
+    outer_inner.__name__,
+    outer_inner.decorated_by,
+    type(outer_inner).meta_tag,
+    oi_t.__bound__,
+    outer_inner.__orig_bases__[0].__args__[0] is oi_t,
+    outer_inner.saved_kw["kw"] is oi_t,
+    outer_inner.saved_kw["x"],
+    outer_inner.saved_kw["a"],
+    outer_inner.saved_kw["ta"],
+    outer_inner.__annotations__["x_ann"] is oi_t,
+    outer_inner.y is oi_t,
+    outer_inner().get_t() is oi_t,
+    OuterPrivMangle.InnerPublicParam.saved_kw,
+    OuterPrivMangle.___.saved_kw["x"],
+    OuterPrivMangle.___.saved_kw["a"],
+    OuterPrivMangle.___.saved_kw["t"] is OuterPrivMangle.___.__type_params__[0],
+    OuterPrivMangle.___.saved_kw["ta"],
+    OuterPrivMangle.___.y is OuterPrivMangle.___.__type_params__[0],
+)
+
+
+class OuterPrivGen[__A]:
+    class InnerPrivGen[__B](KwCaptureBase, a=__A, b=__B):
+        pass
+
+    class InnerNonGen(KwCaptureBase, a=__A):
+        pass
+
+    class InnerSameName[__A](list[__A]):
+        y = __A
+
+
+print(
+    "nested generic classes with private params:",
+    OuterPrivGen.InnerPrivGen.saved_kw["a"],
+    OuterPrivGen.InnerPrivGen.saved_kw["b"]
+    is OuterPrivGen.InnerPrivGen.__type_params__[0],
+    OuterPrivGen.InnerNonGen.saved_kw["a"] is OuterPrivGen.__type_params__[0],
+    OuterPrivGen.InnerSameName.__orig_bases__[0].__args__[0]
+    is OuterPrivGen.InnerSameName.__type_params__[0],
+    OuterPrivGen.InnerSameName.y is OuterPrivGen.InnerSameName.__type_params__[0],
+    OuterPrivGen.InnerSameName.__type_params__[0]
+    is not OuterPrivGen.__type_params__[0],
+)
+
+
+class OuterMethodPrivGen:
+    def make(self):
+        __loc = "method_loc"
+
+        class Inner[__T](
+            KwCaptureBase,
+            loc=__loc,
+            t=__T,
+            comp=[__loc for _ in (1,)],
+            comp_t=[__T for _ in (1,)],
+        ):
+            y = __T
+
+        return Inner
+
+
+method_inner = OuterMethodPrivGen().make()
+(mi_t,) = method_inner.__type_params__
+print(
+    "generic class inside method private mangling:",
+    method_inner.saved_kw["loc"],
+    method_inner.saved_kw["t"] is mi_t,
+    method_inner.saved_kw["comp"],
+    method_inner.saved_kw["comp_t"] == [mi_t],
+    method_inner.y is mi_t,
+)
+
+
+class OuterPrivNoGlobal:
+    __OnlyOuter = "only_outer"
+
+    class InnerNonGen(KwCaptureBase, x=__OnlyOuter):
+        pass
+
+    try:
+
+        class InnerGenKw[T](KwCaptureBase, x=__OnlyOuter):
+            pass
+
+    except NameError as exc:
+        gen_kw_err = str(exc)
+
+    class InnerGenBound[T: __OnlyOuter]:
+        pass
+
+
+try:
+    _unused_bound = OuterPrivNoGlobal.InnerGenBound.__type_params__[0].__bound__
+except NameError as exc:
+    outer_priv_bound_err = str(exc)
+
+
+class OuterPrivGenNoGlobal[__OnlyA]:
+    try:
+
+        class InnerPrivGen[__B](KwCaptureBase, a=__OnlyA):
+            pass
+
+    except NameError as exc:
+        inner_err = str(exc)
+
+
+print(
+    "generic class private no-global NameErrors:",
+    OuterPrivNoGlobal.InnerNonGen.saved_kw["x"],
+    OuterPrivNoGlobal.gen_kw_err,
+    outer_priv_bound_err,
+    OuterPrivGenNoGlobal.inner_err,
+)
+
+
+class OuterPrivMethodAndAlias:
+    __OnlyAttr = "class_only_attr"
+    PubAttr = "class_pub_attr"
+
+    def method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr, c: PubAttr):
+        return (__T, a, b, c)
+
+    async def async_method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr):
+        return (__T, a, b)
+
+    type Alias[__T: __OnlyAttr] = tuple[__T, __OnlyAttr]
+
+
+(opma_m_t,) = OuterPrivMethodAndAlias.method.__type_params__
+(opma_am_t,) = OuterPrivMethodAndAlias.async_method.__type_params__
+(opma_a_t,) = OuterPrivMethodAndAlias.Alias.__type_params__
+print(
+    "generic method and alias private class attrs:",
+    opma_m_t.__bound__,
+    OuterPrivMethodAndAlias.method.__annotations__["a"] is opma_m_t,
+    OuterPrivMethodAndAlias.method.__annotations__["b"],
+    OuterPrivMethodAndAlias.method.__annotations__["c"],
+    OuterPrivMethodAndAlias().method(1, 2, 3) == (opma_m_t, 1, 2, 3),
+    opma_am_t.__bound__,
+    OuterPrivMethodAndAlias.async_method.__annotations__["a"] is opma_am_t,
+    OuterPrivMethodAndAlias.async_method.__annotations__["b"],
+    opma_a_t.__bound__,
+    OuterPrivMethodAndAlias.Alias.__value__ == tuple[opma_a_t, "class_only_attr"],
+)
+
+
+def makeClonedPrivGeneric(flag):
+    res = None
+    try:
+        if flag:
+            return res
+    finally:
+
+        class ClonedPrivGen[__T](list[__T], KwCaptureBase, kw=__T):
+            y = __T
+
+        res = ClonedPrivGen
+
+    return res
+
+
+cloned_priv_cls = makeClonedPrivGeneric(False)
+(cpg_t,) = cloned_priv_cls.__type_params__
+print(
+    "cloned private generic class in finally:",
+    cloned_priv_cls.__orig_bases__[0].__args__[0] is cpg_t,
+    cloned_priv_cls.saved_kw["kw"] is cpg_t,
+    cloned_priv_cls.y is cpg_t,
+)
+
+
+class SuperPep695Base:
+    def hello(self):
+        return "SuperPep695Base.hello"
+
+
+class SuperPep695Child(SuperPep695Base):
+    def run(self):
+        results = []
+
+        try:
+
+            class InnerKw[T](KwCaptureBase, s=super()):
+                pass
+
+            results.append(("class_kw", InnerKw.saved_kw))
+        except Exception as exc:
+            results.append(("class_kw", type(exc).__name__, str(exc)))
+
+        try:
+
+            class InnerKwComp[T](KwCaptureBase, s=[super() for _ in (1,)]):
+                pass
+
+            results.append(("class_kw_comp", InnerKwComp.saved_kw))
+        except Exception as exc:
+            results.append(("class_kw_comp", type(exc).__name__, str(exc)))
+
+        class InnerKwLambda[T](KwCaptureBase, f=lambda x: super()):
+            pass
+
+        results.append(("class_kw_lambda", InnerKwLambda.saved_kw["f"](self).hello()))
+
+        def inner_default[T](x=super(), *, y=super(), z=[c for c in super().hello()]):
+            return (x.hello(), y.hello(), len(z))
+
+        results.append(("func_default", inner_default()))
+
+        def make_dec(msg):
+            def dec(cls):
+                cls.dec_msg = msg
+                return cls
+
+            return dec
+
+        @make_dec(super().hello())
+        class InnerDec[T]:
+            pass
+
+        results.append(
+            ("class_dec_super", InnerDec.dec_msg, InnerDec.__type_params__[0].__name__)
+        )
+
+        if sys.version_info < (3, 14):
+            try:
+
+                def inner_bound[T: super()](x: T):
+                    return x
+
+                results.append(("func_bound", inner_bound.__type_params__[0].__bound__))
+            except Exception as exc:
+                results.append(("func_bound", type(exc).__name__, str(exc)))
+
+            try:
+
+                class InnerBound[T: super()]:
+                    pass
+
+                results.append(("class_bound", InnerBound.__type_params__[0].__bound__))
+            except Exception as exc:
+                results.append(("class_bound", type(exc).__name__, str(exc)))
+
+            try:
+
+                def inner_ann[T](x: super()):
+                    return x
+
+                results.append(("func_ann", inner_ann.__annotations__))
+            except Exception as exc:
+                results.append(("func_ann", type(exc).__name__, str(exc)))
+
+            try:
+                type LocalAlias[T: super()] = T
+                results.append(("alias_bound", LocalAlias.__type_params__[0].__bound__))
+            except Exception as exc:
+                results.append(("alias_bound", type(exc).__name__, str(exc)))
+
+            try:
+                type LocalAliasVal = super()
+                results.append(("alias_val", LocalAliasVal.__value__))
+            except Exception as exc:
+                results.append(("alias_val", type(exc).__name__, str(exc)))
+        else:
+
+            def inner_nongen_ann(x: super()):
+                return x
+
+            def inner_gen_ann[T](x: super()):
+                return x
+
+            def inner_bound[T: super()](x: T):
+                return x
+
+            class InnerBound[T: super()]:
+                pass
+
+            type LocalAlias[T: super()] = T
+            type LocalAliasVal = super()
+
+            for label, getter in (
+                ("nongen_ann_314", lambda: inner_nongen_ann.__annotations__),
+                ("gen_ann_314", lambda: inner_gen_ann.__annotations__),
+                ("func_bound_314", lambda: inner_bound.__type_params__[0].__bound__),
+                ("class_bound_314", lambda: InnerBound.__type_params__[0].__bound__),
+                ("alias_bound_314", lambda: LocalAlias.__type_params__[0].__bound__),
+                ("alias_val_314", lambda: LocalAliasVal.__value__),
+            ):
+                try:
+                    results.append((label, getter()))
+                except Exception as exc:
+                    results.append((label, type(exc).__name__, str(exc)))
+
+        return results
+
+
+print("super in PEP 695 scopes:", SuperPep695Child().run())
+
+
+ShadowT = "global_ShadowT"
+ShadowX = "global_ShadowX"
+ShadowGlob = "global_ShadowGlob"
+
+
+class ClassAttrShadowTypeParams:
+    ShadowT = int
+
+    def m[ShadowT](self, x: ShadowT) -> ShadowT:
+        return ShadowT
+
+    type A[ShadowT] = list[ShadowT]
+
+    def m2[ShadowT, U: list[ShadowT]](self):
+        return ShadowT, U
+
+    type A2[ShadowT, U: list[ShadowT]] = tuple[ShadowT, U]
+
+
+print(
+    "class attr shadows type params:",
+    ClassAttrShadowTypeParams.m.__annotations__,
+    ClassAttrShadowTypeParams().m(1) is ClassAttrShadowTypeParams.m.__type_params__[0],
+    ClassAttrShadowTypeParams.A.__value__,
+    ClassAttrShadowTypeParams.m2.__type_params__[1].__bound__,
+    ClassAttrShadowTypeParams.A2.__type_params__[1].__bound__,
+    ClassAttrShadowTypeParams.A2.__value__,
+)
+
+
+class ClassAttrShadowDeleted:
+    ShadowT = int
+
+    def m[ShadowT](self, x: ShadowT):
+        return ShadowT
+
+    type A[ShadowT] = list[ShadowT]
+
+    def m2[ShadowT, U: list[ShadowT]](self):
+        return ShadowT, U
+
+
+del ClassAttrShadowDeleted.ShadowT
+print(
+    "class attr shadow after del:",
+    ClassAttrShadowDeleted.m.__annotations__["x"],
+    ClassAttrShadowDeleted.A.__value__,
+    ClassAttrShadowDeleted.m2.__type_params__[1].__bound__,
+)
+
+
+class ClassAttrShadowDelInBody:
+    ShadowT = int
+    del ShadowT
+
+    def m[ShadowT](self, x: ShadowT):
+        return ShadowT
+
+    type A[ShadowT] = list[ShadowT]
+
+
+print(
+    "class attr shadow del in body:",
+    ClassAttrShadowDelInBody.m.__annotations__["x"],
+    ClassAttrShadowDelInBody.A.__value__,
+)
+
+
+class ClassAttrDefinedAfter:
+    def m[ShadowT](self, x: ShadowT):
+        return ShadowT
+
+    type A[ShadowT] = list[ShadowT]
+    ShadowT = int
+
+
+print(
+    "class attr defined after:",
+    ClassAttrDefinedAfter.m.__annotations__["x"],
+    ClassAttrDefinedAfter.A.__value__,
+)
+
+
+class GenericClassAttrShadow[ShadowT]:
+    ShadowT = int
+    x: ShadowT
+    type A = list[ShadowT]
+
+    def m(self, a: ShadowT):
+        return ShadowT
+
+    def gm[U: list[ShadowT]](self):
+        return ShadowT
+
+
+print(
+    "generic class attr shadow:",
+    GenericClassAttrShadow.__annotations__,
+    GenericClassAttrShadow.A.__value__,
+    GenericClassAttrShadow.m.__annotations__,
+    GenericClassAttrShadow().m(1) is GenericClassAttrShadow.__type_params__[0],
+    GenericClassAttrShadow.gm.__type_params__[0].__bound__,
+)
+
+
+class DynamicClassAttrShadow[ShadowT]:
+    x: ShadowT
+    type A = list[ShadowT]
+
+    def m(self, a: ShadowT):
+        return ShadowT
+
+
+DynamicClassAttrShadow.ShadowT = float
+
+
+class DynamicMethodAndAliasShadow:
+    def m[ShadowT](self, x: ShadowT):
+        return ShadowT
+
+    type A[ShadowT] = list[ShadowT]
+
+
+DynamicMethodAndAliasShadow.ShadowT = float
+print(
+    "dynamic class attr shadow:",
+    DynamicClassAttrShadow.__annotations__,
+    DynamicClassAttrShadow.A.__value__,
+    DynamicClassAttrShadow.m.__annotations__,
+    DynamicMethodAndAliasShadow.m.__annotations__,
+    DynamicMethodAndAliasShadow.A.__value__,
+)
+
+
+def outerClosureShadowing():
+    ShadowX = "closure_ShadowX"
+
+    class BoundShadow:
+        ShadowX = "class_ShadowX"
+        x: ShadowX
+        type A = ShadowX
+
+        def m[U: ShadowX](self, a: ShadowX):
+            return ShadowX
+
+    class BoundDelShadow:
+        ShadowX = "class_ShadowX"
+        x: ShadowX
+        type A = ShadowX
+
+        def m[U: ShadowX](self, a: ShadowX):
+            return ShadowX
+
+    del BoundDelShadow.ShadowX
+
+    class DynClosureShadow:
+        x: ShadowX
+        type A = ShadowX
+
+        def m(self, a: ShadowX):
+            return ShadowX
+
+    DynClosureShadow.ShadowX = "dyn_ShadowX"
+
+    if False:
+        UnboundClosureX = 1
+
+    class UnboundFallbackShadow:
+        type A = UnboundClosureX
+        type B = UnboundClosureX
+
+    UnboundFallbackShadow.UnboundClosureX = 42
+    v_present = UnboundFallbackShadow.A.__value__
+    del UnboundFallbackShadow.UnboundClosureX
+    try:
+        v_missing = UnboundFallbackShadow.B.__value__
+    except NameError as exc:
+        v_missing = ("NameError", str(exc))
+
+    return BoundShadow, BoundDelShadow, DynClosureShadow, v_present, v_missing
+
+
+bs, bds, dcs, u_present, u_missing = outerClosureShadowing()
+print(
+    "outer closure shadowing:",
+    bs.__annotations__,
+    bs.A.__value__,
+    bs.m.__type_params__[0].__bound__,
+    bs.m.__annotations__,
+    bs().m(1),
+    bds.__annotations__,
+    bds.A.__value__,
+    bds.m.__type_params__[0].__bound__,
+    bds.m.__annotations__,
+    bds().m(1),
+    dcs.__annotations__,
+    dcs.A.__value__,
+    dcs.m.__annotations__,
+    u_present,
+    u_missing,
+)
+
+
+def globalAndNonlocalInClassDeferred():
+    ShadowGlob = "closure_ShadowGlob"
+    ShadowNL = "closure_ShadowNL"
+
+    class WithGlobal:
+        global ShadowGlob
+        type A = ShadowGlob
+        type B[ShadowGlob] = ShadowGlob
+
+    WithGlobal.ShadowGlob = "dyn_WithGlobal"
+
+    class WithNonlocal:
+        nonlocal ShadowNL
+        type A = ShadowNL
+        type B[ShadowNL] = ShadowNL
+
+    val_nl_before = (
+        WithNonlocal.A.__value__,
+        WithNonlocal.B.__value__ is WithNonlocal.B.__type_params__[0],
+    )
+
+    class WithNonlocalDyn:
+        nonlocal ShadowNL
+        type A = ShadowNL
+        type B[ShadowNL] = ShadowNL
+
+    WithNonlocalDyn.ShadowNL = "dyn_WithNonlocal"
+
+    return (
+        WithGlobal.A.__value__,
+        WithGlobal.B.__value__,
+        val_nl_before,
+        WithNonlocalDyn.A.__value__,
+        WithNonlocalDyn.B.__value__,
+    )
+
+
+print("global/nonlocal in class deferred:", globalAndNonlocalInClassDeferred())
+
+
+__class__ = "global___class__"
+
+
+class DeferredDunderClassImplicit:
+    type A = __class__
+    x: __class__
+
+
+class DeferredDunderClassBound:
+    __class__ = 123
+    type A = __class__
+    x: __class__
+
+
+class DeferredDunderClassDeleted:
+    __class__ = 123
+    del __class__
+    type A = __class__
+    x: __class__
+
+
+print(
+    "deferred __class__ shadowing:",
+    DeferredDunderClassImplicit.A.__value__ is DeferredDunderClassImplicit,
+    DeferredDunderClassImplicit.__annotations__,
+    DeferredDunderClassBound.A.__value__,
+    DeferredDunderClassBound.__annotations__,
+    DeferredDunderClassDeleted.A.__value__,
+    DeferredDunderClassDeleted.__annotations__,
+)
+
+
+class OuterShadowNestedBound:
+    ShadowT = int
+
+    class InnerSelf[ShadowT: ShadowT]:
+        pass
+
+    class InnerOther[ShadowT, U: ShadowT]:
+        pass
+
+
+class OuterDynNestedBound:
+    class Inner[ShadowT, U: list[ShadowT]]:
+        pass
+
+
+OuterDynNestedBound.ShadowT = float
+print(
+    "outer class shadows nested TypeVar bound:",
+    OuterShadowNestedBound.InnerSelf.__type_params__[0].__bound__,
+    OuterShadowNestedBound.InnerOther.__type_params__[1].__bound__,
+    OuterDynNestedBound.Inner.__type_params__[1].__bound__,
+)
+
+
+class PrivClassAttrShadow:
+    __T = int
+    type A[__T] = list[__T]
+
+    def m[__T](self, x: __T):
+        return __T
+
+
+print(
+    "private class attr shadows private type param:",
+    PrivClassAttrShadow.A.__value__,
+    PrivClassAttrShadow.m.__annotations__,
+    PrivClassAttrShadow().m(1) is PrivClassAttrShadow.m.__type_params__[0],
+)
+
+
+def testClassDecoratorOrderAndScope():
+    events = []
+
+    def makeDec(name):
+        events.append("dec_expr:" + name)
+
+        def dec(cls):
+            events.append("dec_apply:" + name)
+            cls.decs = getattr(cls, "decs", []) + [name]
+            return cls
+
+        return dec
+
+    class OrderMeta(type):
+        @classmethod
+        def __prepare__(mcls, name, bases, **kw):
+            events.append("prepare:" + name)
+            return {}
+
+        def __new__(mcls, name, bases, ns, **kw):
+            events.append("new:" + name)
+            return super().__new__(mcls, name, bases, ns)
+
+    class DummyOrderBase:
+        pass
+
+    def getBase(label):
+        events.append("base:" + label)
+        return DummyOrderBase
+
+    def getMeta(label):
+        events.append("meta:" + label)
+        return OrderMeta
+
+    def getKw(label):
+        events.append("kw:" + label)
+        return label
+
+    @makeDec("g1")
+    @makeDec("g2")
+    class DecOrderGen[T](getBase("g"), metaclass=getMeta("g"), k=getKw("g")):
+        events.append("body:g")
+        tp = T
+
+    events_gen = list(events)
+    events.clear()
+
+    @makeDec("p1")
+    @makeDec("p2")
+    class DecOrderPlain(getBase("p"), metaclass=getMeta("p"), k=getKw("p")):
+        events.append("body:p")
+
+    events_plain = list(events)
+
+    T = "outer_dec_T"
+
+    def captureDec(val):
+        def dec(cls):
+            cls.captured = val
+            return cls
+
+        return dec
+
+    @captureDec(T)
+    class DecOuterScope[T]:
+        body_t = T
+
+    class SimpleAwaitable:
+        def __init__(self, value):
+            self.value = value
+
+        def __await__(self):
+            if False:
+                yield None
+            return self.value
+
+    async def asyncDecGen():
+        @(await SimpleAwaitable(captureDec("awaited_dec")))
+        class AsyncDecCls[T]:
+            body_t = T
+
+        return AsyncDecCls
+
+    coro = asyncDecGen()
+    try:
+        coro.send(None)
+    except StopIteration as stop:
+        async_cls = stop.value
+
+    def genDecGen():
+        @(yield "need_dec")
+        class YieldDecCls[T]:
+            body_t = T
+
+        return YieldDecCls
+
+    gen = genDecGen()
+    yielded = next(gen)
+    try:
+        gen.send(captureDec("yielded_dec"))
+    except StopIteration as stop:
+        yield_cls = stop.value
+
+    return (
+        events_gen,
+        DecOrderGen.decs,
+        DecOrderGen.tp is DecOrderGen.__type_params__[0],
+        events_plain,
+        DecOrderPlain.decs,
+        DecOuterScope.captured,
+        DecOuterScope.body_t is DecOuterScope.__type_params__[0],
+        async_cls.captured,
+        async_cls.body_t is async_cls.__type_params__[0],
+        yielded,
+        yield_cls.captured,
+        yield_cls.body_t is yield_cls.__type_params__[0],
+    )
+
+
+print("class decorator order and scope:", testClassDecoratorOrderAndScope())
+
+
+ClassGlobX = "global_ClassGlobX"
+
+
+class ClassGlobalInTypeParams:
+    global ClassGlobX
+    locals()["ClassGlobX"] = "dict_ClassGlobX"
+
+    class Inner[T](KwCaptureBase, x=ClassGlobX):
+        pass
+
+    class InnerShadow[ClassGlobX](KwCaptureBase, x=ClassGlobX):
+        body = ClassGlobX
+
+    def m_other[T](self, a: ClassGlobX):
+        return T
+
+    def m_shadow[ClassGlobX](self, a: ClassGlobX):
+        return ClassGlobX
+
+
+class ClassGlobalNoDict:
+    global ClassGlobX
+
+    class InnerShadow[ClassGlobX](KwCaptureBase, x=ClassGlobX):
+        body = ClassGlobX
+
+    def m_shadow[ClassGlobX](self, a: ClassGlobX):
+        return ClassGlobX
+
+
+print(
+    "class global in type params:",
+    ClassGlobalInTypeParams.Inner.saved_kw["x"],
+    ClassGlobalInTypeParams.InnerShadow.saved_kw["x"],
+    ClassGlobalInTypeParams.InnerShadow.body
+    is ClassGlobalInTypeParams.InnerShadow.__type_params__[0],
+    ClassGlobalInTypeParams.m_other.__annotations__["a"],
+    ClassGlobalInTypeParams.m_shadow.__annotations__["a"],
+    ClassGlobalNoDict.InnerShadow.saved_kw["x"]
+    is ClassGlobalNoDict.InnerShadow.__type_params__[0],
+    ClassGlobalNoDict.m_shadow.__annotations__["a"]
+    is ClassGlobalNoDict.m_shadow.__type_params__[0],
+    ClassGlobalNoDict.m_shadow.__annotations__["a"],
+)
+
+
+if sys.version_info >= (3, 14):
+    import annotationlib
+    import inspect
+
+    def checkEvalFn(label, fn, check_value=True):
+        try:
+            sig = str(inspect.signature(fn))
+        except ValueError as e:
+            # CPython 3.14.0 through 3.14.6 reject the hidden '.format' parameter
+            # name of compiler-generated evaluators here, see gh-151665.
+            sig = "ValueError: %s" % (e,)
+
+        defaults = fn.__defaults__
+        if check_value:
+            val0 = fn()
+            val1 = fn(annotationlib.Format.VALUE)
+            val_call = annotationlib.call_evaluate_function(
+                fn, annotationlib.Format.VALUE
+            )
+            val_info = (val0 == val1 == val_call, repr(val0))
+        else:
+            val_info = "skipped"
+
+        try:
+            fn(3)
+            fmt3 = "no-error"
+        except NotImplementedError:
+            fmt3 = "NotImplementedError"
+
+        fwd = repr(
+            annotationlib.call_evaluate_function(fn, annotationlib.Format.FORWARDREF)
+        )
+        as_str = annotationlib.call_evaluate_function(fn, annotationlib.Format.STRING)
+        print(
+            "pep749 eval:",
+            label,
+            fn.__name__,
+            fn.__qualname__,
+            sig,
+            defaults,
+            fmt3,
+            val_info,
+            fwd,
+            repr(as_str),
+        )
+
+    type Pep749Plain = list[int]
+    type Pep749Gen[T: list[T], U: (int, str)] = dict[T, U]
+    type Pep749Forward[T: UndefBound, U: (UndefC1, UndefC2)] = dict[T, UndefVal]
+    type Pep749Tree[T] = T | list[Pep749Tree[T]]
+
+    class Pep749ClassScope:
+        LocalT = int
+        type Alias[T] = list[LocalT]
+        type AliasShadow[LocalT] = list[LocalT]
+
+        def m[T: list[LocalT], U: (LocalT, str)](self, x: T, y: LocalT) -> U:
+            return x
+
+    checkEvalFn("plain", Pep749Plain.evaluate_value)
+    checkEvalFn("gen_val", Pep749Gen.evaluate_value)
+    checkEvalFn("gen_bound", Pep749Gen.__type_params__[0].evaluate_bound)
+    checkEvalFn("gen_constraints", Pep749Gen.__type_params__[1].evaluate_constraints)
+    checkEvalFn("fwd_val", Pep749Forward.evaluate_value, check_value=False)
+    checkEvalFn(
+        "fwd_bound",
+        Pep749Forward.__type_params__[0].evaluate_bound,
+        check_value=False,
+    )
+    checkEvalFn(
+        "fwd_constraints",
+        Pep749Forward.__type_params__[1].evaluate_constraints,
+        check_value=False,
+    )
+    checkEvalFn("tree", Pep749Tree.evaluate_value)
+    checkEvalFn("cls_alias", Pep749ClassScope.Alias.evaluate_value)
+    checkEvalFn("cls_alias_shadow", Pep749ClassScope.AliasShadow.evaluate_value)
+    checkEvalFn("cls_m_bound", Pep749ClassScope.m.__type_params__[0].evaluate_bound)
+    checkEvalFn(
+        "cls_m_constraints",
+        Pep749ClassScope.m.__type_params__[1].evaluate_constraints,
+    )
+
+    class StrFmtGeneric[T]:
+        x: T
+        y: list[T]
+        z: UndefClassAnn
+
+        def m(self, a: T, b: UndefMethodAnn) -> list[T]:
+            return [a]
+
+    class StrFmtShadow[T]:
+        T = int
+        x: T
+
+        def m[U](self, a: T, b: U) -> dict[T, U]:
+            return {a: b}
+
+    def makeStrFmtClosure():
+        OuterAnn = int
+
+        class StrFmtClosureCls:
+            x: OuterAnn
+            y: UndefOuter
+
+            def m(self, a: OuterAnn, b: UndefOuter):
+                return a
+
+        return StrFmtClosureCls
+
+    StrFmtClosure = makeStrFmtClosure()
+    for label, target in (
+        ("gen_cls", StrFmtGeneric),
+        ("gen_m", StrFmtGeneric.m),
+        ("shadow_cls", StrFmtShadow),
+        ("shadow_m", StrFmtShadow.m),
+        ("closure_cls", StrFmtClosure),
+        ("closure_m", StrFmtClosure.m),
+    ):
+        print(
+            "annotationlib string/fwd:",
+            label,
+            annotationlib.get_annotations(target, format=annotationlib.Format.STRING),
+            annotationlib.get_annotations(
+                target, format=annotationlib.Format.FORWARDREF
+            ),
+        )
+
+
+if sys.version_info >= (3, 15):
+    type ModQualAlias[T] = list[T]
+
+    class QualnameAliasHolder:
+        type Pub = int
+        type PubGen[T] = list[T]
+        type __Priv = int
+        type __PrivGen[T] = list[T]
+
+        global GlobalQualAliasInClass
+        type GlobalQualAliasInClass = int
+
+    def makeFuncQualAliases():
+        type LocalAlias[T] = list[T]
+
+        class Inner:
+            type __Priv = str
+
+        return LocalAlias, Inner._Inner__Priv
+
+    local_qual_alias, inner_priv_alias = makeFuncQualAliases()
+    for label, alias in (
+        ("mod", ModQualAlias),
+        ("pub", QualnameAliasHolder.Pub),
+        ("pub_gen", QualnameAliasHolder.PubGen),
+        ("priv", QualnameAliasHolder._QualnameAliasHolder__Priv),
+        ("priv_gen", QualnameAliasHolder._QualnameAliasHolder__PrivGen),
+        ("global_in_cls", GlobalQualAliasInClass),
+        ("func_local", local_qual_alias),
+        ("func_inner_priv", inner_priv_alias),
+    ):
+        print(
+            "type alias qualname 3.15:",
+            label,
+            alias.__name__,
+            alias.__qualname__,
+            alias.evaluate_value.__name__,
+            alias.evaluate_value.__qualname__,
+        )
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
