@@ -91,6 +91,18 @@ def main():
                     )
                     continue
 
+            # CPython 3.12.0 through 3.12.2 raise a SystemError while compiling
+            # class-scope inlined comprehensions that reference `__class__`,
+            # see gh-114828, fixed in 3.12.3.
+            if (3, 12, 0) <= python_version < (3, 12, 3):
+                if filename == "BuiltinSuperTest_3.py":
+                    reportSkip(
+                        "CPython 3.12.0 through 3.12.2 cannot compile this, see gh-114828",
+                        ".",
+                        filename,
+                    )
+                    continue
+
             if "Wip" in filename:
                 reportSkip("Test not for automatic execution.", ".", filename)
                 continue
