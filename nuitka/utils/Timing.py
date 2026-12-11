@@ -19,6 +19,14 @@ has_perf_counters = hasPerfProfilingSupport()
 
 
 class StopWatchWallClockBase(object):
+    """Single-use stopwatch with optional Linux hardware performance counters.
+
+    Notes:
+        When 'use_perf_counters' is enabled, 'end' / 'stop' stops, reads, and
+        closes the underlying counter file descriptors; call 'getPerfCounters'
+        only after stopping (or call 'close' on abort before 'end').
+    """
+
     __slots__ = ("start_time", "end_time", "perf_counters")
 
     # For overload
@@ -54,6 +62,7 @@ class StopWatchWallClockBase(object):
             return self.timer() - self.start_time
 
     def getPerfCounters(self):
+        """Return '(instr_count, cycle_count)' after 'end', or '(None, None)'."""
         if self.perf_counters is not None:
             return self.perf_counters.getValues()
         else:
@@ -69,9 +78,14 @@ class StopWatchProcessClock(StopWatchWallClockBase):
 
 
 class TimerReport(object):
-    """Timer that reports how long things took.
+    """Context manager that measures and optionally logs elapsed time.
 
-    Mostly intended as a wrapper for external process calls.
+    Args:
+        include_sleep_time: Use wall-clock time when 'True', process CPU time
+            when 'False'.
+        use_perf_counters: Opt-in Linux hardware performance counter capture
+            (default 'False'). When enabled, call 'getPerfCounters' on the
+            yielded stopwatch only after exiting the 'with' block.
     """
 
     __slots__ = (
@@ -168,9 +182,10 @@ def withProfiling(name, logger, enabled):
         pr = cProfile.Profile(timer=process_time)
         pr.enable()
 
-        yield
-
-        pr.disable()
+        try:
+            yield
+        finally:
+            pr.disable()
 
         s = StringIO()
         ps = pstats.Stats(pr, stream=s).sort_stats("cumulative")

@@ -3,8 +3,9 @@
 
 """Tools for profiling.
 
-Currently using perf kernel interface for native Linux are the only thing exposed,
-they don't work inside of containers though, or with default security settings.
+Currently using the Linux 'perf_event_open' kernel interface. On Linux this
+requires sufficiently relaxed 'kernel.perf_event_paranoid' settings (or
+'CAP_PERFMON' / privileged access inside containers).
 
 Execute that setting permanent weaker:
 echo 'kernel.perf_event_paranoid = 1' | sudo tee /etc/sysctl.d/99-nuitka-perf.conf
@@ -30,6 +31,7 @@ if not isLinux():
 else:
     import ctypes
     import ctypes.util
+    import errno
     import fcntl  # Linux only, pylint: disable=I0021,import-error
     import os
     import platform
@@ -80,10 +82,8 @@ else:
         global _syscall, _syscall_initialized  # pylint: disable=global-statement
 
         if not _syscall_initialized:
-            _syscall_initialized = True
-
             try:
-                libc = ctypes.CDLL(None, use_errno=True)
+                libc = ctypes.CDLL(None)
             except OSError:
                 libc = None
 
@@ -94,7 +94,7 @@ else:
 
                 if libc_name is not None:
                     try:
-                        libc = ctypes.CDLL(libc_name, use_errno=True)
+                        libc = ctypes.CDLL(libc_name)
                     except OSError:
                         libc = None
 
@@ -105,9 +105,14 @@ else:
                 syscall.restype = ctypes.c_long
                 _syscall = syscall
 
+            _syscall_initialized = True
+
         return _syscall
 
     def getPerfFileHandle(config, group_fd=-1, read_format=0):
+        if SYS_perf_event_open is None:
+            return None
+
         syscall = _getLibcSyscall()
         if syscall is None:
             return None
@@ -201,6 +206,8 @@ else:
         """
 
         def __init__(self, config, group_fd=-1, read_format=0):
+            self.fd = None
+
             if type(config) is tuple:
                 for c in config:
                     self.fd = getPerfFileHandle(
@@ -231,15 +238,37 @@ else:
 
         def read(self):
             assert self.fd is not None
-            count_bytes = os.read(self.fd, 8)
+
+            while True:
+                try:
+                    count_bytes = os.read(self.fd, 8)
+                except OSError as e:
+                    if e.errno == errno.EINTR:
+                        continue
+                    raise
+
+                break
+
+            assert len(count_bytes) == 8, len(count_bytes)
             return struct.unpack("Q", count_bytes)[0]
 
         def close(self):
             if self.fd is not None:
-                os.close(self.fd)
-                self.fd = None
+                fd = self.fd
+                try:
+                    os.close(fd)
+                finally:
+                    self.fd = None
 
     class PerfCounters(object):
+        """Grouped Linux hardware instruction and cycle performance counters.
+
+        Notes:
+            Call 'start' before the measured region, 'stop' to disable, capture
+            counts, and close both file descriptors (idempotent), and then
+            'getValues' to retrieve the '(instr_count, cycle_count)' tuple.
+        """
+
         def __init__(self):
             self.instr_counter = PerfCounter(
                 config=PERF_COUNT_HW_INSTRUCTIONS,
@@ -277,11 +306,15 @@ else:
                 self.close()
 
         def close(self):
-            self.instr_counter.close()
-            self.cycle_counter.close()
+            try:
+                self.instr_counter.close()
+            finally:
+                self.cycle_counter.close()
 
         def getValues(self):
-            assert self.instr_count is not None and self.cycle_count is not None
+            assert (
+                self.instr_count is not None and self.cycle_count is not None
+            ), "must call 'stop' before 'getValues'"
             return self.instr_count, self.cycle_count
 
 
