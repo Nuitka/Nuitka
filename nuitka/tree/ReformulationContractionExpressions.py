@@ -231,7 +231,7 @@ def _buildGeneratorExpressionOuterBody(
         source_ref=source_ref,
     )
 
-    if python_version >= 0x3F0 and code_body.hasFlag("has_super"):
+    if python_version >= 0x3F0:
         # CPython 3.15 passes the outermost iterable as '.0' and invokes
         # GET_ITER/GET_AITER inside '<genexpr>' before RETURN_GENERATOR, so
         # '.0' holds the iterable rather than its iterator.
