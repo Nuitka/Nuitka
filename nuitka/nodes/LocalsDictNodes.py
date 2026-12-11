@@ -553,13 +553,6 @@ class ExpressionClassMappingVariableRefOrFallback(
         return True
 
 
-# TODO: Why is this unused.
-class ExpressionLocalsMappingVariableRefOrFallback(
-    ExpressionLocalsVariableRefOrFallback
-):
-    kind = "EXPRESSION_LOCALS_MAPPING_VARIABLE_REF_OR_FALLBACK"
-
-
 class ExpressionLocalsVariableRef(ExpressionBase):
     kind = "EXPRESSION_LOCALS_VARIABLE_REF"
 
