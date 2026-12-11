@@ -274,8 +274,17 @@ runner_script_template = """\
 # -*- coding: utf-8 -*-
 # Launcher for Nuitka
 
-import %(package_name)s
-%(package_name)s.%(function_name)s()
+import sys
+
+if __name__ == "__main__":
+    for _suffix in ("-script.pyw", "-script.py", ".exe"):
+        if sys.argv[0].lower().endswith(_suffix):
+            sys.argv[0] = sys.argv[0][: -len(_suffix)]
+            break
+
+    import %(package_name)s
+
+    sys.exit(%(package_name)s.%(function_name)s())
 """
 
 
