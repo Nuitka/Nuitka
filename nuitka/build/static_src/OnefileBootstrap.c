@@ -129,6 +129,10 @@
 #include "HelpersConsole.c"
 #endif
 
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+#include "HelpersCrashDialogs.c"
+#endif
+
 // For tracing outputs if enabled at compile time.
 #include "nuitka/tracing.h"
 
@@ -1547,6 +1551,11 @@ static void restrictOnefileBootstrapDllSearchOrder(void) {
 
 #ifdef _NUITKA_WINMAIN_ENTRY_POINT
 int __stdcall wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, wchar_t *lpCmdLine, int nCmdShow) {
+    NUITKA_UNREFERENCED_PARAMETER(hInstance);
+    NUITKA_UNREFERENCED_PARAMETER(hPrevInstance);
+    NUITKA_UNREFERENCED_PARAMETER(lpCmdLine);
+    NUITKA_UNREFERENCED_PARAMETER(nCmdShow);
+
     int argc = __argc;
     wchar_t **argv = __wargv;
 
@@ -1558,6 +1567,10 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+#endif
+
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+    bool windows_crash_dialogs_disabled = disableWindowsCrashDialogs();
 #endif
 
 #if defined(_WIN32)
@@ -1581,6 +1594,12 @@ int main(int argc, char **argv) {
     // even output traces.
 #if defined(_WIN32) && defined(_NUITKA_ATTACH_CONSOLE_WINDOW)
     inheritAttachedConsole();
+#endif
+
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+    if (windows_crash_dialogs_disabled) {
+        setLoadedCrtReportFilesToStderr();
+    }
 #endif
 
     // NUITKA_ONEFILE_INIT_EARLY(argc, argv);
