@@ -332,8 +332,9 @@ def _makeFunctionCreationWithTypeParams(
     annotations,
     source_ref,
 ):
-    if kw_defaults is not None and kw_defaults.isExpressionConstantDictEmptyRef():
-        kw_defaults = None
+    assert (
+        kw_defaults is None or not kw_defaults.isExpressionConstantDictEmptyRef()
+    ), kw_defaults
 
     type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
 
@@ -767,15 +768,12 @@ def buildParameterKwDefaults(provider, node, function_body, source_ref):
                     keys.append(kw_only_name)
                     values.append(buildNode(provider, kw_default, source_ref))
 
-            kw_defaults = makeDictCreationOrConstant2(
-                keys=keys, values=values, source_ref=source_ref
-            )
-        else:
-            kw_defaults = None
-    else:
-        kw_defaults = None
+            if keys:
+                return makeDictCreationOrConstant2(
+                    keys=keys, values=values, source_ref=source_ref
+                )
 
-    return kw_defaults
+    return None
 
 
 # The "python_source" flag marks functions that are generated from Python

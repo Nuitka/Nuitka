@@ -9,6 +9,7 @@ own anything by themselves. It's just a way of having try/finally for the
 expressions, or multiple returns, without running in a too different context.
 """
 
+from nuitka.__past__ import basestring
 from nuitka.ModuleRegistry import addUsedModule
 from nuitka.tree.Extractions import (
     getClonedProvider,
@@ -513,6 +514,43 @@ class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
             result["type_param_mangling"] = self.type_param_mangling
 
         return result
+
+    def getDetailsForDisplay(self):
+        result = ExpressionOutlineFunctionBase.getDetailsForDisplay(self)
+
+        if self.flags:
+            result["flags"] = ",".join(sorted(self.flags))
+
+        if self.type_param_mangling is not None:
+            class_name, type_param_names = self.type_param_mangling
+            result["type_param_mangling"] = "%s:%s" % (
+                class_name,
+                ",".join(sorted(type_param_names)),
+            )
+
+        return result
+
+    @classmethod
+    def fromXML(cls, provider, source_ref, **args):
+        if "flags" in args and isinstance(args["flags"], basestring):
+            args["flags"] = (
+                frozenset(args["flags"].split(",")) if args["flags"] else None
+            )
+
+        if "type_param_mangling" in args and isinstance(
+            args["type_param_mangling"], basestring
+        ):
+            class_name, type_param_names = args["type_param_mangling"].split(":", 1)
+            args["type_param_mangling"] = (
+                class_name,
+                (
+                    frozenset(type_param_names.split(","))
+                    if type_param_names
+                    else frozenset()
+                ),
+            )
+
+        return cls(provider=provider, source_ref=source_ref, **args)
 
     def getChildQualname(self, function_name):
         return self.provider.getChildQualname(function_name)

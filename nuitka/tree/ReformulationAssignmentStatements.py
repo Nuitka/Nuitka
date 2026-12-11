@@ -3,6 +3,9 @@
 
 """Reformulation of assignment statements."""
 
+import ast
+import opcode
+
 from nuitka.nodes.AttributeNodes import (
     StatementAssignmentAttribute,
     StatementDelAttribute,
@@ -83,6 +86,7 @@ from nuitka.options.Experimental import isExperimental
 from nuitka.plugins.Hooks import decideNeedsFrameLocalsProxy
 from nuitka.PythonVersions import python_version
 from nuitka.specs.ParameterSpecs import ParameterSpec
+from nuitka.utils.Utils import withWarningRemoved
 
 from .FutureSpecState import getFutureSpec
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
@@ -1272,21 +1276,68 @@ def buildNamedExprNode(provider, node, source_ref):
     return outline_body
 
 
-def _isConstantTupleNode(node):
-    """Check if a node is a tuple that CPython before 3.14 considers constant.
-
-    Notes:
-        Before Python 3.14, CPython's AST optimizer folds tuples with only
-        constant elements into constants. For a type variable bound this means
-        the tuple is a bound and not a constraints specification.
-    """
-
+def _isLiteralConstantTupleNode(node):
     if getKind(node) != "Tuple":
         return False
 
     return all(
-        getKind(element) == "Constant" or _isConstantTupleNode(element)
+        getKind(element) == "Constant" or _isLiteralConstantTupleNode(element)
         for element in node.elts
+    )
+
+
+def _isFoldableConstantExprNode(node):
+    kind = getKind(node)
+
+    if kind == "Constant":
+        return True
+    elif kind == "Tuple":
+        return all(_isFoldableConstantExprNode(element) for element in node.elts)
+    elif kind == "UnaryOp":
+        return _isFoldableConstantExprNode(node.operand)
+    elif kind == "BinOp":
+        return _isFoldableConstantExprNode(node.left) and _isFoldableConstantExprNode(
+            node.right
+        )
+    elif kind == "Subscript":
+        return _isFoldableConstantExprNode(node.value) and _isFoldableConstantExprNode(
+            node.slice
+        )
+    else:
+        return False
+
+
+def _isConstantTupleNode(node):
+    """Check if a node is a tuple that CPython before 3.14 considers constant.
+
+    Notes:
+        Before Python 3.14, CPython's AST optimizer folds tuples whose elements
+        all fold to constants (including unary, binary, and subscript ops) into
+        a single constant tuple. For a type variable bound this means the tuple
+        is a bound and not a constraints specification.
+    """
+    assert 0x3C0 <= python_version < 0x3E0
+
+    if getKind(node) != "Tuple":
+        return False
+
+    if _isLiteralConstantTupleNode(node):
+        return True
+
+    if not _isFoldableConstantExprNode(node):
+        return False
+
+    # Delegate to CPython's AST optimizer so size limits (e.g. '"a" * 5000',
+    # '1 << 1000') and failing ops (e.g. '1 / 0') match CPython 3.12-3.13.
+    with withWarningRemoved(SyntaxWarning):
+        code = compile(ast.Expression(body=node), "", "eval")
+
+    return (
+        len(code.co_code) == 4
+        and code.co_code[0] == opcode.opmap["RESUME"]
+        and code.co_code[2] == opcode.opmap["RETURN_CONST"]
+        and len(code.co_consts) == 1
+        and type(code.co_consts[0]) is tuple
     )
 
 

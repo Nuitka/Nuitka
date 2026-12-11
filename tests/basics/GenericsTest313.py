@@ -464,7 +464,13 @@ if sys.version_info >= (3, 14):
         pass
 
     def checkDefaultEval(label, fn, check_value=True):
-        sig = str(inspect.signature(fn))
+        try:
+            sig = str(inspect.signature(fn))
+        except ValueError as e:
+            # CPython 3.14.0 through 3.14.6 reject the hidden '.format' parameter
+            # name of compiler-generated evaluators here, see gh-151665.
+            sig = "ValueError: %s" % (e,)
+
         defaults = fn.__defaults__
         if check_value:
             val0 = fn()

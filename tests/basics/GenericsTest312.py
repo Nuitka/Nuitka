@@ -996,6 +996,42 @@ def constTupleNested[T: ((1, 2), (3, 4))]():
     return T
 
 
+def constTupleUnary[T: (-1, 2)]():
+    return T
+
+
+def constTupleBinOp[T: (1 + 2, 3)]():
+    return T
+
+
+def constTupleUnaryOps[T: (~1, +2, -3, not 1)]():
+    return T
+
+
+def constTupleStrAdd[T: ("a" + "b", "c")]():
+    return T
+
+
+def constTupleSubscript[T: ((1, 2)[0], 3)]():
+    return T
+
+
+def constTupleNestedUnary[T: (1, (2, -3))]():
+    return T
+
+
+def constTupleSlice[T: ((1, 2, 3)[0:2], 4)]():
+    return T
+
+
+def constTupleOversize[T: ("a" * 5000, 1)]():
+    return T
+
+
+def constTupleDivZero[T: (1 / 0, 2)]():
+    return T
+
+
 def mixedTupleConstraint[T: (1, int)]():
     return T
 
@@ -1012,6 +1048,13 @@ for label, obj in (
     ("empty", constTupleEmpty),
     ("strs", constTupleStrs),
     ("nested", constTupleNested),
+    ("unary", constTupleUnary),
+    ("binop", constTupleBinOp),
+    ("unary_ops", constTupleUnaryOps),
+    ("str_add", constTupleStrAdd),
+    ("subscript", constTupleSubscript),
+    ("nested_unary", constTupleNestedUnary),
+    ("slice", constTupleSlice),
     ("mixed", mixedTupleConstraint),
     ("class", ConstTupleClass),
     ("alias", ConstTupleAlias),
@@ -1019,7 +1062,31 @@ for label, obj in (
     tp = obj.__type_params__[0]
     print("const tuple typevar:", label, repr(tp.__bound__), repr(tp.__constraints__))
 
+tp_oversize = constTupleOversize.__type_params__[0]
+print(
+    "const tuple typevar oversize:",
+    tp_oversize.__bound__ is None,
+    len(tp_oversize.__constraints__),
+    len(tp_oversize.__constraints__[0]) if tp_oversize.__constraints__ else None,
+)
 
+tp_divzero = constTupleDivZero.__type_params__[0]
+try:
+    _ = tp_divzero.__bound__
+    dz_bound = "none"
+except Exception as exc:
+    dz_bound = (type(exc).__name__, str(exc))
+try:
+    _ = tp_divzero.__constraints__
+    dz_constraints = "none"
+except Exception as exc:
+    dz_constraints = (type(exc).__name__, str(exc))
+print("const tuple typevar divzero:", dz_bound, dz_constraints)
+
+
+# CPython 3.12.0 through 3.12.3 mangle private names in PEP 695 class
+# headers, see gh-119311, fixed in 3.12.4. Nuitka follows that for those
+# versions, so the individual cases below report their exception there.
 __X = "global___X"
 __A = "global___A"
 __loc = "global___loc"
@@ -1046,293 +1113,346 @@ setattr(PrivAttrObj, "__attr", "plain_attr")
 setattr(PrivAttrObj, "__T", "plain_T_attr")
 
 
-class PrivGenericTop[__T, __U: list[__T], *__Ts, **__P](
-    list[__T],
-    KwCaptureBase,
-    kw=__T,
-    ts=__Ts,
-    p=__P,
-    ta=PrivAttrObj.__T,
-    a=PrivAttrObj.__attr,
-    lam=lambda: (__T, PrivAttrObj.__T, PrivAttrObj.__attr),
-    lam_args=lambda __T, __a: (__T, __a),
-):
-    x: __T
-    y = __T
+try:
 
-    def method(self, __a: __T) -> tuple[__T, __U, __Ts, __P]:
-        return (__T, __U, __Ts, __P, __a)
-
-    type InnerAlias[__V] = tuple[__T, __V]
-
-
-pt_t, pt_u, pt_ts, pt_p = PrivGenericTop.__type_params__
-print(
-    "private generic class top:",
-    (pt_t.__name__, pt_u.__name__, pt_ts.__name__, pt_p.__name__),
-    pt_u.__bound__.__args__[0] is pt_t,
-    PrivGenericTop.__orig_bases__[0].__args__[0] is pt_t,
-    PrivGenericTop.saved_kw["kw"] is pt_t,
-    PrivGenericTop.saved_kw["ts"] is pt_ts,
-    PrivGenericTop.saved_kw["p"] is pt_p,
-    PrivGenericTop.saved_kw["ta"],
-    PrivGenericTop.saved_kw["a"],
-    PrivGenericTop.saved_kw["lam"]() == (pt_t, "Top_T_attr", "plain_attr"),
-    PrivGenericTop.saved_kw["lam_args"].__code__.co_varnames,
-    PrivGenericTop.saved_kw["lam_args"](1, 2),
-    PrivGenericTop.__annotations__["x"] is pt_t,
-    PrivGenericTop.y is pt_t,
-    PrivGenericTop().method(7) == (pt_t, pt_u, pt_ts, pt_p, 7),
-    PrivGenericTop.InnerAlias.__value__.__args__[0] is pt_t,
-    PrivGenericTop.InnerAlias.__value__.__args__[1]
-    is PrivGenericTop.InnerAlias.__type_params__[0],
-)
-
-
-class _LeadPrivGeneric[__T](list[__T]):
-    x: __T
-    y = __T
-
-
-class ___[__T](list[__T]):
-    x: __T
-    y = __T
-
-
-class DunderParamGeneric[__T__](list[__T__]):
-    x: __T__
-    y = __T__
-
-
-print(
-    "private generic class underscore edge cases:",
-    _LeadPrivGeneric.__orig_bases__[0].__args__[0]
-    is _LeadPrivGeneric.__type_params__[0],
-    _LeadPrivGeneric.y is _LeadPrivGeneric.__type_params__[0],
-    _LeadPrivGeneric.__annotations__["x"] is _LeadPrivGeneric.__type_params__[0],
-    ___.__orig_bases__[0].__args__[0] is ___.__type_params__[0],
-    ___.y is ___.__type_params__[0],
-    ___.__annotations__["x"] is ___.__type_params__[0],
-    DunderParamGeneric.__orig_bases__[0].__args__[0]
-    is DunderParamGeneric.__type_params__[0],
-    DunderParamGeneric.y is DunderParamGeneric.__type_params__[0],
-    DunderParamGeneric.__annotations__["x"] is DunderParamGeneric.__type_params__[0],
-)
-
-
-class OuterPrivMangle:
-    __X = "outer_priv_X"
-    __Meta = OuterPrivMeta
-
-    def __dec(cls):
-        cls.decorated_by = "outer_priv_dec"
-        return cls
-
-    @__dec
-    class __Inner[__T: __X](
+    class PrivGenericTop[__T, __U: list[__T], *__Ts, **__P](
         list[__T],
         KwCaptureBase,
-        metaclass=__Meta,
         kw=__T,
-        x=__X,
-        a=PrivAttrObj.__attr,
+        ts=__Ts,
+        p=__P,
         ta=PrivAttrObj.__T,
+        a=PrivAttrObj.__attr,
+        lam=lambda: (__T, PrivAttrObj.__T, PrivAttrObj.__attr),
+        lam_args=lambda __T, __a: (__T, __a),
     ):
-        x_ann: __T
+        x: __T
         y = __T
 
-        def get_t(self):
-            return __T
+        def method(self, __a: __T) -> tuple[__T, __U, __Ts, __P]:
+            return (__T, __U, __Ts, __P, __a)
 
-    class InnerPublicParam[T](KwCaptureBase, x=__X, a=PrivAttrObj.__attr):
-        pass
+        type InnerAlias[__V] = tuple[__T, __V]
 
-    class ___[__T](
-        list[__T],
-        KwCaptureBase,
-        x=__X,
-        a=PrivAttrObj.__attr,
-        t=__T,
-        ta=PrivAttrObj.__T,
-    ):
-        y = __T
-
-
-outer_inner = OuterPrivMangle._OuterPrivMangle__Inner
-(oi_t,) = outer_inner.__type_params__
-print(
-    "nested private generic class in outer class:",
-    outer_inner.__name__,
-    outer_inner.decorated_by,
-    type(outer_inner).meta_tag,
-    oi_t.__bound__,
-    outer_inner.__orig_bases__[0].__args__[0] is oi_t,
-    outer_inner.saved_kw["kw"] is oi_t,
-    outer_inner.saved_kw["x"],
-    outer_inner.saved_kw["a"],
-    outer_inner.saved_kw["ta"],
-    outer_inner.__annotations__["x_ann"] is oi_t,
-    outer_inner.y is oi_t,
-    outer_inner().get_t() is oi_t,
-    OuterPrivMangle.InnerPublicParam.saved_kw,
-    OuterPrivMangle.___.saved_kw["x"],
-    OuterPrivMangle.___.saved_kw["a"],
-    OuterPrivMangle.___.saved_kw["t"] is OuterPrivMangle.___.__type_params__[0],
-    OuterPrivMangle.___.saved_kw["ta"],
-    OuterPrivMangle.___.y is OuterPrivMangle.___.__type_params__[0],
-)
-
-
-class OuterPrivGen[__A]:
-    class InnerPrivGen[__B](KwCaptureBase, a=__A, b=__B):
-        pass
-
-    class InnerNonGen(KwCaptureBase, a=__A):
-        pass
-
-    class InnerSameName[__A](list[__A]):
-        y = __A
-
-
-print(
-    "nested generic classes with private params:",
-    OuterPrivGen.InnerPrivGen.saved_kw["a"],
-    OuterPrivGen.InnerPrivGen.saved_kw["b"]
-    is OuterPrivGen.InnerPrivGen.__type_params__[0],
-    OuterPrivGen.InnerNonGen.saved_kw["a"] is OuterPrivGen.__type_params__[0],
-    OuterPrivGen.InnerSameName.__orig_bases__[0].__args__[0]
-    is OuterPrivGen.InnerSameName.__type_params__[0],
-    OuterPrivGen.InnerSameName.y is OuterPrivGen.InnerSameName.__type_params__[0],
-    OuterPrivGen.InnerSameName.__type_params__[0]
-    is not OuterPrivGen.__type_params__[0],
-)
-
-
-class OuterMethodPrivGen:
-    def make(self):
-        __loc = "method_loc"
-
-        class Inner[__T](
-            KwCaptureBase,
-            loc=__loc,
-            t=__T,
-            comp=[__loc for _ in (1,)],
-            comp_t=[__T for _ in (1,)],
-        ):
-            y = __T
-
-        return Inner
-
-
-method_inner = OuterMethodPrivGen().make()
-(mi_t,) = method_inner.__type_params__
-print(
-    "generic class inside method private mangling:",
-    method_inner.saved_kw["loc"],
-    method_inner.saved_kw["t"] is mi_t,
-    method_inner.saved_kw["comp"],
-    method_inner.saved_kw["comp_t"] == [mi_t],
-    method_inner.y is mi_t,
-)
-
-
-class OuterPrivNoGlobal:
-    __OnlyOuter = "only_outer"
-
-    class InnerNonGen(KwCaptureBase, x=__OnlyOuter):
-        pass
-
-    try:
-
-        class InnerGenKw[T](KwCaptureBase, x=__OnlyOuter):
-            pass
-
-    except NameError as exc:
-        gen_kw_err = str(exc)
-
-    class InnerGenBound[T: __OnlyOuter]:
-        pass
+    pt_t, pt_u, pt_ts, pt_p = PrivGenericTop.__type_params__
+    print(
+        "private generic class top:",
+        (pt_t.__name__, pt_u.__name__, pt_ts.__name__, pt_p.__name__),
+        pt_u.__bound__.__args__[0] is pt_t,
+        PrivGenericTop.__orig_bases__[0].__args__[0] is pt_t,
+        PrivGenericTop.saved_kw["kw"] is pt_t,
+        PrivGenericTop.saved_kw["ts"] is pt_ts,
+        PrivGenericTop.saved_kw["p"] is pt_p,
+        PrivGenericTop.saved_kw["ta"],
+        PrivGenericTop.saved_kw["a"],
+        PrivGenericTop.saved_kw["lam"]() == (pt_t, "Top_T_attr", "plain_attr"),
+        PrivGenericTop.saved_kw["lam_args"].__code__.co_varnames,
+        PrivGenericTop.saved_kw["lam_args"](1, 2),
+        PrivGenericTop.__annotations__["x"] is pt_t,
+        PrivGenericTop.y is pt_t,
+        PrivGenericTop().method(7) == (pt_t, pt_u, pt_ts, pt_p, 7),
+        PrivGenericTop.InnerAlias.__value__.__args__[0] is pt_t,
+        PrivGenericTop.InnerAlias.__value__.__args__[1]
+        is PrivGenericTop.InnerAlias.__type_params__[0],
+    )
+except Exception as exc:
+    print(
+        "private generic class top:",
+        type(exc).__name__,
+        str(exc),
+    )
 
 
 try:
-    _unused_bound = OuterPrivNoGlobal.InnerGenBound.__type_params__[0].__bound__
-except NameError as exc:
-    outer_priv_bound_err = str(exc)
+
+    class _LeadPrivGeneric[__T](list[__T]):
+        x: __T
+        y = __T
+
+    class ___[__T](list[__T]):
+        x: __T
+        y = __T
+
+    class DunderParamGeneric[__T__](list[__T__]):
+        x: __T__
+        y = __T__
+
+    print(
+        "private generic class underscore edge cases:",
+        _LeadPrivGeneric.__orig_bases__[0].__args__[0]
+        is _LeadPrivGeneric.__type_params__[0],
+        _LeadPrivGeneric.y is _LeadPrivGeneric.__type_params__[0],
+        _LeadPrivGeneric.__annotations__["x"] is _LeadPrivGeneric.__type_params__[0],
+        ___.__orig_bases__[0].__args__[0] is ___.__type_params__[0],
+        ___.y is ___.__type_params__[0],
+        ___.__annotations__["x"] is ___.__type_params__[0],
+        DunderParamGeneric.__orig_bases__[0].__args__[0]
+        is DunderParamGeneric.__type_params__[0],
+        DunderParamGeneric.y is DunderParamGeneric.__type_params__[0],
+        DunderParamGeneric.__annotations__["x"]
+        is DunderParamGeneric.__type_params__[0],
+    )
+except Exception as exc:
+    print(
+        "private generic class underscore edge cases:",
+        type(exc).__name__,
+        str(exc),
+    )
 
 
-class OuterPrivGenNoGlobal[__OnlyA]:
-    try:
+try:
 
-        class InnerPrivGen[__B](KwCaptureBase, a=__OnlyA):
-            pass
+    class OuterPrivMangle:
+        __X = "outer_priv_X"
+        __Meta = OuterPrivMeta
 
-    except NameError as exc:
-        inner_err = str(exc)
+        def __dec(cls):
+            cls.decorated_by = "outer_priv_dec"
+            return cls
 
-
-print(
-    "generic class private no-global NameErrors:",
-    OuterPrivNoGlobal.InnerNonGen.saved_kw["x"],
-    OuterPrivNoGlobal.gen_kw_err,
-    outer_priv_bound_err,
-    OuterPrivGenNoGlobal.inner_err,
-)
-
-
-class OuterPrivMethodAndAlias:
-    __OnlyAttr = "class_only_attr"
-    PubAttr = "class_pub_attr"
-
-    def method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr, c: PubAttr):
-        return (__T, a, b, c)
-
-    async def async_method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr):
-        return (__T, a, b)
-
-    type Alias[__T: __OnlyAttr] = tuple[__T, __OnlyAttr]
-
-
-(opma_m_t,) = OuterPrivMethodAndAlias.method.__type_params__
-(opma_am_t,) = OuterPrivMethodAndAlias.async_method.__type_params__
-(opma_a_t,) = OuterPrivMethodAndAlias.Alias.__type_params__
-print(
-    "generic method and alias private class attrs:",
-    opma_m_t.__bound__,
-    OuterPrivMethodAndAlias.method.__annotations__["a"] is opma_m_t,
-    OuterPrivMethodAndAlias.method.__annotations__["b"],
-    OuterPrivMethodAndAlias.method.__annotations__["c"],
-    OuterPrivMethodAndAlias().method(1, 2, 3) == (opma_m_t, 1, 2, 3),
-    opma_am_t.__bound__,
-    OuterPrivMethodAndAlias.async_method.__annotations__["a"] is opma_am_t,
-    OuterPrivMethodAndAlias.async_method.__annotations__["b"],
-    opma_a_t.__bound__,
-    OuterPrivMethodAndAlias.Alias.__value__ == tuple[opma_a_t, "class_only_attr"],
-)
-
-
-def makeClonedPrivGeneric(flag):
-    res = None
-    try:
-        if flag:
-            return res
-    finally:
-
-        class ClonedPrivGen[__T](list[__T], KwCaptureBase, kw=__T):
+        @__dec
+        class __Inner[__T: __X](
+            list[__T],
+            KwCaptureBase,
+            metaclass=__Meta,
+            kw=__T,
+            x=__X,
+            a=PrivAttrObj.__attr,
+            ta=PrivAttrObj.__T,
+        ):
+            x_ann: __T
             y = __T
 
-        res = ClonedPrivGen
+            def get_t(self):
+                return __T
 
-    return res
+        class InnerPublicParam[T](KwCaptureBase, x=__X, a=PrivAttrObj.__attr):
+            pass
+
+        class ___[__T](
+            list[__T],
+            KwCaptureBase,
+            x=__X,
+            a=PrivAttrObj.__attr,
+            t=__T,
+            ta=PrivAttrObj.__T,
+        ):
+            y = __T
+
+    outer_inner = OuterPrivMangle._OuterPrivMangle__Inner
+    (oi_t,) = outer_inner.__type_params__
+    print(
+        "nested private generic class in outer class:",
+        outer_inner.__name__,
+        outer_inner.decorated_by,
+        type(outer_inner).meta_tag,
+        oi_t.__bound__,
+        outer_inner.__orig_bases__[0].__args__[0] is oi_t,
+        outer_inner.saved_kw["kw"] is oi_t,
+        outer_inner.saved_kw["x"],
+        outer_inner.saved_kw["a"],
+        outer_inner.saved_kw["ta"],
+        outer_inner.__annotations__["x_ann"] is oi_t,
+        outer_inner.y is oi_t,
+        outer_inner().get_t() is oi_t,
+        OuterPrivMangle.InnerPublicParam.saved_kw,
+        OuterPrivMangle.___.saved_kw["x"],
+        OuterPrivMangle.___.saved_kw["a"],
+        OuterPrivMangle.___.saved_kw["t"] is OuterPrivMangle.___.__type_params__[0],
+        OuterPrivMangle.___.saved_kw["ta"],
+        OuterPrivMangle.___.y is OuterPrivMangle.___.__type_params__[0],
+    )
+except Exception as exc:
+    print(
+        "nested private generic class in outer class:",
+        type(exc).__name__,
+        str(exc),
+    )
 
 
-cloned_priv_cls = makeClonedPrivGeneric(False)
-(cpg_t,) = cloned_priv_cls.__type_params__
-print(
-    "cloned private generic class in finally:",
-    cloned_priv_cls.__orig_bases__[0].__args__[0] is cpg_t,
-    cloned_priv_cls.saved_kw["kw"] is cpg_t,
-    cloned_priv_cls.y is cpg_t,
-)
+try:
+
+    class OuterPrivGen[__A]:
+        class InnerPrivGen[__B](KwCaptureBase, a=__A, b=__B):
+            pass
+
+        class InnerNonGen(KwCaptureBase, a=__A):
+            pass
+
+        class InnerSameName[__A](list[__A]):
+            y = __A
+
+    print(
+        "nested generic classes with private params:",
+        OuterPrivGen.InnerPrivGen.saved_kw["a"],
+        OuterPrivGen.InnerPrivGen.saved_kw["b"]
+        is OuterPrivGen.InnerPrivGen.__type_params__[0],
+        OuterPrivGen.InnerNonGen.saved_kw["a"] is OuterPrivGen.__type_params__[0],
+        OuterPrivGen.InnerSameName.__orig_bases__[0].__args__[0]
+        is OuterPrivGen.InnerSameName.__type_params__[0],
+        OuterPrivGen.InnerSameName.y is OuterPrivGen.InnerSameName.__type_params__[0],
+        OuterPrivGen.InnerSameName.__type_params__[0]
+        is not OuterPrivGen.__type_params__[0],
+    )
+except Exception as exc:
+    print(
+        "nested generic classes with private params:",
+        type(exc).__name__,
+        str(exc),
+    )
+
+
+try:
+
+    class OuterMethodPrivGen:
+        def make(self):
+            __loc = "method_loc"
+
+            class Inner[__T](
+                KwCaptureBase,
+                loc=__loc,
+                t=__T,
+                comp=[__loc for _ in (1,)],
+                comp_t=[__T for _ in (1,)],
+            ):
+                y = __T
+
+            return Inner
+
+    method_inner = OuterMethodPrivGen().make()
+    (mi_t,) = method_inner.__type_params__
+    print(
+        "generic class inside method private mangling:",
+        method_inner.saved_kw["loc"],
+        method_inner.saved_kw["t"] is mi_t,
+        method_inner.saved_kw["comp"],
+        method_inner.saved_kw["comp_t"] == [mi_t],
+        method_inner.y is mi_t,
+    )
+except Exception as exc:
+    print(
+        "generic class inside method private mangling:",
+        type(exc).__name__,
+        str(exc),
+    )
+
+
+try:
+
+    class OuterPrivNoGlobal:
+        __OnlyOuter = "only_outer"
+
+        class InnerNonGen(KwCaptureBase, x=__OnlyOuter):
+            pass
+
+        try:
+
+            class InnerGenKw[T](KwCaptureBase, x=__OnlyOuter):
+                pass
+
+        except NameError as exc:
+            gen_kw_err = str(exc)
+
+        class InnerGenBound[T: __OnlyOuter]:
+            pass
+
+    try:
+        _unused_bound = OuterPrivNoGlobal.InnerGenBound.__type_params__[0].__bound__
+    except NameError as exc:
+        outer_priv_bound_err = str(exc)
+
+    class OuterPrivGenNoGlobal[__OnlyA]:
+        try:
+
+            class InnerPrivGen[__B](KwCaptureBase, a=__OnlyA):
+                pass
+
+        except NameError as exc:
+            inner_err = str(exc)
+
+    print(
+        "generic class private no-global NameErrors:",
+        OuterPrivNoGlobal.InnerNonGen.saved_kw["x"],
+        OuterPrivNoGlobal.gen_kw_err,
+        outer_priv_bound_err,
+        OuterPrivGenNoGlobal.inner_err,
+    )
+except Exception as exc:
+    print(
+        "generic class private no-global NameErrors:",
+        type(exc).__name__,
+        str(exc),
+    )
+
+
+try:
+
+    class OuterPrivMethodAndAlias:
+        __OnlyAttr = "class_only_attr"
+        PubAttr = "class_pub_attr"
+
+        def method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr, c: PubAttr):
+            return (__T, a, b, c)
+
+        async def async_method[__T: __OnlyAttr](self, a: __T, b: __OnlyAttr):
+            return (__T, a, b)
+
+        type Alias[__T: __OnlyAttr] = tuple[__T, __OnlyAttr]
+
+    (opma_m_t,) = OuterPrivMethodAndAlias.method.__type_params__
+    (opma_am_t,) = OuterPrivMethodAndAlias.async_method.__type_params__
+    (opma_a_t,) = OuterPrivMethodAndAlias.Alias.__type_params__
+    print(
+        "generic method and alias private class attrs:",
+        opma_m_t.__bound__,
+        OuterPrivMethodAndAlias.method.__annotations__["a"] is opma_m_t,
+        OuterPrivMethodAndAlias.method.__annotations__["b"],
+        OuterPrivMethodAndAlias.method.__annotations__["c"],
+        OuterPrivMethodAndAlias().method(1, 2, 3) == (opma_m_t, 1, 2, 3),
+        opma_am_t.__bound__,
+        OuterPrivMethodAndAlias.async_method.__annotations__["a"] is opma_am_t,
+        OuterPrivMethodAndAlias.async_method.__annotations__["b"],
+        opma_a_t.__bound__,
+        OuterPrivMethodAndAlias.Alias.__value__ == tuple[opma_a_t, "class_only_attr"],
+    )
+except Exception as exc:
+    print(
+        "generic method and alias private class attrs:",
+        type(exc).__name__,
+        str(exc),
+    )
+
+
+try:
+
+    def makeClonedPrivGeneric(flag):
+        res = None
+        try:
+            if flag:
+                return res
+        finally:
+
+            class ClonedPrivGen[__T](list[__T], KwCaptureBase, kw=__T):
+                y = __T
+
+            res = ClonedPrivGen
+
+        return res
+
+    cloned_priv_cls = makeClonedPrivGeneric(False)
+    (cpg_t,) = cloned_priv_cls.__type_params__
+    print(
+        "cloned private generic class in finally:",
+        cloned_priv_cls.__orig_bases__[0].__args__[0] is cpg_t,
+        cloned_priv_cls.saved_kw["kw"] is cpg_t,
+        cloned_priv_cls.y is cpg_t,
+    )
+except Exception as exc:
+    print(
+        "cloned private generic class in finally:",
+        type(exc).__name__,
+        str(exc),
+    )
 
 
 class SuperPep695Base:
@@ -2072,6 +2192,81 @@ if sys.version_info >= (3, 14):
                 target, format=annotationlib.Format.FORWARDREF
             ),
         )
+
+    type ForceCCompAlias = [i for i in (1, 2)]
+
+    def forceCCompAnnotate(x: [i for i in (1, 2)]):
+        return x
+
+    for fmt in (
+        annotationlib.Format.VALUE,
+        annotationlib.Format.FORWARDREF,
+        annotationlib.Format.STRING,
+    ):
+        print(
+            "force_c comp eval/ann:",
+            fmt.name,
+            repr(
+                annotationlib.call_evaluate_function(
+                    ForceCCompAlias.evaluate_value, fmt
+                )
+            ),
+            repr(annotationlib.get_annotations(forceCCompAnnotate, format=fmt)),
+        )
+
+    def testAnnotateArgCollision():
+        _annotate_argument = int
+        _annotate_argument_1 = str
+
+        def gen[_annotate_argument: list[_annotate_argument]]():
+            return _annotate_argument
+
+        type Alias = dict[_annotate_argument, _annotate_argument_1]
+
+        def fn(x: _annotate_argument, y: _annotate_argument_1):
+            return x, y
+
+        return (
+            gen.__type_params__[0].evaluate_bound(),
+            annotationlib.call_evaluate_function(
+                gen.__type_params__[0].evaluate_bound, annotationlib.Format.FORWARDREF
+            ),
+            annotationlib.call_evaluate_function(
+                gen.__type_params__[0].evaluate_bound, annotationlib.Format.STRING
+            ),
+            Alias.evaluate_value(),
+            annotationlib.call_evaluate_function(
+                Alias.evaluate_value, annotationlib.Format.STRING
+            ),
+            annotationlib.get_annotations(fn, format=annotationlib.Format.VALUE),
+            annotationlib.get_annotations(fn, format=annotationlib.Format.STRING),
+        )
+
+    print("annotate arg name collision:", testAnnotateArgCollision())
+
+    _annotate_argument = int
+
+    def modAnnotateArgCollision(x: _annotate_argument):
+        return x
+
+    class ModAnnotateArgCollisionClass:
+        x: _annotate_argument
+
+    print(
+        "module annotate arg collision:",
+        annotationlib.get_annotations(
+            modAnnotateArgCollision, format=annotationlib.Format.VALUE
+        ),
+        annotationlib.get_annotations(
+            modAnnotateArgCollision, format=annotationlib.Format.STRING
+        ),
+        annotationlib.get_annotations(
+            ModAnnotateArgCollisionClass, format=annotationlib.Format.VALUE
+        ),
+        annotationlib.get_annotations(
+            ModAnnotateArgCollisionClass, format=annotationlib.Format.STRING
+        ),
+    )
 
 
 if sys.version_info >= (3, 15):

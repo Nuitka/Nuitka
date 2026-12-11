@@ -715,11 +715,18 @@ def mangleName(name, owner):
         if current.isExpressionOutlineFunction():
             type_param_mangling = current.getTypeParamMangling()
             if type_param_mangling is not None:
+                class_name, type_param_names = type_param_mangling
+
+                # CPython 3.12.0 through 3.12.3 mangle all private names in a
+                # generic class's type-parameter scope with the class name,
+                # see gh-119311, fixed in 3.12.4.
+                if python_version < 0x3C4:
+                    return _mangleWithClassName(name, class_name)
+
                 # CPython (PEP 695) resets private name mangling inside a
                 # generic class's type-parameter scope; only that class's own
                 # type parameters are mangled with its class name. Generic
                 # functions and type aliases keep the enclosing class's mangling.
-                class_name, type_param_names = type_param_mangling
                 if name in type_param_names:
                     return _mangleWithClassName(name, class_name)
                 else:
