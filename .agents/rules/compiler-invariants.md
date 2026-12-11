@@ -65,19 +65,9 @@ overflow or exhaust memory:
 
 ## C Runtime, Loader & Debug Contracts
 
-- **Loader entries stay `const`:** Never store mutable runtime load state inside
-  `Nuitka_MetaPathBasedLoaderEntry`; keep mutable module state in separate variables.
-- **Guaranteed hard imports cannot raise:** `IMPORT_HARD_*` and direct-entry hard imports abort on
-  missing standard-library modules rather than raising Python exceptions. Keep error checks omitted
-  for guaranteed hard imports and assert non-`NULL` where checks are skipped.
-- **Internal C helpers over CPython DLL calls:** Prefer Nuitka's own C helpers
-  (`DICT_GET_ITEM0`/`1`, `Nuitka_Unicode_CompareWithASCIIString`, `CHECK_AND_CLEAR_ERROR_OCCURRED`,
-  `unlikely(...)` on error branches) over slow or hookable CPython DLL calls. Do not add redundant
-  `PyUnicode_Check` checks before helpers that already check it, and avoid hashing-error paths for
-  known string constants.
-- **Debug-only checks stay out of release builds:** Sanity magic markers, extra payload-name checks,
-  and heap-preservation capacity checks belong under `#ifdef _NUITKA_DEBUG` inside a single shared
-  function body (never duplicated debug/release function bodies).
+Follow `nuitka/build/AGENTS.md` for the C runtime, loader, hard-import, and debug-build contracts
+(loader entries stay `const`, guaranteed hard imports cannot raise, internal C helpers over CPython
+DLL calls, debug-only checks under `_NUITKA_DEBUG`).
 
 ## AST, Node Design & Concrete Type Checks
 

@@ -210,6 +210,12 @@ These rules should generally be adhered when working on Nuitka code.
 It's not library code and it's optimized for readability, and avoids all
 performance optimization for itself.
 
+The authoritative, up-to-date coding rules are maintained in
+``.agents/rules/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/rules/coding-standards.md),
+which is the single source of truth for naming, docstring, and comment
+rules. Where this manual summarizes them, that file prevails.
+
 Tool to format
 ==============
 
@@ -373,59 +379,12 @@ easier write syntax.
 Comments and Docstrings
 =======================
 
-Comments must only state non-code reasons ("why") that cannot be
-expressed through clear identifiers, helper functions, or assertions:
-
--  External CPython version, bytecode, AST, or C-API quirks,
-   OS/compiler/linker/tool bugs, third-party package runtime hazards,
-   licensing constraints, or deliberate counter-intuitive trade-offs
-   (for example, an intentional reference leak on shutdown or why a
-   result cannot be cached).
-
--  Never write comments that merely narrate what the surrounding code
-   does ("what" or "how"), and never write comments speculating about or
-   restating conditions that *other* Nuitka code (callers, earlier
-   passes, other compilation modes, or callees) might or might not have.
-   Prose assumptions about remote code silently rot when that code
-   changes. When a precondition from another pass or caller must hold
-   locally, enforce it with an executable ``assert`` instead of a
-   comment.
-
--  Do not leave leftover ``# print(...)`` calls or pure ``#if 0`` debug
-   print blocks in the tree; ``git`` preserves history. However, keep
-   disabled or work-in-progress blocks (such as ``#if ... && 0``, ``#if
-   0`` draft helpers, or commented-out ``assert`` checks) that carry a
-   ``TODO`` or document unfinished optimization/check work, and write
-   new ``TODO`` comments only when specific and actionable.
-
--  Never delete or reword comments in C runtime files
-   (``nuitka/build/static_src/*.c``) or code templates
-   (``nuitka/code_generation/templates/*.py``) that serve as string
-   replacement hooks for commercial plugins (via ``injectCodeAtMarker``
-   or ``.replace(...)``, including ``// NUITKA_...`` markers and stage
-   marker comments in ``OnefileBootstrap.c``).
-
--  In Jinja2 templates (``*.c.j2``, ``*.py.j2``), always use Jinja ``{#
-   ... #}`` comments for template notes and ``TODO`` items rather than
-   target-language comments that get stamped out across generated files.
-
--  Whenever modifying a function, class, or template (or copying an
-   existing node, helper, or plugin), re-read all comments and
-   docstrings in the touched scope and update or remove any stale or
-   copy-pasted text in the same change.
-
-Docstrings use Google/Nuitka style with single quotes ``'...'`` around
-identifiers. Because ``PyLint`` runs with ``--no-docstring-rgx=.*``,
-docstrings (and ``Args:``/``Returns:`` sections) are optional on local
-functions, classes, and node methods whose names and parameters already
-make their behavior clear. For internal API helpers (including C runtime
-helpers in ``nuitka/build/include/``), keep a brief doc comment or
-docstring stating the purpose, any equivalent CPython API, and contract
-differences (reference ownership, error clearing, return values) rather
-than removing it outright. Reserve full docstrings for non-obvious
-contracts (ownership, mutability, tri-state return values, tuple shapes)
-and public plugin or option surfaces (``PluginBase.py``,
-``Options.py``).
+Comment and docstring rules are defined in one place only: the "Comments
+(Python, C, and Templates)" section of
+``.agents/rules/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/rules/coding-standards.md).
+This manual intentionally does not restate them, so the rules cannot
+drift between copies; follow that file.
 
 ****************
  Coding Rules C

@@ -83,7 +83,8 @@ description: Python and C coding standards, naming conventions, docstring, and c
     absent optional values in Python. Merge nested `if` statements into a single condition when
     practical, putting the cheapest or most common check first.
 
-  - **Environment variables:** Use `os.getenv(...)` rather than `os.environ.get(...)`.
+  - **Environment variables:** Use `os.getenv(...)` rather than `os.environ.get(...)` (except in
+    early bootstrap code such as `nuitka/__main__.py` that deliberately avoids importing `os`).
 
   - **Filesystem & execution helpers:** Prefer `nuitka.utils.FileOperations` and
     `nuitka.utils.Execution` helpers (`getUserInputNormalizedPath`, `getNormalizedPathJoin` with
@@ -109,11 +110,9 @@ description: Python and C coding standards, naming conventions, docstring, and c
 - **Preprocessor & Format Strings:**
   - Do not write trailing `#endif // ...` comments, do not use `#undef`, and do not put precision or
     length limits in C format strings.
-- **Generated Helpers (`templates_c` / `templates_python`):**
-  - Many specialized C and Python helpers are generated from Jinja2 templates (`*.c.j2`, `*.py.j2`).
-    Edit the `.j2` template and regenerate with `./bin/generate-specialized-c-code` or
-    `./bin/generate-specialized-python-code` (use `.cmd` on Windows) rather than editing generated
-    outputs directly.
+- **Generated Helpers (`templates_c` / `templates_python`):** Follow the nested guidance in
+  `nuitka/code_generation/AGENTS.md` and `nuitka/tools/specialize/AGENTS.md`: edit the `.j2`
+  template and regenerate rather than editing generated outputs directly.
 - **Formatting:**
   - C code is formatted using `clang-format` as part of `bin/autoformat-nuitka-source`.
 - **Comment Syntax:**
@@ -159,14 +158,10 @@ description: Python and C coding standards, naming conventions, docstring, and c
   markers or stage marker comments in C runtime files (`nuitka/build/static_src/*.c`) or code
   templates (`nuitka/code_generation/templates/*.py`) without first searching `nuitka/plugins/` and
   `nuitka/tools/` for literal string-replacement matches.
-- **Templates (`*.c.j2`, `*.py.j2`, `CodeTemplates*.py`):** Use Jinja `{# ... #}` comments for
-  template rationale, disabled ideas, and `TODO`s instead of target-language comments (`//`,
-  `/* */`, `#`) that get stamped out across generated files (except intentional replacement-hook
-  markers like `// NUITKA_...` in `CodeTemplates*.py`). Generated classes should have the same
-  concise docstring they would have if hand-written (without `"Generated from ..."` meta-boilerplate
-  or duplicating base-method docstrings on overrides). Preserve required tool directives
-  (`WARNING, this code is GENERATED`, `# pylint: disable=...`, `# spell-checker: ignore`,
-  `# isort:start`, and `# Nuitka:` on `notest_*` in `tests/CPython*`).
+- **Templates (`*.c.j2`, `*.py.j2`, `CodeTemplates*.py`):** Follow the nested template guidance in
+  `nuitka/code_generation/AGENTS.md` and `nuitka/tools/specialize/AGENTS.md` (Jinja `{# ... #}`
+  comments, preserving tool directives such as `WARNING, this code is GENERATED` and `# Nuitka:` on
+  `notest_*` in `tests/CPython*`).
 - **Mandatory Edit-Time & Copy-Paste Audit:** Whenever editing a function, class, or template - or
   copying an existing node, helper, or plugin as a starting point - re-read **every** comment and
   docstring in the touched scope and fix or delete stale, copy-pasted, or restating text in the same

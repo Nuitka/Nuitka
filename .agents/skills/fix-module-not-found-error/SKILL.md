@@ -42,7 +42,16 @@ modules).
          - 'missing.module.name'
    ```
 
-2. **Verify the fix**: Re-run the MRE compilation.
+2. **Format the config**: Run the autoformatter on the YAML file, which validates the schema and
+   refreshes the auto-managed `# checksum:` line (never edit checksum lines by hand):
+
+   ```sh
+   ./bin/autoformat-nuitka-source nuitka/plugins/standard/standard.nuitka-package.config.yml
+   ```
+
+   (`.cmd` variant on Windows.) See `nuitka/plugins/standard/AGENTS.md` for the local rules.
+
+3. **Verify the fix**: Re-run the MRE compilation.
 
    - Ensure the `Nuitka-Plugins:implicit-imports` log shows the dependency being added (if verbose
      logging is enabled).

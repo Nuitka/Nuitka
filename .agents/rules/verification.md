@@ -80,6 +80,7 @@ area:
 | SCons change          | Run `bin/nuitka --version` and exercise `tests/basics/AssertsTest.py` in the relevant compilation modes.                                                      |
 | Release/OBS issue     | Fetch the raw OBS/build log, identify the terminal failure, and verify the changed release tooling path.                                                      |
 | CPython-suite change  | Use the matching `tests/CPython*` submodule workflow and run the changed CPython comparison test.                                                             |
+| Developer Manual      | Run `./bin/check-nuitka-with-restlint` on the touched `Developer_Manual.rst` (it now points to `.agents/rules/coding-standards.md` instead of restating it).  |
 
 - **Temporary Verification Files:**
 

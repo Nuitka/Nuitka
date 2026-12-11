@@ -221,6 +221,7 @@ def _formatFromGitPaths(options, positional_args):
             ".agents",
             ".vscode",
             ".zed",
+            ".opencode",
             "AGENTS.md",
             "opencode.json",
         ),
