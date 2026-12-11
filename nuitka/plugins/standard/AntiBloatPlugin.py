@@ -274,8 +274,15 @@ instead of '--noinclude-custom-mode=%s'""" % (module_name, custom_choice))
         # change through "conditional-auto-follow" potentially.
         self.suppressed_modules = OrderedSet()
 
-        # Cache execution context for anti-bloat configs.
+        # Cache execution context for anti-bloat package configs, keyed by code and
+        # the sys.path additions used for imports.
         self.context_codes = {}
+        self.context_code_errors = {}
+        self.context_warnings = set()
+
+        # Modules where context code failed must not be bytecode cached, since
+        # their transforms may be missing.
+        self.modules_with_context_errors = set()
 
         # Precompute this for getCacheContributionValues to avoid sorting each time
         self.handled_modules_hash = str(tuple(sorted(self.handled_modules.items())))
@@ -415,28 +422,80 @@ which can and should be a top level package and then one choice, "error",
         )
 
     def _getContextCode(self, module_name, anti_bloat_config):
+        """Get the evaluation context for an anti-bloat package config.
+
+        Notes:
+            Context code imports packages from the compilation environment. A broken package
+            installation must not abort compilation, so failures are reported and cached, with
+            'None' indicating that the package config cannot be used.
+
+        Returns:
+            Dict of context values, or 'None' if the context code failed.
+        """
         context_code = anti_bloat_config.get("context", "")
         if type(context_code) in (tuple, list):
             context_code = "\n".join(context_code)
 
-        if context_code not in self.context_codes:
+        if not context_code:
+            return {}
+
+        extra_paths = tuple(getExtraSysPaths())
+        context_key = (context_code, extra_paths)
+
+        if context_key not in self.context_codes:
             context = {}
 
-            extra_paths = getExtraSysPaths()
             with withTemporarySysPathExtension(extra_paths):
                 try:
                     # We trust the yaml files, pylint: disable=exec-used
                     exec(context_code, context)
                 except Exception as e:  # pylint: disable=broad-except
-                    self.sysexit(
-                        """\
-Error, cannot exec module '%s', context code '%s' due to: %s"""
-                        % (module_name, context_code, e)
+                    context = None
+                    self.context_code_errors[context_key] = repr(e)
+                else:
+                    self.context_code_errors[context_key] = None
+
+            self.context_codes[context_key] = context
+
+        context = self.context_codes[context_key]
+
+        if context is None:
+            warning_key = (module_name, context_code)
+
+            if warning_key not in self.context_warnings:
+                self.warning(
+                    "Cannot exec context code %r for module '%s' due to: %s. Disabling package config for it."
+                    % (
+                        context_code,
+                        module_name,
+                        self.context_code_errors[context_key],
                     )
+                )
 
-            self.context_codes[context_code] = context
+                self.context_warnings.add(warning_key)
 
-        return dict(self.context_codes[context_code])
+            return None
+
+        return dict(context)
+
+    def _noteContextError(self, module_name):
+        self.modules_with_context_errors.add(module_name)
+
+    def _getSourceCodeContext(self, module_name, config_module_name, anti_bloat_config):
+        extra_context = self._getContextCode(
+            module_name=config_module_name, anti_bloat_config=anti_bloat_config
+        )
+
+        if extra_context is None:
+            self._noteContextError(module_name)
+
+        return extra_context
+
+    def decideBytecodeCache(self, module_name):
+        if module_name in self.modules_with_context_errors:
+            return False
+
+        return None
 
     def _onModuleSourceCodeReplacement(
         self,
@@ -463,6 +522,59 @@ Error, cannot exec module '%s', context code '%s' due to: %s"""
 
         return source_code, source_code.replace(replace_src, replace_dst)
 
+    @staticmethod
+    def _needsContextForSourceCode(anti_bloat_config, config_prefix, source_code):
+        replacements = anti_bloat_config.get(config_prefix + "replacements") or {}
+
+        if config_prefix == "":
+            append_code = anti_bloat_config.get("append_result", "")
+            if type(append_code) in (tuple, list):
+                append_code = "\n".join(append_code)
+            if append_code:
+                return True
+
+        if not (
+            anti_bloat_config.get("change_function")
+            or anti_bloat_config.get("global_change_function")
+            or anti_bloat_config.get("change_class")
+        ):
+            return False
+
+        # Applying source code changes without the context would half apply a
+        # package config that also changes function or class bodies.
+        has_replacement = any(
+            replace_src in source_code for replace_src in replacements
+        )
+
+        has_plain_replacement = any(
+            replace_src in source_code
+            for replace_src in (
+                anti_bloat_config.get(config_prefix + "replacements_plain") or ()
+            )
+        )
+
+        has_regex_replacement = any(
+            re.search(replace_src, source_code, flags=re.DOTALL)
+            for replace_src in (
+                anti_bloat_config.get(config_prefix + "replacements_re") or ()
+            )
+        )
+
+        if config_prefix != "":
+            return has_replacement or has_plain_replacement or has_regex_replacement
+
+        append_plain = anti_bloat_config.get("append_plain", "")
+        if type(append_plain) in (tuple, list):
+            append_plain = "\n".join(append_plain)
+
+        return bool(
+            has_replacement
+            or has_plain_replacement
+            or has_regex_replacement
+            or append_plain
+            or anti_bloat_config.get("module_code") is not None
+        )
+
     def _onModuleSourceCode(
         self,
         config_module_name,
@@ -474,6 +586,23 @@ Error, cannot exec module '%s', context code '%s' due to: %s"""
         # Complex dealing with many cases, pylint: disable=too-many-branches,too-many-locals
         description = anti_bloat_config.get("description", "description not given")
 
+        source_code_original = source_code
+        extra_context = None
+
+        if self._needsContextForSourceCode(
+            anti_bloat_config=anti_bloat_config,
+            config_prefix=config_prefix,
+            source_code=source_code,
+        ):
+            extra_context = self._getSourceCodeContext(
+                module_name=module_name,
+                config_module_name=config_module_name,
+                anti_bloat_config=anti_bloat_config,
+            )
+
+            if extra_context is None:
+                return source_code_original
+
         # To allow detection if it did anything.
         change_count = 0
 
@@ -484,14 +613,22 @@ Error, cannot exec module '%s', context code '%s' due to: %s"""
             if replace_src not in source_code:
                 continue
 
+            if replace_code and extra_context is None:
+                extra_context = self._getSourceCodeContext(
+                    module_name=module_name,
+                    config_module_name=config_module_name,
+                    anti_bloat_config=anti_bloat_config,
+                )
+
+                if extra_context is None:
+                    return source_code_original
+
             old, source_code = self._onModuleSourceCodeReplacement(
                 config_module_name=config_module_name,
                 module_name=module_name,
                 source_code=source_code,
                 config_name=config_prefix + "replacements",
-                extra_context=self._getContextCode(
-                    module_name=config_module_name, anti_bloat_config=anti_bloat_config
-                ),
+                extra_context=extra_context,
                 replace_src=replace_src,
                 replace_code=replace_code,
             )
@@ -531,9 +668,7 @@ Error, cannot exec module '%s', context code '%s' due to: %s"""
                     module_name=module_name,
                     expression=append_code,
                     config_name="module '%s' config 'append_code'" % module_name,
-                    extra_context=self._getContextCode(
-                        module_name=module_name, anti_bloat_config=anti_bloat_config
-                    ),
+                    extra_context=extra_context,
                     single_value=True,
                 )
 
@@ -696,15 +831,22 @@ Error, cannot exec module '%s', context code '%s' due to: %s"""
                 function_qualname,
             )
 
+        extra_context = self._getSourceCodeContext(
+            module_name=module_name,
+            config_module_name=config_module_name,
+            anti_bloat_config=anti_bloat_config,
+        )
+
+        if extra_context is None:
+            return False
+
         replacement = self.evaluateExpression(
             config_module_name=config_module_name,
             module_name=module_name,
             expression=replace_code,
             config_name="module '%s' config '%s' of '%s'"
             % (config_module_name, config_item_name, function_name),
-            extra_context=self._getContextCode(
-                module_name=config_module_name, anti_bloat_config=anti_bloat_config
-            ),
+            extra_context=extra_context,
             single_value=True,
         )
 
@@ -793,15 +935,22 @@ class %(class_name)s:
                 "class_name": class_name,
             }
 
+        extra_context = self._getSourceCodeContext(
+            module_name=module_name,
+            config_module_name=module_name,
+            anti_bloat_config=anti_bloat_config,
+        )
+
+        if extra_context is None:
+            return False
+
         replacement = self.evaluateExpression(
             config_module_name=module_name,
             module_name=module_name,
             expression=replace_code,
             config_name="module '%s' config 'change_class' of '%s'"
             % (module_name, class_name),
-            extra_context=self._getContextCode(
-                module_name=module_name, anti_bloat_config=anti_bloat_config
-            ),
+            extra_context=extra_context,
             single_value=True,
         )
 

@@ -17,6 +17,7 @@ from nuitka.nodes.ModuleNodes import makeUncompiledPythonModule
 from nuitka.options.Options import isShowProgress, isStandaloneMode
 from nuitka.plugins.Hooks import (
     decideAssertions,
+    decideBytecodeCache,
     decideBytecodeColumnNumbers,
     decideBytecodeLineNumbers,
     decideDocStrings,
@@ -136,12 +137,13 @@ def demoteCompiledModuleToBytecode(module):
     if isFakeModule(module):
         replaceFakeModule(old=module, new=uncompiled_module)
 
-    writeImportedModulesNamesToCache(
-        module_name=full_name,
-        source_code=source_code,
-        used_modules=used_modules,
-        distribution_names=distribution_names,
-    )
+    if decideBytecodeCache(module_name=full_name) is not False:
+        writeImportedModulesNamesToCache(
+            module_name=full_name,
+            source_code=source_code,
+            used_modules=used_modules,
+            distribution_names=distribution_names,
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

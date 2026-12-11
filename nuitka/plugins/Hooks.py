@@ -151,6 +151,12 @@ def decideCompilation(module_name):
     return Plugins.decideCompilation(module_name=module_name)
 
 
+def decideBytecodeCache(module_name):
+    """Return whether plugins allow bytecode caching for a module."""
+
+    return Plugins.decideBytecodeCache(module_name=module_name)
+
+
 def registerDecisionCompilation(plugin_name, module_name, decision):
     """Register a static compilation mode decision for a plugin."""
     return Plugins.registerDecisionCompilation(

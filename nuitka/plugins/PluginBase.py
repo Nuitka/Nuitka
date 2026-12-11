@@ -1843,6 +1843,15 @@ except Exception as e:
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return False
 
+    def decideBytecodeCache(self, module_name):
+        """Decide whether the bytecode of a module may be cached.
+
+        Returns:
+            False to prevent caching the module's bytecode, None for no opinion.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
+
     def getCacheContributionValues(self, module_name):
         """Provide values that represent the include of a plugin on the compilation.
 

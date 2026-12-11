@@ -84,6 +84,7 @@ active_plugins = OrderedDict()
 active_plugins_with_implicit_imports = []
 active_plugins_with_create_virtual_module = []
 active_plugins_with_decide_compilation = []
+active_plugins_with_decide_bytecode_cache = []
 active_plugins_with_decide_annotations = []
 active_plugins_with_decide_doc_strings = []
 active_plugins_with_decide_assertions = []
@@ -192,6 +193,7 @@ def _addActivePlugin(plugin_class, args):
         ("getImplicitImports", active_plugins_with_implicit_imports),
         ("createVirtualModule", active_plugins_with_create_virtual_module),
         ("decideCompilation", active_plugins_with_decide_compilation),
+        ("decideBytecodeCache", active_plugins_with_decide_bytecode_cache),
         ("decideAnnotations", active_plugins_with_decide_annotations),
         ("decideDocStrings", active_plugins_with_decide_doc_strings),
         ("decideAssertions", active_plugins_with_decide_assertions),
@@ -1715,6 +1717,21 @@ through incomplete set import by '%s' plugin encountered."""
             plugins_list=active_plugins_with_decide_compilation,
             registered_values=cls.registered_compilation_decisions.get(module_name),
         )
+
+    @classmethod
+    @counted_plugin_method
+    def decideBytecodeCache(cls, module_name):
+        """Return whether plugins allow bytecode caching for a module.
+
+        Notes:
+            Any plugin returning False vetoes caching, so that a module is
+            compiled again rather than reusing potentially incomplete results.
+        """
+        for plugin in active_plugins_with_decide_bytecode_cache:
+            if plugin.decideBytecodeCache(module_name=module_name) is False:
+                return False
+
+        return True
 
     @staticmethod
     @counted_plugin_method

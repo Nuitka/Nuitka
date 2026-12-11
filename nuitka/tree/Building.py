@@ -132,6 +132,7 @@ from nuitka.options.Options import (
 )
 from nuitka.pgo.Pgo import decideCompilationFromPGO
 from nuitka.plugins.Hooks import (
+    decideBytecodeCache,
     decideBytecodeLineNumbers,
     decideCompilation,
     decideDocStrings,
@@ -1220,6 +1221,7 @@ def _createModule(
             mode == "bytecode"
             and not is_top
             and not shallDisableBytecodeCacheUsage()
+            and decideBytecodeCache(module_name=module_name) is not False
             and hasCachedImportedModuleUsageAttempts(
                 module_name=module_name, source_code=source_code, source_ref=source_ref
             )
