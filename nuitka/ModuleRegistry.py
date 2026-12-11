@@ -358,7 +358,7 @@ def setModuleOptimizationTimingInfos(module_name, timing_infos):
 
 
 ModuleCodeGenerationTimingInfo = makeNamedtupleClass(
-    "ModuleOptimizationTimingInfo",
+    "ModuleCodeGenerationTimingInfo",
     (
         "time_used",
         "cpu_instr_count",

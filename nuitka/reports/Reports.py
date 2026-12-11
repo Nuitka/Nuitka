@@ -460,7 +460,7 @@ def _getReportInputData(aborted):
             performance_totals["code_generation"]["time"] += _timing_info.time_used
             performance_totals["code_generation"]["count"] += 1
 
-            if getattr(_timing_info, "cpu_instr_count", None) is not None:
+            if _timing_info.cpu_instr_count is not None:
                 if performance_totals["code_generation"]["cpu_instr"] is None:
                     performance_totals["code_generation"]["cpu_instr"] = 0
                     performance_totals["code_generation"]["cpu_cycles"] = 0
@@ -663,9 +663,9 @@ def _addModulesToReport(root, report_input_data, diffable):
                 timing_xml_node.attrib["max_branch_merge"] = str(max_merge_size)
                 timing_xml_node.attrib["merged_total"] = str(merged_total)
 
-            if timing_info.cpu_instr_count is not None:
+            if not diffable and timing_info.cpu_instr_count is not None:
                 timing_xml_node.attrib["cpu_instr"] = str(timing_info.cpu_instr_count)
-            if timing_info.cpu_cycles_count is not None:
+            if not diffable and timing_info.cpu_cycles_count is not None:
                 timing_xml_node.attrib["cpu_cycles"] = str(timing_info.cpu_cycles_count)
 
             module_xml_node.append(timing_xml_node)
@@ -682,9 +682,9 @@ def _addModulesToReport(root, report_input_data, diffable):
                 "volatile" if diffable else "%.4f" % timing_info.time_used
             )
 
-            if timing_info.cpu_instr_count is not None:
+            if not diffable and timing_info.cpu_instr_count is not None:
                 timing_xml_node.attrib["cpu_instr"] = str(timing_info.cpu_instr_count)
-            if timing_info.cpu_cycles_count is not None:
+            if not diffable and timing_info.cpu_cycles_count is not None:
                 timing_xml_node.attrib["cpu_cycles"] = str(timing_info.cpu_cycles_count)
 
             module_xml_node.append(timing_xml_node)
