@@ -3,6 +3,8 @@
 %if 0%{?fedora} < 31 && 0%{?suse_version} < 1600
 %global python_sitearch %(%{__python} -c "import sys, distutils.sysconfig; sys.stdout.write(distutils.sysconfig.get_python_lib(0))")
 %endif
+%endif
+%if 0%{?rhel} != 8
 %global nuitka_python3_sitelib %{python3_sitelib}
 %endif
 
@@ -30,7 +32,7 @@ BuildRequires:  python-markupsafe
 BuildRequires:  python-libs
 BuildRequires:  python-debug
 %endif
-%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500
+%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500 || 0%{?rhel} >= 9
 BuildRequires:  python3
 BuildRequires:  python3-devel
 BuildRequires:  python3-pip
@@ -39,7 +41,7 @@ BuildRequires:  python3-pip
 BuildRequires:  python36
 BuildRequires:  python36-devel
 %endif
-%if 0%{?fedora} >= 24 || 0%{?rhel} == 8
+%if 0%{?fedora} >= 24 || 0%{?rhel} >= 8
 BuildRequires:  python3-markupsafe
 %endif
 %if 0%{?suse_version} >= 1500
@@ -53,11 +55,12 @@ BuildRequires:  dummy-release
 %if 0%{?fedora} >= 27
 BuildRequires:  python3-tools
 %endif
-%if 0%{?fedora} >= 35 || 0%{?suse_version} >= 1500
+%if 0%{?fedora} >= 35 || 0%{?suse_version} >= 1500 || 0%{?rhel} >= 9
 BuildRequires:  python3-setuptools
 %endif
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
+BuildRequires:  make
 BuildRequires:  strace
 BuildRequires:  patchelf
 BuildRequires:  ccache
@@ -66,7 +69,7 @@ BuildRequires:  gdb
 %if 0%{?fedora} < 28 && 0%{?rhel} < 8 && 0%{?suse_version} < 1600
 Requires:       python-devel
 %endif
-%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500
+%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500 || 0%{?rhel} >= 9
 Requires:       python3-devel
 %endif
 %if 0%{?rhel} == 8
@@ -75,7 +78,7 @@ Requires:       python36-devel
 %if 0%{?fedora} < 31 && 0%{?rhel} < 8 && 0%{?suse_version} < 1600
 Requires:       python-markupsafe
 %endif
-%if 0%{?fedora} >= 24 || 0%{?rhel} == 8
+%if 0%{?fedora} >= 24 || 0%{?rhel} >= 8
 Requires:       python3-markupsafe
 %endif
 %if 0%{?suse_version} >= 1500
@@ -87,6 +90,7 @@ Requires:       dummy-release
 %endif
 %endif
 Requires:       gcc-c++
+Requires:       make
 Requires:       strace
 Requires:       patchelf
 Requires:       ccache
@@ -265,13 +269,13 @@ rm -rf %{buildroot}
 %{_bindir}/nuitka2-run
 %{python_sitearch}/*
 %endif
-%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500
+%if 0%{?fedora} >= 24 || 0%{?suse_version} >= 1500 || 0%{?rhel} >= 9
 %{nuitka_python3_sitelib}/*
 %{_bindir}/nuitka
 %{_bindir}/nuitka-run
 %endif
 %if 0%{?rhel} == 8
-/usr/lib/python3.6/site-packages/
+/usr/lib/python3.6/site-packages/*
 %{_bindir}/nuitka
 %{_bindir}/nuitka-run
 %endif
