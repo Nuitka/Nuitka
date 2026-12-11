@@ -226,7 +226,7 @@ def main():
     if os.name == "nt":
         from nuitka.utils.Utils import disableWindowsCrashDialogs
 
-        disableWindowsCrashDialogs()
+        disableWindowsCrashDialogs(force=False)
 
     from nuitka.plugins.Plugins import setupHooks
 

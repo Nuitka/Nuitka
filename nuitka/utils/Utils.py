@@ -636,46 +636,7 @@ def raiseWindowsError(message):
     )
 
 
-def disableWindowsCrashDialogs():
-    """Suppress Windows crash and debug CRT modal dialogs in unattended runs.
-
-    Notes:
-        Leaves dialogs enabled when a native debugger is attached or when
-        'NUITKA_NO_CRASH_DIALOGS' is set to '0' or empty. Otherwise activates
-        when 'NUITKA_NO_CRASH_DIALOGS' is set or stderr is not a TTY.
-    """
-    if not isWin32Windows():
-        return
-
-    env_value = os.getenv("NUITKA_NO_CRASH_DIALOGS")
-    if env_value is not None:
-        if env_value in ("", "0"):
-            return
-    elif (
-        sys.stderr is not None
-        and not getattr(sys.stderr, "closed", False)
-        and hasattr(sys.stderr, "isatty")
-        and sys.stderr.isatty()
-    ):
-        return
-
-    kernel32 = ctypes.WinDLL("kernel32")
-
-    IsDebuggerPresent = kernel32.IsDebuggerPresent
-    IsDebuggerPresent.argtypes = ()
-    IsDebuggerPresent.restype = ctypes.c_int
-    if IsDebuggerPresent():
-        return
-
-    # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX.
-    # Windows child processes inherit the process error mode.
-    error_mode = 0x0001 | 0x0002 | 0x8000
-    SetErrorMode = kernel32.SetErrorMode
-    SetErrorMode.argtypes = (ctypes.c_uint,)
-    SetErrorMode.restype = ctypes.c_uint
-    previous_mode = SetErrorMode(error_mode)
-    SetErrorMode(previous_mode | error_mode)
-
+def _disableWindowsCrtDialogs(kernel32):
     # MSVC debug CRTs default _CRT_ERROR and _CRT_ASSERT to modal dialogs, and
     # CRT abort() shows its own dialog unless _WRITE_ABORT_MSG (0x1) and
     # _CALL_REPORTFAULT (0x2) are cleared. Configure every loaded CRT DLL.
@@ -724,12 +685,77 @@ def disableWindowsCrashDialogs():
             _set_abort_behavior.restype = ctypes.c_uint
             _set_abort_behavior(0, 0x1 | 0x2)
 
-        # _OUT_TO_STDERR = 1 prevents release CRT message boxes in GUI apps.
+        # _OUT_TO_STDERR = 1 routes CRT assertion/abort messages to stderr in GUI apps.
         _set_error_mode = getattr(crt_dll, "_set_error_mode", None)
         if _set_error_mode is not None:
             _set_error_mode.argtypes = (ctypes.c_int,)
             _set_error_mode.restype = ctypes.c_int
             _set_error_mode(1)
+
+
+def disableWindowsCrashDialogs(force):
+    """Suppress Windows crash and debug CRT modal dialogs in unattended runs.
+
+    Notes:
+        Leaves dialogs enabled when a native debugger is attached or when
+        'NUITKA_NO_CRASH_DIALOGS' is set to '0'. Otherwise activates when
+        'force' is True, 'NUITKA_NO_CRASH_DIALOGS' is set to a non-empty value,
+        or stderr is not a TTY. Empty 'NUITKA_NO_CRASH_DIALOGS' is treated the
+        same as unset because Windows environment blocks do not preserve empty
+        values across child processes.
+
+    Args:
+        force: Suppress even when stderr is a TTY (unless opted out or a
+            debugger is attached).
+
+    Returns:
+        True if suppression was activated, False otherwise.
+    """
+    if not isWin32Windows():
+        return False
+
+    env_value = os.getenv("NUITKA_NO_CRASH_DIALOGS")
+    if env_value == "0":
+        return False
+
+    if (
+        not force
+        and not env_value
+        and sys.stderr is not None
+        and not getattr(sys.stderr, "closed", False)
+        and hasattr(sys.stderr, "isatty")
+        and sys.stderr.isatty()
+    ):
+        return False
+
+    kernel32 = ctypes.WinDLL("kernel32")
+
+    IsDebuggerPresent = kernel32.IsDebuggerPresent
+    IsDebuggerPresent.argtypes = ()
+    IsDebuggerPresent.restype = ctypes.c_int
+    if IsDebuggerPresent():
+        return False
+
+    # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX.
+    # Windows child processes inherit the process error mode.
+    error_mode = 0x0001 | 0x0002 | 0x8000
+    SetErrorMode = kernel32.SetErrorMode
+    SetErrorMode.argtypes = (ctypes.c_uint,)
+    SetErrorMode.restype = ctypes.c_uint
+
+    GetErrorMode = getattr(kernel32, "GetErrorMode", None)
+    if GetErrorMode is not None:
+        GetErrorMode.argtypes = ()
+        GetErrorMode.restype = ctypes.c_uint
+        SetErrorMode(GetErrorMode() | error_mode)
+    else:
+        # Windows XP lacks GetErrorMode, so preserve existing flags via two calls.
+        previous_mode = SetErrorMode(error_mode)
+        SetErrorMode(previous_mode | error_mode)
+
+    _disableWindowsCrtDialogs(kernel32)
+
+    return True
 
 
 def getLaunchingNuitkaProcessEnvironmentValue(environment_variable_name):

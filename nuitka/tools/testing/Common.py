@@ -193,11 +193,10 @@ print(bool(getattr(sys.flags, "gil", True)))\
 
 
 def disableTestCrashDialogs():
-    if isWin32Windows():
-        if "NUITKA_NO_CRASH_DIALOGS" not in os.environ:
-            os.environ["NUITKA_NO_CRASH_DIALOGS"] = "1"
-
-        disableWindowsCrashDialogs()
+    if disableWindowsCrashDialogs(force=True) and not os.getenv(
+        "NUITKA_NO_CRASH_DIALOGS"
+    ):
+        os.environ["NUITKA_NO_CRASH_DIALOGS"] = "1"
 
 
 def setup(suite="", needs_io_encoding=False, silent=False, go_main=True):
