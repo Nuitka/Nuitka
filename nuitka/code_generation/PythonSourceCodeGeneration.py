@@ -12,7 +12,7 @@ import os
 import re
 import types
 
-from nuitka.__past__ import GenericAlias, UnionType, frozendict, re_sub
+from nuitka.__past__ import GenericAlias, UnionType, frozendict, re_sub, xrange
 from nuitka.Constants import EllipsisType, NoneType, NotImplementedType
 from nuitka.Errors import NuitkaCodeDeficit
 from nuitka.nodes.AttributeNodesGenerated import (
@@ -149,12 +149,11 @@ def _generateConstantTypeRefSource(expression):
 
 
 def _formatConstantFloat(value, expression):
-    # pylint: disable=unused-argument
     # "repr" gives bare "inf", "-inf" and "nan", which are names, not literals.
     result = repr(value)
 
     if result in ("inf", "-inf", "nan"):
-        return 'float("%s")' % result
+        return '%s("%s")' % (_getBuiltinCallableSource(expression, "float"), result)
 
     return result
 
@@ -165,12 +164,21 @@ def _formatConstantComplex(value, expression):
     # "repr" of complex numbers with nan/inf components yields bare
     # "nan"/"inf" tokens (e.g. "(nan+1j)"), which are names, not literals.
     if repr(real) in ("inf", "-inf", "nan") or repr(imag) in ("inf", "-inf", "nan"):
-        return "complex(%s, %s)" % (
+        return "%s(%s, %s)" % (
+            _getBuiltinCallableSource(expression, "complex"),
             _formatConstantFloat(real, expression),
             _formatConstantFloat(imag, expression),
         )
 
     return repr(value)
+
+
+def _formatConstantBytearray(value, expression):
+    bytearray_source = _getBuiltinCallableSource(expression, "bytearray")
+    if not value:
+        return "%s()" % bytearray_source
+
+    return "%s(%r)" % (bytearray_source, bytes(value))
 
 
 def _formatConstantRepr(value, expression):
@@ -207,7 +215,26 @@ def _formatConstantSlice(value, expression):
     while len(parts) > 1 and parts[-1] == "None":
         parts.pop()
 
-    return "slice(%s)" % ", ".join(parts)
+    return "%s(%s)" % (
+        _getBuiltinCallableSource(expression, "slice"),
+        ", ".join(parts),
+    )
+
+
+def _formatConstantXrange(value, expression):
+    parts = [
+        _formatConstantElement(value.start, expression),
+        _formatConstantElement(value.stop, expression),
+    ]
+
+    step = _formatConstantElement(value.step, expression)
+    if step != "1":
+        parts.append(step)
+
+    return "%s(%s)" % (
+        _getBuiltinCallableSource(expression, "range"),
+        ", ".join(parts),
+    )
 
 
 def _formatConstantTuple(value, expression):
@@ -236,25 +263,28 @@ def _formatConstantDict(value, expression):
 
 def _formatConstantSet(value, expression):
     if not value:
-        return "set()"
+        return "%s()" % _getBuiltinCallableSource(expression, "set")
 
     return "{%s}" % ", ".join(_formatConstantElement(e, expression) for e in value)
 
 
 def _formatConstantFrozenset(value, expression):
+    frozenset_source = _getBuiltinCallableSource(expression, "frozenset")
     if not value:
-        return "frozenset()"
+        return "%s()" % frozenset_source
 
-    return "frozenset({%s})" % ", ".join(
-        _formatConstantElement(e, expression) for e in value
+    return "%s({%s})" % (
+        frozenset_source,
+        ", ".join(_formatConstantElement(e, expression) for e in value),
     )
 
 
 def _formatConstantFrozendict(value, expression):
+    frozendict_source = _getBuiltinCallableSource(expression, "frozendict")
     if not value:
-        return "frozendict()"
+        return "%s()" % frozendict_source
 
-    return "frozendict(%s)" % _formatConstantDict(value, expression)
+    return "%s(%s)" % (frozendict_source, _formatConstantDict(value, expression))
 
 
 # Dispatch by exact constant type. The 'GenericAlias', 'UnionType' and
@@ -265,13 +295,14 @@ _constant_formatters = {
     int: _formatConstantRepr,
     bool: _formatConstantRepr,
     bytes: _formatConstantRepr,
-    bytearray: _formatConstantRepr,
+    bytearray: _formatConstantBytearray,
     float: _formatConstantFloat,
     complex: _formatConstantComplex,
     NoneType: _formatConstantRepr,
     EllipsisType: _formatEllipsisValue,
     NotImplementedType: _formatNotImplementedValue,
     slice: _formatConstantSlice,
+    xrange: _formatConstantXrange,
     GenericAlias: _formatConstantStr,
     UnionType: _formatConstantStr,
     types.BuiltinFunctionType: _formatFunctionValue,
@@ -332,13 +363,8 @@ def _generateDictConstantSource(expression):
 
 
 def _generateFrozendictConstantSource(expression):
-    constant_value = expression.getCompileTimeConstant()
-
-    if not constant_value:
-        return "frozendict()", _PREC_POSTFIX
-
     return (
-        "frozendict(%s)" % _formatConstantDict(constant_value, expression),
+        _formatConstantFrozendict(expression.getCompileTimeConstant(), expression),
         _PREC_POSTFIX,
     )
 
@@ -557,7 +583,10 @@ def _generateConstantComplexRefSource(expression):
 
 
 def _generateConstantBytearrayRefSource(expression):
-    return repr(expression.getCompileTimeConstant()), _PREC_POSTFIX
+    return (
+        _formatConstantBytearray(expression.getCompileTimeConstant(), expression),
+        _PREC_POSTFIX,
+    )
 
 
 def _generateConstantSliceRefSource(expression):
@@ -568,18 +597,10 @@ def _generateConstantSliceRefSource(expression):
 
 
 def _generateConstantXrangeRefSource(expression):
-    value = expression.getCompileTimeConstant()
-
-    parts = [
-        _formatConstantElement(value.start, expression),
-        _formatConstantElement(value.stop, expression),
-    ]
-
-    step = _formatConstantElement(value.step, expression)
-    if step != "1":
-        parts.append(step)
-
-    return "range(%s)" % ", ".join(parts), _PREC_POSTFIX
+    return (
+        _formatConstantXrange(expression.getCompileTimeConstant(), expression),
+        _PREC_POSTFIX,
+    )
 
 
 def _generateConstantBoolRefSource(expression):
@@ -904,12 +925,20 @@ def _formatSequenceUnpackItems(tuple_arg):
                 )
             else:
                 items.append("*" + _generateSubExpressionSource(item, _PREC_BIT_OR))
-    else:
+    elif (
+        tuple_arg.isCompileTimeConstant()
+        and type(tuple_arg.getCompileTimeConstant()) is tuple
+    ):
         for item in tuple_arg.getCompileTimeConstant():
             if type(item) is tuple and len(item) == 1:
                 items.append(_formatConstantElement(item[0], tuple_arg))
             else:
                 items.append("*" + _formatConstantElement(item, tuple_arg))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported sequence unpack argument for source generation: %s"
+            % tuple_arg.kind
+        )
 
     return items
 
@@ -944,7 +973,10 @@ def _formatDictUnpackItems(tuple_arg):
                 )
             else:
                 items.append("**" + _generateSubExpressionSource(item, _PREC_BIT_OR))
-    else:
+    elif (
+        tuple_arg.isCompileTimeConstant()
+        and type(tuple_arg.getCompileTimeConstant()) is tuple
+    ):
         for item in tuple_arg.getCompileTimeConstant():
             if type(item) is dict and len(item) == 1:
                 key, value = next(iter(item.items()))
@@ -957,6 +989,11 @@ def _formatDictUnpackItems(tuple_arg):
                 )
             else:
                 items.append("**" + _formatConstantElement(item, tuple_arg))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported dict unpack argument for source generation: %s"
+            % tuple_arg.kind
+        )
 
     return items
 
@@ -965,15 +1002,22 @@ def _appendPositionalCallArgs(argument_sources, args, context_node):
     if args.isExpressionMakeTuple():
         for element in args.subnode_elements:
             argument_sources.append(generateExpressionSource(element))
-    else:
+    elif args.isCompileTimeConstant() and type(args.getCompileTimeConstant()) is tuple:
         for element in args.getCompileTimeConstant():
             argument_sources.append(_formatConstantElement(element, context_node))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported positional call arguments for source generation: %s"
+            % args.kind
+        )
 
 
 def _appendKeywordCallArgs(argument_sources, kwargs, context_node):
     if kwargs.isExpressionMakeDict():
         argument_sources.extend(_formatKeywordPairsArguments(kwargs.subnode_pairs))
-    else:
+    elif (
+        kwargs.isCompileTimeConstant() and type(kwargs.getCompileTimeConstant()) is dict
+    ):
         for key, value in kwargs.getCompileTimeConstant().items():
             value_source = _formatConstantElement(value, context_node)
             if (
@@ -987,6 +1031,10 @@ def _appendKeywordCallArgs(argument_sources, kwargs, context_node):
                     "**{%s: %s}"
                     % (_formatConstantElement(key, context_node), value_source)
                 )
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported keyword call arguments for source generation: %s" % kwargs.kind
+        )
 
 
 def _generateComplexCallHelperSource(expression, helper_body):
@@ -1785,7 +1833,7 @@ def _getRaiseBuiltinExceptionClassSource(exception_name):
 
 
 def _generateRaiseExceptionTypeSource(exception_type_node, min_precedence):
-    if python_version >= 0x3A0:
+    if python_version >= 0x3E0:
         if exception_type_node.isExpressionBuiltinExceptionRef():
             return _getRaiseBuiltinExceptionClassSource(
                 exception_type_node.getExceptionName()
@@ -2084,6 +2132,50 @@ def generateFunctionSourceFromBody(function_body):
     return source
 
 
+def _getNestedCodeQualnamePrefix(function_body):
+    provider = function_body.getParentVariableProvider()
+
+    while provider.isExpressionOutlineFunction() and not provider.hasFlag(
+        "type_params"
+    ):
+        provider = provider.getParentVariableProvider()
+
+    if provider.isExpressionOutlineFunction() and provider.hasFlag("type_params"):
+        owner_name = provider.getTypeParamsOwnerName()
+        assert owner_name is not None, provider
+
+        outer = provider.getParentVariableProvider()
+        while outer.isExpressionOutlineFunction():
+            outer = outer.getParentVariableProvider()
+
+        return outer.getChildQualname("<generic parameters of %s>" % owner_name) + "."
+
+    return provider.getChildQualname("")
+
+
+def _rewriteNestedCodeQualnames(code_object, old_prefix, new_prefix):
+    new_consts = None
+
+    for index, constant in enumerate(code_object.co_consts):
+        if type(constant) is types.CodeType:
+            updated = _rewriteNestedCodeQualnames(constant, old_prefix, new_prefix)
+
+            if updated.co_qualname.startswith(old_prefix):
+                updated_qualname = new_prefix + updated.co_qualname[len(old_prefix) :]
+                if updated_qualname != updated.co_qualname:
+                    updated = updated.replace(co_qualname=updated_qualname)
+
+            if updated is not constant:
+                if new_consts is None:
+                    new_consts = list(code_object.co_consts)
+                new_consts[index] = updated
+
+    if new_consts is not None:
+        return code_object.replace(co_consts=tuple(new_consts))
+
+    return code_object
+
+
 def getFunctionCodeObjectFromSource(function_body, compiled):
     """Extract the generated function code object (unwrapping closure factory if used)."""
     result = compiled.co_consts[0]
@@ -2102,6 +2194,15 @@ def getFunctionCodeObjectFromSource(function_body, compiled):
                 % function_body.getCodeName()
             )
 
+    # CPython 3.14+ nests lambdas inside __annotate__ and PEP 749 evaluate_*
+    # directly under the enclosing lexical or generic-parameters scope rather
+    # than under the synthetic wrapper function name.
+    result = _rewriteNestedCodeQualnames(
+        code_object=result,
+        old_prefix=result.co_qualname + ".<locals>.",
+        new_prefix=_getNestedCodeQualnamePrefix(function_body),
+    )
+
     replace_kwargs = {
         "co_name": function_body.getFunctionName(),
         "co_qualname": function_body.getFunctionQualname(),
@@ -2109,14 +2210,17 @@ def getFunctionCodeObjectFromSource(function_body, compiled):
 
     argument_name = _getAnnotateArgumentName(function_body)
 
-    if (
-        function_body.hasFlag("generic")
-        and result.co_varnames
-        and result.co_varnames[0] == argument_name
-    ):
-        # CPython names the single positional-only format parameter of PEP 695
-        # evaluate functions '.format', which inspect.signature() displays as 'format'.
-        replace_kwargs["co_varnames"] = (".format",) + result.co_varnames[1:]
+    if result.co_varnames and result.co_varnames[0] == argument_name:
+        if function_body.hasFlag("generic"):
+            # CPython names the single positional-only format parameter of PEP 695
+            # evaluate functions '.format', which inspect.signature() displays as 'format'.
+            replace_kwargs["co_varnames"] = (".format",) + result.co_varnames[1:]
+        elif (
+            function_body.hasFlag("annotate") and "format" not in result.co_varnames[1:]
+        ):
+            # CPython names the single positional-only format parameter of
+            # __annotate__ functions 'format'.
+            replace_kwargs["co_varnames"] = ("format",) + result.co_varnames[1:]
 
     return result.replace(**replace_kwargs)
 
@@ -2740,6 +2844,10 @@ def _generateVariableRefSource(expression):
 
 
 def _generateClassMappingVariableRefOrFallbackSource(expression):
+    assert (
+        expression.subnode_mapping.isExpressionVariableRef()
+    ), expression.subnode_mapping
+
     mapping = _generateSubExpressionSource(expression.subnode_mapping, _PREC_POSTFIX)
     fallback = generateExpressionSource(expression.subnode_fallback)
 
@@ -2751,7 +2859,8 @@ def _generateClassMappingVariableRefOrFallbackSource(expression):
     return (
         """\
 (%(mapping)s[%(name)s] \
-if %(mapping)s.__class__.__name__ != '_Stringifier' \
+if (%(mapping)s.__class__.__name__ != '_Stringifier' \
+or %(mapping)s.__class__.__module__ != 'annotationlib') \
 and %(name)s in %(mapping)s \
 else %(fallback)s)"""
         % {
@@ -3204,8 +3313,12 @@ def _generateSideEffectsSource(expression):
 
 def _generateRaiseExpressionSource(expression):
     return (
-        "(lambda _e: _e if _e.__class__.__name__ == '_Stringifier' else (_ for _ in ()).throw(_e))(%s)"
-        % generateExpressionSource(expression.subnode_exception_type),
+        """\
+(lambda _e: _e \
+if (_e.__class__.__name__ == '_Stringifier' \
+and _e.__class__.__module__ == 'annotationlib') \
+else (_ for _ in ()).throw(_e))(%s)"""
+        % _generateRaiseExceptionTypeSource(expression.subnode_exception_type, None),
         _PREC_POSTFIX,
     )
 
