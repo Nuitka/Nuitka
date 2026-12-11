@@ -2623,8 +2623,15 @@ def _generateClassMappingVariableRefOrFallbackSource(expression):
 
     variable_name = repr(expression.getVariableName())
 
+    # Under annotationlib Format.STRING (and FORWARDREF fallback), closure cells
+    # hold '_Stringifier' proxies whose 'in' check is truthy and whose subscript
+    # would stringify the internal class-dict name instead of the fallback name.
     return (
-        "(%(mapping)s[%(name)s] if %(name)s in %(mapping)s else %(fallback)s)"
+        """\
+(%(mapping)s[%(name)s] \
+if %(mapping)s.__class__.__name__ != '_Stringifier' \
+and %(name)s in %(mapping)s \
+else %(fallback)s)"""
         % {
             "mapping": mapping,
             "name": variable_name,

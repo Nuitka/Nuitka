@@ -46,9 +46,10 @@ class VariableUsageUpdater(VisitorNoopMixin):
         if hasattr(node, "variable") and node.variable in self.variable_translations:
             new_variable = self.variable_translations[node.variable]
 
-            # Temp variables are not recorded as users by closure resolution
-            # either, and must keep their raw object C type.
-            if not new_variable.isTempVariable():
+            if (
+                not new_variable.isTempVariable()
+                and not new_variable.isLocalsDictVariable()
+            ):
                 new_variable.addVariableUser(node.getParentVariableProvider())
 
             if node.isStatementReleaseVariable():
