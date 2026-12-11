@@ -225,6 +225,7 @@ static char const *getLoaderModuleNameAsString(PyThreadState *tstate, PyObject *
     return Nuitka_String_AsString(module_name);
 }
 
+#if PYTHON_VERSION >= 0x350
 static struct Nuitka_MetaPathBasedLoaderEntry const *getLoaderEntryFromObject(PyObject *loader) {
     if (loader != NULL && Py_TYPE(loader) == &Nuitka_Loader_Type) {
         return ((struct Nuitka_LoaderObject *)loader)->m_loader_entry;
@@ -232,6 +233,7 @@ static struct Nuitka_MetaPathBasedLoaderEntry const *getLoaderEntryFromObject(Py
 
     return NULL;
 }
+#endif
 
 #if PYTHON_VERSION >= 0x300
 static struct Nuitka_MetaPathBasedLoaderEntry const *getInternalLoaderEntryFromSpec(PyThreadState *tstate,
@@ -280,8 +282,7 @@ PyObject *Nuitka_ReloadModule(PyThreadState *tstate, PyObject *module) {
         if (entry != NULL) {
             if ((entry->flags & (NUITKA_EXTENSION_MODULE_FLAG | NUITKA_BYTECODE_FLAG)) != 0 ||
                 entry->m_import_module == NULL) {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError,
-                                                "Cannot reload non-compiled internal module");
+                RAISE_IMPORT_ERROR_STR(tstate, "Cannot reload non-compiled internal module");
                 return NULL;
             }
 
@@ -301,7 +302,7 @@ PyObject *Nuitka_ReloadModule(PyThreadState *tstate, PyObject *module) {
             if (entry->m_module_state == NULL || *entry->m_module_state != module ||
                 (entry->m_owner_state != NULL && *entry->m_owner_state != NULL && *entry->m_owner_state != tstate)) {
                 releaseModuleLock(tstate, entry, module_lock);
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Internal module is not loaded");
+                RAISE_IMPORT_ERROR_STR(tstate, "Internal module is not loaded");
                 return NULL;
             }
 
@@ -421,6 +422,58 @@ static PyObject *getInternalEntryRuntimeName(struct Nuitka_MetaPathBasedLoaderEn
     return Nuitka_String_FromString(name_buffer);
 }
 #endif
+
+static void raiseHaltedModuleImportError(PyThreadState *tstate, PyObject *module_name) {
+    CHECK_OBJECT(module_name);
+
+#if PYTHON_VERSION >= 0x360
+    PyObject *message = Nuitka_String_FromFormat("import of %S halted; None in sys.modules", module_name);
+
+    if (likely(message != NULL)) {
+        RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ModuleNotFoundError, message, module_name, NULL, NULL);
+        Py_DECREF(message);
+    }
+#elif PYTHON_VERSION >= 0x330
+    PyObject *message = Nuitka_String_FromFormat("import of %S halted; None in sys.modules", module_name);
+
+    if (likely(message != NULL)) {
+        RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ImportError, message, module_name, NULL, NULL);
+        Py_DECREF(message);
+    }
+#elif PYTHON_VERSION >= 0x300
+    RAISE_IMPORT_ERROR_FORMAT(tstate, "import of %S halted; None in sys.modules", module_name);
+#else
+    RAISE_IMPORT_ERROR_FORMAT(tstate, "No module named %s", Nuitka_String_AsString(module_name));
+#endif
+}
+
+static void raiseHaltedModuleEntryImportError(PyThreadState *tstate,
+                                              struct Nuitka_MetaPathBasedLoaderEntry const *entry) {
+    char name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
+
+    if (unlikely((entry->flags & NUITKA_INTERNAL_MODULE_FLAG) != 0)) {
+        Nuitka_LoaderEntryDisplayName(entry, name_buffer, sizeof(name_buffer));
+    } else {
+        Nuitka_LoaderEntryName(entry, name_buffer, sizeof(name_buffer));
+    }
+
+    PyObject *module_name = Nuitka_String_FromString(name_buffer);
+
+    if (likely(module_name != NULL)) {
+        raiseHaltedModuleImportError(tstate, module_name);
+        Py_DECREF(module_name);
+    }
+}
+
+static void raiseMissingLoadedModuleError(PyThreadState *tstate, PyObject *module_name, char const *name) {
+#if PYTHON_VERSION >= 0x300
+    (void)name;
+    SET_CURRENT_EXCEPTION_KEY_ERROR(tstate, module_name);
+#else
+    (void)module_name;
+    RAISE_IMPORT_ERROR_FORMAT(tstate, "Loaded module %s not found in sys.modules", name);
+#endif
+}
 
 PyObject *Nuitka_MakeModulePackageName(struct Nuitka_MetaPathBasedLoaderEntry const *entry, PyObject *module_name) {
     CHECK_OBJECT(module_name);
@@ -785,6 +838,12 @@ PyObject *Nuitka_ImportModuleEntryValue(PyThreadState *tstate, struct Nuitka_Met
     PyObject *value = entry->m_get_module_value(tstate, entry, false);
 
     if (value != NULL) {
+        if (unlikely(value == Py_None)) {
+            Py_DECREF(value);
+            raiseHaltedModuleEntryImportError(tstate, entry);
+            return NULL;
+        }
+
         PyThreadState *owner = entry->m_owner_state != NULL ? *entry->m_owner_state : NULL;
 
         // A value without an owner is either a recognized pre-seed or a
@@ -1098,14 +1157,8 @@ static char *appendModuleNameAsPath(char *buffer, char const *module_name, size_
 
 #if defined(_WIN32) && _NUITKA_STANDALONE_MODE
 
-static void appendModuleNameAsPathW(wchar_t *buffer, PyObject *module_name, size_t buffer_size) {
-    Py_ssize_t size;
-    wchar_t *module_name_wstr = Nuitka_UnicodeAsWideString(module_name, &size);
-
-    if (unlikely(module_name_wstr == NULL)) {
-        abort();
-    }
-
+static void appendModuleNameAsPathW(wchar_t *buffer, wchar_t const *module_name_wstr, Py_ssize_t size,
+                                    size_t buffer_size) {
     wchar_t const *w = module_name_wstr;
 
     while (size > 0) {
@@ -1118,10 +1171,6 @@ static void appendModuleNameAsPathW(wchar_t *buffer, PyObject *module_name, size
 
         appendWCharSafeW(buffer, c, buffer_size);
     }
-
-#if PYTHON_VERSION >= 0x300
-    PyMem_Free(module_name_wstr);
-#endif
 }
 #endif
 
@@ -1130,8 +1179,10 @@ static void appendModuleNameAsPathW(wchar_t *buffer, PyObject *module_name, size
 // bytes in the blob, and don't have to create that string here.
 #if _NUITKA_STANDALONE_MODE
 static void patchCodeObjectPaths(PyCodeObject *code_object, PyObject *module_path) {
-    code_object->co_filename = module_path;
+    PyObject *old_filename = code_object->co_filename;
     Py_INCREF(module_path);
+    code_object->co_filename = module_path;
+    Py_XDECREF(old_filename);
 
     Py_ssize_t consts_count = PyTuple_GET_SIZE(code_object->co_consts);
 
@@ -1513,9 +1564,15 @@ static PyObject *_getImportingSuffixesByPriority(PyThreadState *tstate, int kind
         result = MAKE_LIST_EMPTY(tstate, 0);
 
         PyObject *imp_module = PyImport_ImportModule("imp");
+        CHECK_OBJECT(imp_module);
+
         PyObject *get_suffixes_func = PyObject_GetAttrString(imp_module, "get_suffixes");
+        Py_DECREF(imp_module);
+        CHECK_OBJECT(get_suffixes_func);
 
         PyObject *suffix_list = CALL_FUNCTION_NO_ARGS(tstate, get_suffixes_func);
+        Py_DECREF(get_suffixes_func);
+        CHECK_OBJECT(suffix_list);
 
         for (int i = 0; i < PyList_GET_SIZE(suffix_list); i++) {
             PyObject *module_kind = PyTuple_GET_ITEM(PyList_GET_ITEM(suffix_list, i), 2);
@@ -1539,13 +1596,11 @@ static PyObject *getExtensionModuleSuffixesByPriority(PyThreadState *tstate) {
 #if PYTHON_VERSION < 0x300
         result = _getImportingSuffixesByPriority(tstate, 3);
 #else
-        static PyObject *machinery_module = NULL;
-
-        if (machinery_module == NULL) {
-            machinery_module = PyImport_ImportModule("importlib.machinery");
-        }
+        PyObject *machinery_module = PyImport_ImportModule("importlib.machinery");
+        CHECK_OBJECT(machinery_module);
 
         result = PyObject_GetAttrString(machinery_module, "EXTENSION_SUFFIXES");
+        Py_DECREF(machinery_module);
 #endif
     }
 
@@ -1826,12 +1881,16 @@ static PyObject *createModuleSpec(PyThreadState *tstate, PyObject *module_name, 
                                   struct Nuitka_MetaPathBasedLoaderEntry const *entry);
 #endif
 
-static void _fillExtensionModuleDllEntryFunctionName(PyThreadState *tstate, char *buffer, size_t buffer_size,
+static bool _fillExtensionModuleDllEntryFunctionName(PyThreadState *tstate, char *buffer, size_t buffer_size,
                                                      char const *name, bool is_export_hook) {
+    int written;
 
 #if PYTHON_VERSION >= 0x350
     PyObject *name_obj = Nuitka_String_FromString(name);
-    CHECK_OBJECT(name_obj);
+
+    if (unlikely(name_obj == NULL)) {
+        return false;
+    }
 
     PyObject *name_ascii = UNICODE_ENCODE2(tstate, name_obj, const_str_plain_ascii);
 
@@ -1839,64 +1898,126 @@ static void _fillExtensionModuleDllEntryFunctionName(PyThreadState *tstate, char
         DROP_ERROR_OCCURRED(tstate);
 
         PyObject *name_punycode = UNICODE_ENCODE2(tstate, name_obj, const_str_plain_punycode);
+        Py_DECREF(name_obj);
 
-        CHECK_OBJECT(name_punycode);
+        if (unlikely(name_punycode == NULL)) {
+            if (HAS_ERROR_OCCURRED(tstate) == false) {
+                RAISE_IMPORT_ERROR_FORMAT(tstate, "Cannot encode extension module name '%s'", name);
+            }
+
+            return false;
+        }
+
+        char const *punycode_str = Nuitka_Bytes_AsString(name_punycode);
+
+        if (unlikely(punycode_str == NULL)) {
+            Py_DECREF(name_punycode);
+            return false;
+        }
 
         if (is_export_hook) {
-            snprintf(buffer, buffer_size, "PyModExportU_%s", Nuitka_Bytes_AsString(name_punycode));
+            written = snprintf(buffer, buffer_size, "PyModExportU_%s", punycode_str);
         } else {
-            snprintf(buffer, buffer_size, "PyInitU_%s", Nuitka_Bytes_AsString(name_punycode));
+            written = snprintf(buffer, buffer_size, "PyInitU_%s", punycode_str);
         }
 
         Py_DECREF(name_punycode);
     } else {
         Py_DECREF(name_ascii);
+        Py_DECREF(name_obj);
 
         if (is_export_hook) {
-            snprintf(buffer, buffer_size, "PyModExport_%s", name);
+            written = snprintf(buffer, buffer_size, "PyModExport_%s", name);
         } else {
-            snprintf(buffer, buffer_size, "PyInit_%s", name);
+            written = snprintf(buffer, buffer_size, "PyInit_%s", name);
         }
     }
-    Py_DECREF(name_obj);
 #else
+    (void)is_export_hook;
+
     // Module export hooks do not exist before Python 3.15, and the "PyInit"
     // naming is used for all earlier versions.
-    snprintf(buffer, buffer_size,
+    written = snprintf(buffer, buffer_size,
 #if PYTHON_VERSION < 0x300
-             "init%s",
+                       "init%s",
 #else
-             "PyInit_%s",
+                       "PyInit_%s",
 #endif
-             name);
+                       name);
 #endif
+
+    if (unlikely(written < 0 || (size_t)written >= buffer_size)) {
+        RAISE_IMPORT_ERROR_FORMAT(tstate, "Extension module name '%s' is too long", name);
+        return false;
+    }
+
+    return true;
 }
 
 #if _NUITKA_STANDALONE_MODE
-// Create the filename from full path module name with dots, and translate these
-// into directory separators.
-static void _makeModuleCFilenameValue(filename_char_t *filename, size_t filename_size, char const *module_name_cstr,
-                                      PyObject *module_name, bool is_package) {
+static filename_char_t *_makeModuleCFilenameValue(filename_char_t *filename_buffer, size_t filename_buffer_size,
+                                                  char const *module_name_cstr, PyObject *module_name,
+                                                  bool is_package) {
 #ifdef _WIN32
+    (void)module_name_cstr;
 #if _NUITKA_DLL_MODE
     filename_char_t const *base_directory = getDllDirectory();
 #else
     filename_char_t const *base_directory = getBinaryDirectoryWideChars(true);
 #endif
+    Py_ssize_t module_name_size;
+    wchar_t *module_name_wstr = Nuitka_UnicodeAsWideString(module_name, &module_name_size);
+
+    if (unlikely(module_name_wstr == NULL)) {
+        return NULL;
+    }
+
+    size_t required_size = wcslen(base_directory) + 1 + (size_t)module_name_size + (is_package ? 9 : 0) +
+                           strlen(_NUITKA_EXTENSION_MODULE_SUFFIX) + 1;
+    filename_char_t *filename = filename_buffer;
+    size_t filename_size = filename_buffer_size;
+
+    if (unlikely(required_size > filename_buffer_size)) {
+        filename = (filename_char_t *)NuitkaMem_Malloc(required_size * sizeof(filename_char_t));
+        assert(filename != NULL);
+
+        filename_size = required_size;
+    }
+
     copyStringSafeW(filename, base_directory, filename_size);
     appendWCharSafeW(filename, FILENAME_SEP_CHAR, filename_size);
-    appendModuleNameAsPathW(filename, module_name, filename_size);
+    appendModuleNameAsPathW(filename, module_name_wstr, module_name_size, filename_size);
+
+#if PYTHON_VERSION >= 0x300
+    PyMem_Free(module_name_wstr);
+#endif
+
     if (is_package) {
         appendWCharSafeW(filename, FILENAME_SEP_CHAR, filename_size);
         appendStringSafeW(filename, "__init__", filename_size);
     }
     appendStringSafeW(filename, _NUITKA_EXTENSION_MODULE_SUFFIX, filename_size);
+
+    return filename;
 #else
+    (void)module_name;
 #if _NUITKA_DLL_MODE
     filename_char_t const *base_directory = getDllDirectory();
 #else
     filename_char_t const *base_directory = getBinaryDirectoryHostEncoded(true);
 #endif
+    size_t required_size = strlen(base_directory) + 1 + strlen(module_name_cstr) + (is_package ? 9 : 0) +
+                           strlen(_NUITKA_EXTENSION_MODULE_SUFFIX) + 1;
+    filename_char_t *filename = filename_buffer;
+    size_t filename_size = filename_buffer_size;
+
+    if (unlikely(required_size > filename_buffer_size)) {
+        filename = (filename_char_t *)NuitkaMem_Malloc(required_size);
+        assert(filename != NULL);
+
+        filename_size = required_size;
+    }
+
     copyStringSafe(filename, base_directory, filename_size);
     appendCharSafe(filename, FILENAME_SEP_CHAR, filename_size);
     appendModuleNameAsPath(filename, module_name_cstr, filename_size);
@@ -1905,6 +2026,8 @@ static void _makeModuleCFilenameValue(filename_char_t *filename, size_t filename
         appendStringSafe(filename, "__init__", filename_size);
     }
     appendStringSafe(filename, _NUITKA_EXTENSION_MODULE_SUFFIX, filename_size);
+
+    return filename;
 #endif
 }
 #endif
@@ -1970,11 +2093,17 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
     *is_export_hook = false;
 
     char export_function_name[NUITKA_LOADER_NAME_MAX_LEN + 32];
-    _fillExtensionModuleDllEntryFunctionName(tstate, export_function_name, sizeof(export_function_name), name, true);
+    if (unlikely(_fillExtensionModuleDllEntryFunctionName(tstate, export_function_name, sizeof(export_function_name),
+                                                          name, true) == false)) {
+        return NULL;
+    }
 #endif
 
     char entry_function_name[NUITKA_LOADER_NAME_MAX_LEN + 32];
-    _fillExtensionModuleDllEntryFunctionName(tstate, entry_function_name, sizeof(entry_function_name), name, false);
+    if (unlikely(_fillExtensionModuleDllEntryFunctionName(tstate, entry_function_name, sizeof(entry_function_name),
+                                                          name, false) == false)) {
+        return NULL;
+    }
 
 #ifdef _WIN32
     if (isVerbose()) {
@@ -2034,7 +2163,7 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
             assert(ret >= 0);
         }
 
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, buffer);
+        RAISE_IMPORT_ERROR_STR(tstate, buffer);
         return NULL;
     }
 
@@ -2058,6 +2187,10 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
 #endif
 
     entrypoint_t entrypoint = entrypoint_union.as_function;
+
+    if (unlikely(entrypoint == NULL)) {
+        FreeLibrary(hDLL);
+    }
 #else
     // This code would work for all versions, we are avoiding access to interpreter
     // structure internals of 3.8 or higher.
@@ -2065,10 +2198,8 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
 
 #ifdef __wasi__
     const char *error = "dynamic libraries are not implemented in wasi";
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, error);
+    RAISE_IMPORT_ERROR_STR(tstate, error);
     return NULL;
-
-    entrypoint_t entrypoint = NULL;
 #else
     PyObject *dlopenflags_object = CALL_FUNCTION_NO_ARGS(tstate, Nuitka_SysGetObject("getdlopenflags"));
 
@@ -2106,7 +2237,7 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
         }
 #endif
 
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, error);
+        RAISE_IMPORT_ERROR_STR(tstate, error);
         return NULL;
     }
 
@@ -2121,16 +2252,20 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
 #else
     entrypoint_t entrypoint = (entrypoint_t)dlsym(handle, entry_function_name);
 #endif
-#endif // __wasi__
+
+    if (unlikely(entrypoint == NULL)) {
+        dlclose(handle);
+    }
+#endif
 #endif
 
     if (unlikely(entrypoint == NULL) && !HAS_ERROR_OCCURRED(tstate)) {
 #if PYTHON_VERSION >= 0x3f0
-        PyErr_Format(PyExc_ImportError, "dynamic module '%s' does not define module export function (%s or %s)",
-                     full_name, export_function_name, entry_function_name);
+        RAISE_IMPORT_ERROR_FORMAT(tstate, "dynamic module '%s' does not define module export function (%s or %s)",
+                                  full_name, export_function_name, entry_function_name);
 #else
-        PyErr_Format(PyExc_ImportError, "dynamic module '%s' does not define module export function (%s)", full_name,
-                     entry_function_name);
+        RAISE_IMPORT_ERROR_FORMAT(tstate, "dynamic module '%s' does not define module export function (%s)", full_name,
+                                  entry_function_name);
 #endif
     }
 
@@ -2140,33 +2275,62 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
 #if PYTHON_VERSION >= 0x350
 static PyObject *makeDirectoryFromFilename(filename_char_t const *filename) {
 #if defined(_WIN32)
-    wchar_t buffer[MAXPATHLEN + 1];
-    copyStringSafeW(buffer, filename, sizeof(buffer) / sizeof(buffer[0]));
+    wchar_t const *last_sep = NULL;
 
-    wchar_t *last_sep = NULL;
-
-    for (wchar_t *p = buffer; *p != 0; p++) {
+    for (wchar_t const *p = filename; *p != 0; p++) {
         if (*p == L'\\' || *p == L'/') {
             last_sep = p;
         }
     }
 
     if (last_sep == NULL) {
+        if (filename[0] != 0 && filename[1] == L':') {
+            return NuitkaUnicode_FromWideChar(filename, 2);
+        }
+
         return NuitkaUnicode_FromWideChar(L".", 1);
     }
 
-    // Preserve the trailing separator on drive-root paths such as "C:\\foo.pyd".
-    if (last_sep == buffer || (last_sep == buffer + 2 && buffer[1] == L':')) {
-        last_sep[1] = 0;
-    } else {
-        *last_sep = 0;
+    Py_ssize_t dir_len = (Py_ssize_t)(last_sep - filename);
+    Py_ssize_t root_len = 0;
+
+    if (filename[0] != 0 && filename[1] == L':') {
+        root_len = 3;
+    } else if (filename[0] == L'\\' && filename[1] == L'\\' && filename[2] == L'?' && filename[3] == L'\\' &&
+               filename[4] != 0 && filename[5] == L':') {
+        root_len = 7;
+    } else if (filename[0] == L'\\' || filename[0] == L'/') {
+        root_len = 1;
     }
 
-    return NuitkaUnicode_FromWideChar(buffer, -1);
+    while (dir_len > root_len && (filename[dir_len - 1] == L'\\' || filename[dir_len - 1] == L'/')) {
+        dir_len -= 1;
+    }
+
+    // Preserve the trailing separator on drive and extended root paths (e.g. "C:\\foo.pyd").
+    if (dir_len == 0 || (dir_len == 2 && filename[1] == L':') || (root_len == 7 && dir_len == 6)) {
+        dir_len += 1;
+    }
+
+    return NuitkaUnicode_FromWideChar(filename, dir_len);
 #else
-    char buffer[MAXPATHLEN + 1];
-    copyStringSafe(buffer, filename, sizeof(buffer));
-    return Nuitka_String_FromString(dirname(buffer));
+    char const *last_sep = strrchr(filename, '/');
+
+    if (last_sep == NULL) {
+        return Nuitka_String_FromString(".");
+    }
+
+    Py_ssize_t dir_len = (Py_ssize_t)(last_sep - filename);
+
+    while (dir_len > 1 && filename[dir_len - 1] == '/') {
+        dir_len -= 1;
+    }
+
+    if (dir_len == 0) {
+        dir_len = 1;
+    }
+
+    return Nuitka_String_FromStringAndSize(filename, dir_len);
 #endif
 }
 
@@ -2286,40 +2450,70 @@ static void saveExtensionPreservationState(PyThreadState *tstate, char const *fu
         return;
     }
 
+    struct Nuitka_ExceptionPreservationItem saved_exception;
+    FETCH_ERROR_OCCURRED_STATE(tstate, &saved_exception);
+
     state->base_name_obj = Nuitka_String_FromString(base_name + 1);
-    state->preserved_basename_module = Nuitka_GetModule(tstate, state->base_name_obj);
     state->prefix_name_obj = Nuitka_String_FromStringAndSize(full_name, base_name - full_name + 1);
+
+    if (unlikely(state->base_name_obj == NULL || state->prefix_name_obj == NULL)) {
+        Py_XDECREF(state->base_name_obj);
+        Py_XDECREF(state->prefix_name_obj);
+        state->base_name_obj = NULL;
+        state->prefix_name_obj = NULL;
+
+        CLEAR_ERROR_OCCURRED(tstate);
+        RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception);
+        return;
+    }
+
+    state->preserved_basename_module = Nuitka_GetModule(tstate, state->base_name_obj);
 
     if (state->preserved_basename_module != NULL) {
         state->preserved_sub_modules = MAKE_DICT_EMPTY(tstate);
 
         PyObject *modules_dict = Nuitka_GetSysModules(tstate);
 
-        Py_ssize_t pos = 0;
-        PyObject *key, *value;
+        if (PyDict_CheckExact(modules_dict)) {
+            Py_ssize_t pos = 0;
+            PyObject *key, *value;
 
-        PyObject *base_name_prefix = BINARY_OPERATION_ADD_OBJECT_UNICODE_UNICODE(state->base_name_obj, const_str_dot);
+            PyObject *base_name_prefix =
+                BINARY_OPERATION_ADD_OBJECT_UNICODE_UNICODE(state->base_name_obj, const_str_dot);
 #if _NUITKA_EXPERIMENTAL_DEBUG_EXTENSION_MODULE_PRESERVATION_HACK
-        PRINT_STRING("Scanning for sub-modules needing protection:");
-        PRINT_ITEM_LINE(base_name_prefix);
+            PRINT_STRING("Scanning for sub-modules needing protection:");
+            PRINT_ITEM_LINE(base_name_prefix);
 #endif
-        while (Nuitka_DictNext(modules_dict, &pos, &key, &value)) {
-            // TODO: Should have nuitka_bool return values for these as well maybe.
-            PyObject *starts_with_result = UNICODE_STARTSWITH2(tstate, key, base_name_prefix);
+            while (Nuitka_DictNext(modules_dict, &pos, &key, &value)) {
+                if (!Nuitka_String_CheckExact(key)) {
+                    continue;
+                }
 
-            if (CHECK_IF_TRUE(starts_with_result) == 1) {
-                DICT_SET_ITEM_INFALLIBLE(tstate, state->preserved_sub_modules, key, value);
+                // TODO: Should have nuitka_bool return values for these as well maybe.
+                PyObject *starts_with_result = UNICODE_STARTSWITH2(tstate, key, base_name_prefix);
+
+                if (unlikely(starts_with_result == NULL)) {
+                    CLEAR_ERROR_OCCURRED(tstate);
+                    continue;
+                }
+
+                if (CHECK_IF_TRUE(starts_with_result) == 1) {
+                    DICT_SET_ITEM_INFALLIBLE(tstate, state->preserved_sub_modules, key, value);
+                }
+
+                Py_DECREF(starts_with_result);
             }
 
-            Py_DECREF(starts_with_result);
+            Py_DECREF(base_name_prefix);
         }
-
-        Py_DECREF(base_name_prefix);
 
 #if _NUITKA_EXPERIMENTAL_DEBUG_EXTENSION_MODULE_PRESERVATION_HACK
         PRINT_ITEM_LINE(state->preserved_sub_modules);
 #endif
     }
+
+    CLEAR_ERROR_OCCURRED(tstate);
+    RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception);
 }
 
 static void finishExtensionPreservationState(PyThreadState *tstate, NUITKA_MAY_BE_UNUSED char const *full_name,
@@ -2360,28 +2554,39 @@ static void finishExtensionPreservationState(PyThreadState *tstate, NUITKA_MAY_B
             {
                 PyObject *modules_dict = Nuitka_GetSysModules(tstate);
 
-                Py_ssize_t pos = 0;
-                PyObject *key, *value;
+                if (PyDict_CheckExact(modules_dict)) {
+                    Py_ssize_t pos = 0;
+                    PyObject *key, *value;
 
-                PyObject *base_name_prefix =
-                    BINARY_OPERATION_ADD_OBJECT_UNICODE_UNICODE(state->base_name_obj, const_str_dot);
+                    PyObject *base_name_prefix =
+                        BINARY_OPERATION_ADD_OBJECT_UNICODE_UNICODE(state->base_name_obj, const_str_dot);
 #if _NUITKA_EXPERIMENTAL_DEBUG_EXTENSION_MODULE_PRESERVATION_HACK
-                PRINT_STRING("Module Preservation: Scanning for modules needing correction (renaming) under '");
-                PRINT_ITEM(base_name_prefix);
-                PRINT_STRING("'\n");
+                    PRINT_STRING("Module Preservation: Scanning for modules needing correction (renaming) under '");
+                    PRINT_ITEM(base_name_prefix);
+                    PRINT_STRING("'\n");
 #endif
-                while (Nuitka_DictNext(modules_dict, &pos, &key, &value)) {
-                    // TODO: Should have nuitka_bool return values for these as well maybe.
-                    PyObject *starts_with_result = UNICODE_STARTSWITH2(tstate, key, base_name_prefix);
+                    while (Nuitka_DictNext(modules_dict, &pos, &key, &value)) {
+                        if (!Nuitka_String_CheckExact(key)) {
+                            continue;
+                        }
 
-                    if (CHECK_IF_TRUE(starts_with_result) == 1) {
-                        LIST_APPEND0(need_correction, key);
+                        // TODO: Should have nuitka_bool return values for these as well maybe.
+                        PyObject *starts_with_result = UNICODE_STARTSWITH2(tstate, key, base_name_prefix);
+
+                        if (unlikely(starts_with_result == NULL)) {
+                            CLEAR_ERROR_OCCURRED(tstate);
+                            continue;
+                        }
+
+                        if (CHECK_IF_TRUE(starts_with_result) == 1) {
+                            LIST_APPEND0(need_correction, key);
+                        }
+
+                        Py_DECREF(starts_with_result);
                     }
 
-                    Py_DECREF(starts_with_result);
+                    Py_DECREF(base_name_prefix);
                 }
-
-                Py_DECREF(base_name_prefix);
             }
 
 #if _NUITKA_EXPERIMENTAL_DEBUG_EXTENSION_MODULE_PRESERVATION_HACK
@@ -2962,6 +3167,8 @@ static bool executeExtensionModule(PyObject *module) {
     }
 
 #if PYTHON_VERSION >= 0x3f0
+    // CPython's _imp.exec_dynamic uses non-NULL module state to skip
+    // re-executing multi-phase modules on reload and repeated exec_module().
     if (PyModule_GetState(module) != NULL) {
         return true;
     }
@@ -2969,12 +3176,13 @@ static bool executeExtensionModule(PyObject *module) {
     int res = PyModule_Exec(module);
 #else
     PyModuleDef *def = PyModule_GetDef(module);
-    if (def == NULL) {
+    if (def == NULL || def->m_slots == NULL) {
         return true;
     }
 
-    void *state = PyModule_GetState(module);
-    if (state != NULL) {
+    // CPython's _imp.exec_dynamic uses non-NULL module state to skip
+    // re-executing multi-phase modules on reload and repeated exec_module().
+    if (PyModule_GetState(module) != NULL) {
         return true;
     }
 
@@ -3012,14 +3220,14 @@ static char **_bytecode_data = NULL;
 
 #if _NUITKA_STANDALONE_MODE && !defined(_NUITKA_DEPLOYMENT_MODE) &&                                                    \
     !defined(_NUITKA_NO_DEPLOYMENT_EXCLUDED_MODULE_USAGE)
-static void raiseExcludedModuleImportError(struct Nuitka_MetaPathBasedLoaderEntry const *entry) {
+static void raiseExcludedModuleImportError(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry) {
     char display_name[NUITKA_LOADER_NAME_MAX_LEN];
     Nuitka_LoaderEntryDisplayName(entry, display_name, sizeof(display_name));
 
-    PyErr_Format(PyExc_ImportError,
-                 "Module '%s' was actively excluded from Nuitka compilation. Disable with "
-                 "'--no-deployment-flag=excluded-module-usage': %s",
-                 display_name, (char const *)entry->python_init_func);
+    RAISE_IMPORT_ERROR_FORMAT(tstate,
+                              "Module '%s' was actively excluded from Nuitka compilation. Disable with "
+                              "'--no-deployment-flag=excluded-module-usage': %s",
+                              display_name, (char const *)entry->python_init_func);
 }
 #endif
 
@@ -3028,7 +3236,7 @@ static PyObject *loadModule(PyThreadState *tstate, PyObject *module, PyObject *m
 #if _NUITKA_STANDALONE_MODE && !defined(_NUITKA_DEPLOYMENT_MODE) &&                                                    \
     !defined(_NUITKA_NO_DEPLOYMENT_EXCLUDED_MODULE_USAGE)
     if ((entry->flags & NUITKA_EXCLUDED_MODULE_FLAG) != 0) {
-        raiseExcludedModuleImportError(entry);
+        raiseExcludedModuleImportError(tstate, entry);
         return NULL;
     }
 #endif
@@ -3036,13 +3244,26 @@ static PyObject *loadModule(PyThreadState *tstate, PyObject *module, PyObject *m
 #if _NUITKA_STANDALONE_MODE
     if ((entry->flags & NUITKA_EXTENSION_MODULE_FLAG) != 0) {
         bool is_package = (entry->flags & NUITKA_PACKAGE_FLAG) != 0;
+        char const *module_name_cstr = Nuitka_String_AsString(module_name);
 
-        filename_char_t filename[MAXPATHLEN + 1];
-        _makeModuleCFilenameValue(filename, sizeof(filename) / sizeof(filename_char_t),
-                                  Nuitka_String_AsString(module_name), module_name, is_package);
+        if (unlikely(module_name_cstr == NULL)) {
+            return NULL;
+        }
 
-        PyObject *extension_module =
-            callIntoExtensionModule(tstate, Nuitka_String_AsString(module_name), filename, is_package, entry);
+        filename_char_t filename_buffer[MAXPATHLEN + 1];
+        filename_char_t *filename =
+            _makeModuleCFilenameValue(filename_buffer, sizeof(filename_buffer) / sizeof(filename_char_t),
+                                      module_name_cstr, module_name, is_package);
+
+        if (unlikely(filename == NULL)) {
+            return NULL;
+        }
+
+        PyObject *extension_module = callIntoExtensionModule(tstate, module_name_cstr, filename, is_package, entry);
+
+        if (unlikely(filename != filename_buffer)) {
+            NuitkaMem_Free(filename);
+        }
 
         if (unlikely(extension_module == NULL)) {
             return NULL;
@@ -3120,7 +3341,23 @@ static PyObject *loadModule(PyThreadState *tstate, PyObject *module, PyObject *m
         }
 
         Py_XDECREF(result);
-        return Nuitka_GetModule(tstate, module_name);
+        PyObject *registered_module = Nuitka_GetModule(tstate, module_name);
+
+        if (unlikely(registered_module == NULL)) {
+            if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+                return NULL;
+            }
+
+            if (unlikely((entry->flags & NUITKA_MAIN_MODULE_FLAG) != 0)) {
+                Py_INCREF(module);
+                return module;
+            }
+
+            raiseMissingLoadedModuleError(tstate, module_name, Nuitka_String_AsString(module_name));
+            return NULL;
+        }
+
+        return registered_module;
     }
 }
 
@@ -3342,6 +3579,13 @@ static bool acquireModuleStateLock(PyThreadState *tstate, struct Nuitka_MetaPath
         PyObject *loaded_module = entry->m_get_module_value(tstate, entry, true);
         releaseModuleLock(tstate, entry, module_lock);
 
+        if (unlikely(loaded_module == Py_None)) {
+            Py_DECREF(loaded_module);
+            raiseHaltedModuleImportError(tstate, module_name);
+            *result_out = NULL;
+            return false;
+        }
+
         *result_out = loaded_module;
         return false;
     }
@@ -3353,6 +3597,14 @@ static bool acquireModuleStateLock(PyThreadState *tstate, struct Nuitka_MetaPath
         PyObject *existing_module = Nuitka_GetModule(tstate, module_name);
 
         if (existing_module != NULL) {
+            if (unlikely(existing_module == Py_None)) {
+                Py_DECREF(existing_module);
+                releaseModuleLock(tstate, entry, module_lock);
+                raiseHaltedModuleImportError(tstate, module_name);
+                *result_out = NULL;
+                return false;
+            }
+
             assert(*owner_state == NULL || *owner_state == tstate);
 
             SET_MODULE_STATE(module_state, existing_module);
@@ -3364,6 +3616,12 @@ static bool acquireModuleStateLock(PyThreadState *tstate, struct Nuitka_MetaPath
             releaseModuleLock(tstate, entry, module_lock);
 
             *result_out = existing_module;
+            return false;
+        }
+
+        if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+            releaseModuleLock(tstate, entry, module_lock);
+            *result_out = NULL;
             return false;
         }
     }
@@ -3412,12 +3670,26 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
             PyObject *result = entry->m_get_module_value(tstate, entry, false);
 
             if (result != NULL) {
+                if (unlikely(result == Py_None)) {
+                    Py_DECREF(result);
+                    raiseHaltedModuleEntryImportError(tstate, entry);
+                    return NULL;
+                }
+
                 return result;
             }
         }
 
         if (*module_state != NULL && (*owner_state == NULL || *owner_state == tstate)) {
-            return entry->m_get_module_value(tstate, entry, true);
+            PyObject *result = entry->m_get_module_value(tstate, entry, true);
+
+            if (unlikely(result == Py_None)) {
+                Py_DECREF(result);
+                raiseHaltedModuleEntryImportError(tstate, entry);
+                return NULL;
+            }
+
+            return result;
         }
 
         // Parents have to run first, and doing so may import this module in a
@@ -3430,12 +3702,26 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
             PyObject *result = entry->m_get_module_value(tstate, entry, false);
 
             if (result != NULL) {
+                if (unlikely(result == Py_None)) {
+                    Py_DECREF(result);
+                    raiseHaltedModuleEntryImportError(tstate, entry);
+                    return NULL;
+                }
+
                 return result;
             }
         }
 
         if (*module_state != NULL && (*owner_state == NULL || *owner_state == tstate)) {
-            return entry->m_get_module_value(tstate, entry, true);
+            PyObject *result = entry->m_get_module_value(tstate, entry, true);
+
+            if (unlikely(result == Py_None)) {
+                Py_DECREF(result);
+                raiseHaltedModuleEntryImportError(tstate, entry);
+                return NULL;
+            }
+
+            return result;
         }
 
         char module_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
@@ -3627,7 +3913,6 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
         return NULL;
     }
 
-    bool was_loaded = (*module_state == module && *owner_state == NULL);
     PyThreadState *previous_owner = *owner_state;
     PyObject *previous_module_state = *module_state;
     Py_XINCREF(previous_module_state);
@@ -3655,14 +3940,8 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
 
             Py_DECREF(module);
 
-            if (was_loaded || previous_owner != NULL) {
-                SET_MODULE_STATE(module_state, previous_module_state);
-                SET_MODULE_VALUE_STATE(value_state, previous_value);
-            } else {
-                SET_MODULE_STATE(module_state, NULL);
-                SET_MODULE_VALUE_STATE(value_state, NULL);
-            }
-
+            SET_MODULE_STATE(module_state, previous_module_state);
+            SET_MODULE_VALUE_STATE(value_state, previous_value);
             *owner_state = previous_owner;
 
             Py_XDECREF(previous_module_state);
@@ -3680,14 +3959,8 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
         result = _EXECUTE_EMBEDDED_MODULE_ENTRY(tstate, entry, module, module_name, name);
 
         if (unlikely(result == NULL)) {
-            if (was_loaded || previous_owner != NULL) {
-                SET_MODULE_STATE(module_state, previous_module_state);
-                SET_MODULE_VALUE_STATE(value_state, previous_value);
-            } else {
-                SET_MODULE_STATE(module_state, NULL);
-                SET_MODULE_VALUE_STATE(value_state, NULL);
-            }
-
+            SET_MODULE_STATE(module_state, previous_module_state);
+            SET_MODULE_VALUE_STATE(value_state, previous_value);
             *owner_state = previous_owner;
 
             Py_XDECREF(previous_module_state);
@@ -3718,15 +3991,19 @@ PyObject *IMPORT_EMBEDDED_MODULE_STATE(PyThreadState *tstate, struct Nuitka_Meta
 // Execute a compiled module through its init function, with the pre- and
 // post-load handling around it, and register it in "sys.modules".
 //
-// The executed module is returned as a new reference, and "replaced_module" is
-// set to a new reference of what "sys.modules" holds instead, if the module
-// code replaced itself there while executing, and to NULL otherwise. The
+// The executed module is returned as a new reference. "replaced_module" is set
+// to a new reference of what "sys.modules" holds instead if the module code
+// replaced itself there while executing, and to NULL otherwise; the
 // replacement must not become the module of the compiled code, since it does
 // not provide its globals, only the importer should receive it.
+// "removed_from_sys_modules" is set to true if the module deleted itself from
+// "sys.modules" while executing, in which case post-load binding is skipped so
+// the deleted entry is not re-inserted.
 static PyObject *executeCompiledModule(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry,
                                        PyObject *module, PyObject *module_name, char const *name,
-                                       PyObject **replaced_module) {
+                                       PyObject **replaced_module, bool *removed_from_sys_modules) {
     *replaced_module = NULL;
+    *removed_from_sys_modules = false;
 
     Nuitka_LoadTriggeredModule(tstate, entry->m_pre_load);
 
@@ -3768,17 +4045,21 @@ static PyObject *executeCompiledModule(PyThreadState *tstate, struct Nuitka_Meta
         PyObject *registered_module = Nuitka_GetModule(tstate, module_name);
 
         if (unlikely(registered_module == NULL)) {
-            return NULL;
-        }
+            if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+                return NULL;
+            }
 
-        if (registered_module != module) {
+            *removed_from_sys_modules = true;
+        } else if (registered_module != module) {
             *replaced_module = registered_module;
         } else {
             Py_DECREF(registered_module);
         }
     }
 
-    loadPostLoadCode(tstate, module_name, name, module, entry);
+    if (likely(*removed_from_sys_modules == false)) {
+        loadPostLoadCode(tstate, module_name, name, module, entry);
+    }
 
     Py_INCREF(module);
 
@@ -3803,12 +4084,26 @@ static PyObject *IMPORT_COMPILED_MODULE_DIRECT(PyThreadState *tstate,
         PyObject *result = entry->m_get_module_value(tstate, entry, false);
 
         if (result != NULL) {
+            if (unlikely(result == Py_None)) {
+                Py_DECREF(result);
+                raiseHaltedModuleEntryImportError(tstate, entry);
+                return NULL;
+            }
+
             return result;
         }
     }
 
     if (*module_state != NULL && (*owner_state == NULL || *owner_state == tstate)) {
-        return entry->m_get_module_value(tstate, entry, true);
+        PyObject *result = entry->m_get_module_value(tstate, entry, true);
+
+        if (unlikely(result == Py_None)) {
+            Py_DECREF(result);
+            raiseHaltedModuleEntryImportError(tstate, entry);
+            return NULL;
+        }
+
+        return result;
     }
 
     // Parents have to run first, and doing so may import this module in a
@@ -3821,12 +4116,26 @@ static PyObject *IMPORT_COMPILED_MODULE_DIRECT(PyThreadState *tstate,
         PyObject *result = entry->m_get_module_value(tstate, entry, false);
 
         if (result != NULL) {
+            if (unlikely(result == Py_None)) {
+                Py_DECREF(result);
+                raiseHaltedModuleEntryImportError(tstate, entry);
+                return NULL;
+            }
+
             return result;
         }
     }
 
     if (*module_state != NULL && (*owner_state == NULL || *owner_state == tstate)) {
-        return entry->m_get_module_value(tstate, entry, true);
+        PyObject *result = entry->m_get_module_value(tstate, entry, true);
+
+        if (unlikely(result == Py_None)) {
+            Py_DECREF(result);
+            raiseHaltedModuleEntryImportError(tstate, entry);
+            return NULL;
+        }
+
+        return result;
     }
 
     char module_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
@@ -3886,9 +4195,10 @@ static PyObject *IMPORT_COMPILED_MODULE_DIRECT(PyThreadState *tstate,
     SET_MODULE_STATE(module_state, created_module);
     SET_MODULE_VALUE_STATE(value_state, created_module);
 
+    bool removed_from_sys_modules = false;
     PyObject *replaced_module = NULL;
-    PyObject *executed_module =
-        executeCompiledModule(tstate, entry, created_module, module_name, module_name_buffer, &replaced_module);
+    PyObject *executed_module = executeCompiledModule(tstate, entry, created_module, module_name, module_name_buffer,
+                                                      &replaced_module, &removed_from_sys_modules);
 
     if (unlikely(executed_module == NULL)) {
         if (unlikely((entry->flags & NUITKA_MAIN_MODULE_FLAG) != 0)) {
@@ -3916,6 +4226,30 @@ static PyObject *IMPORT_COMPILED_MODULE_DIRECT(PyThreadState *tstate,
     }
 
     Py_DECREF(executed_module);
+
+    if (unlikely(removed_from_sys_modules)) {
+        if (unlikely((entry->flags & NUITKA_MAIN_MODULE_FLAG) != 0)) {
+            SET_MODULE_VALUE_STATE(value_state, NULL);
+            *owner_state = NULL;
+
+            releaseModuleLock(tstate, entry, module_lock);
+            Py_DECREF(module_name);
+
+            return created_module;
+        }
+
+        SET_MODULE_STATE(module_state, NULL);
+        SET_MODULE_VALUE_STATE(value_state, NULL);
+        *owner_state = NULL;
+
+        Py_DECREF(created_module);
+
+        releaseModuleLock(tstate, entry, module_lock);
+        raiseMissingLoadedModuleError(tstate, module_name, module_name_buffer);
+        Py_DECREF(module_name);
+
+        return NULL;
+    }
 
     if (replaced_module != NULL) {
         SET_MODULE_VALUE_STATE(value_state, replaced_module);
@@ -3957,7 +4291,6 @@ static PyObject *IMPORT_COMPILED_MODULE_PROVIDED(PyThreadState *tstate,
         return NULL;
     }
 
-    bool was_loaded = (*module_state == module && *owner_state == NULL);
     PyThreadState *previous_owner = *owner_state;
     PyObject *previous_module_state = *module_state;
     Py_XINCREF(previous_module_state);
@@ -3972,18 +4305,14 @@ static PyObject *IMPORT_COMPILED_MODULE_PROVIDED(PyThreadState *tstate,
 
     SET_MODULE_VALUE_STATE(value_state, module);
 
+    bool removed_from_sys_modules = false;
     PyObject *replaced_module = NULL;
-    PyObject *executed_module = executeCompiledModule(tstate, entry, module, module_name, name, &replaced_module);
+    PyObject *executed_module =
+        executeCompiledModule(tstate, entry, module, module_name, name, &replaced_module, &removed_from_sys_modules);
 
     if (unlikely(executed_module == NULL)) {
-        if (was_loaded || previous_owner != NULL) {
-            SET_MODULE_STATE(module_state, previous_module_state);
-            SET_MODULE_VALUE_STATE(value_state, previous_value);
-        } else {
-            SET_MODULE_STATE(module_state, NULL);
-            SET_MODULE_VALUE_STATE(value_state, NULL);
-        }
-
+        SET_MODULE_STATE(module_state, previous_module_state);
+        SET_MODULE_VALUE_STATE(value_state, previous_value);
         *owner_state = previous_owner;
 
         Py_XDECREF(previous_module_state);
@@ -3996,7 +4325,9 @@ static PyObject *IMPORT_COMPILED_MODULE_PROVIDED(PyThreadState *tstate,
 
     Py_DECREF(executed_module);
 
-    if (replaced_module != NULL) {
+    if (unlikely(removed_from_sys_modules)) {
+        SET_MODULE_VALUE_STATE(value_state, NULL);
+    } else if (replaced_module != NULL) {
         SET_MODULE_VALUE_STATE(value_state, replaced_module);
     }
 
@@ -4056,12 +4387,30 @@ PyObject *Nuitka_ImportHardModuleEntry(PyThreadState *tstate, struct Nuitka_Meta
 PyObject *IMPORT_EMBEDDED_MODULE(PyThreadState *tstate, char const *name, bool internal) {
     PyObject *module_name = Nuitka_String_FromString(name);
 
-    // Check if it's already loaded, and don't do it again otherwise.
-    PyObject *module = Nuitka_GetModule(tstate, module_name);
+    if (unlikely(module_name == NULL)) {
+        return NULL;
+    }
 
-    if (module != NULL) {
-        Py_DECREF(module_name);
-        return module;
+    if (internal == false) {
+        // Check if it's already loaded, and don't do it again otherwise.
+        PyObject *module = Nuitka_GetModule(tstate, module_name);
+
+        if (module != NULL) {
+            if (unlikely(module == Py_None)) {
+                Py_DECREF(module);
+                raiseHaltedModuleImportError(tstate, module_name);
+                Py_DECREF(module_name);
+                return NULL;
+            }
+
+            Py_DECREF(module_name);
+            return module;
+        }
+
+        if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+            Py_DECREF(module_name);
+            return NULL;
+        }
     }
 
     // When the module has a direct import function, use it, so that all load
@@ -4077,9 +4426,9 @@ PyObject *IMPORT_EMBEDDED_MODULE(PyThreadState *tstate, char const *name, bool i
     }
 
 #if PYTHON_VERSION < 0x300
-    module = PyModule_New(name);
+    PyObject *module = PyModule_New(name);
 #else
-    module = PyModule_NewObject(module_name);
+    PyObject *module = PyModule_NewObject(module_name);
 #endif
 
     PyObject *result = _EXECUTE_EMBEDDED_MODULE_ENTRY(tstate, entry, module, module_name, name);
@@ -4100,7 +4449,25 @@ PyObject *EXECUTE_EMBEDDED_MODULE(PyThreadState *tstate, PyObject *module) {
 
     char const *name = Nuitka_String_AsString(module_name);
 
+    if (unlikely(name == NULL)) {
+        Py_DECREF(module_name);
+        return NULL;
+    }
+
+    PyObject *previous_sys_module = Nuitka_GetModule(tstate, module_name);
+
+    if (unlikely(previous_sys_module == NULL && HAS_ERROR_OCCURRED(tstate))) {
+        Py_DECREF(module_name);
+        return NULL;
+    }
+
     PyObject *result = _EXECUTE_EMBEDDED_MODULE_ENTRY(tstate, findEntry(name, false), module, module_name, name);
+
+    if (unlikely(result == NULL)) {
+        restoreSysModuleEntry(tstate, module_name, module, previous_sys_module);
+    } else {
+        Py_XDECREF(previous_sys_module);
+    }
 
     Py_DECREF(module_name);
 
@@ -4141,18 +4508,47 @@ static PyObject *createExtensionModule(PyThreadState *tstate, struct Nuitka_Meta
         ((entry->m_module_state != NULL && *entry->m_module_state != NULL) ||
          (entry->m_owner_state != NULL && *entry->m_owner_state != NULL && *entry->m_owner_state != tstate))) {
         releaseModuleLock(tstate, entry, module_lock);
-        PyErr_Format(PyExc_ImportError, "Internal module '%s' is already loaded", name);
+        RAISE_IMPORT_ERROR_FORMAT(tstate, "Internal module '%s' is already loaded", name);
         return NULL;
     }
 
     PyObject **module_state = entry->m_module_state;
     PyThreadState **owner_state = entry->m_owner_state;
-    PyThreadState *previous_owner = NULL;
+    PyThreadState *previous_owner = owner_state != NULL ? *owner_state : NULL;
     bool had_module_state = false;
     bool had_module_value = false;
 
+    if (unlikely(previous_owner == tstate)) {
+        if (module_state != NULL && *module_state != NULL) {
+            PyObject *in_progress_module = *module_state;
+            Py_INCREF(in_progress_module);
+            releaseModuleLock(tstate, entry, module_lock);
+            return in_progress_module;
+        }
+
+        if ((entry->flags & NUITKA_INTERNAL_MODULE_FLAG) == 0) {
+            PyObject *existing_module = Nuitka_GetModule(tstate, module_name);
+
+            if (existing_module != NULL) {
+                releaseModuleLock(tstate, entry, module_lock);
+
+                if (unlikely(existing_module == Py_None)) {
+                    Py_DECREF(existing_module);
+                    raiseHaltedModuleImportError(tstate, module_name);
+                    return NULL;
+                }
+
+                return existing_module;
+            }
+
+            if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+                releaseModuleLock(tstate, entry, module_lock);
+                return NULL;
+            }
+        }
+    }
+
     if (owner_state != NULL) {
-        previous_owner = *owner_state;
         *owner_state = tstate;
     }
 
@@ -4234,10 +4630,17 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
         PyObject *extension_module_filename = DICT_GET_ITEM0(tstate, installed_extension_modules, module_name);
 
         if (extension_module_filename != NULL) {
+            PyObject *module_lock = acquireModuleLock(tstate, NULL, module_name);
+
+            if (unlikely(module_lock == NULL && HAS_ERROR_OCCURRED(tstate))) {
+                return NULL;
+            }
+
             // TODO: Should we not set __file__ for the module here, but there is no object.
             PyObject *result = callIntoInstalledExtensionModule(tstate, module_name, extension_module_filename);
 
             if (unlikely(result == NULL)) {
+                releaseModuleLock(tstate, NULL, module_lock);
                 return NULL;
             }
 
@@ -4255,10 +4658,12 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
                 }
 
                 Py_DECREF(result);
+                releaseModuleLock(tstate, NULL, module_lock);
                 return NULL;
             }
 #endif
 
+            releaseModuleLock(tstate, NULL, module_lock);
             return result;
         }
     }
@@ -4268,7 +4673,7 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
 
     if (entry != NULL && (entry->flags & NUITKA_INTERNAL_MODULE_FLAG) != 0) {
         if (entry->m_import_module == NULL || entry->m_get_module_value == NULL) {
-            PyErr_Format(PyExc_ImportError, "Cannot load internal module '%s'", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Cannot load internal module '%s'", name);
             return NULL;
         }
 
@@ -4276,6 +4681,12 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
     }
 
     if (entry != NULL && entry->m_import_module != NULL) {
+        PyObject *module_lock = acquireModuleLock(tstate, entry, module_name);
+
+        if (unlikely(module_lock == NULL && HAS_ERROR_OCCURRED(tstate))) {
+            return NULL;
+        }
+
         // The deprecated loader protocol is normally only used for modules that
         // are not in "sys.modules", and then the loader is responsible for
         // creating and running the module, and to return a new reference. The
@@ -4285,6 +4696,13 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
         PyObject *existing_module = Nuitka_GetModule(tstate, module_name);
 
         if (existing_module != NULL) {
+            if (unlikely(existing_module == Py_None)) {
+                Py_DECREF(existing_module);
+                releaseModuleLock(tstate, entry, module_lock);
+                raiseHaltedModuleImportError(tstate, module_name);
+                return NULL;
+            }
+
             // Before Python 3.5, "importlib.reload()" loads the module again
             // through this protocol, and like its "exec_module" counterpart on
             // newer versions, it has to run the module code in the existing
@@ -4293,10 +4711,30 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
 
             Py_DECREF(existing_module);
 
+            if (likely(result != NULL)) {
+                PyObject *registered_module = Nuitka_GetModule(tstate, module_name);
+
+                if (unlikely(registered_module == NULL)) {
+                    Py_DECREF(result);
+
+                    if (HAS_ERROR_OCCURRED(tstate) == false) {
+                        raiseMissingLoadedModuleError(tstate, module_name, name);
+                    }
+
+                    releaseModuleLock(tstate, entry, module_lock);
+                    return NULL;
+                }
+
+                Py_DECREF(result);
+                result = registered_module;
+            }
+
+            releaseModuleLock(tstate, entry, module_lock);
             return result;
         }
 
         if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
+            releaseModuleLock(tstate, entry, module_lock);
             return NULL;
         }
 
@@ -4319,6 +4757,7 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
         }
 
         if (unlikely(created_module == NULL)) {
+            releaseModuleLock(tstate, entry, module_lock);
             return NULL;
         }
 
@@ -4326,9 +4765,24 @@ static PyObject *_nuitka_loader_load_module(PyObject *self, PyObject *args, PyOb
 
         if (unlikely(result == NULL)) {
             restoreSysModuleEntry(tstate, module_name, created_module, NULL);
+        } else {
+            PyObject *registered_module = Nuitka_GetModule(tstate, module_name);
+
+            if (unlikely(registered_module == NULL)) {
+                Py_DECREF(result);
+                result = NULL;
+
+                if (HAS_ERROR_OCCURRED(tstate) == false) {
+                    raiseMissingLoadedModuleError(tstate, module_name, name);
+                }
+            } else {
+                Py_DECREF(result);
+                result = registered_module;
+            }
         }
 
         Py_DECREF(created_module);
+        releaseModuleLock(tstate, entry, module_lock);
 
         return result;
     }
@@ -5484,13 +5938,20 @@ PyObject *Nuitka_FindSpec(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoad
 
             if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
                 PyObject *error_name = lookup_name != NULL ? lookup_name : name;
+                PyObject *message = Nuitka_String_FromFormat(
+                    "__path__ attribute not found on parent while trying to find %R", error_name);
+
+                if (likely(message != NULL)) {
+                    PyObject *name_attr = Nuitka_String_Check(error_name) ? error_name : NULL;
 #if PYTHON_VERSION >= 0x360
-                PyErr_Format(PyExc_ModuleNotFoundError,
-                             "__path__ attribute not found on parent while trying to find %R", error_name);
+                    RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ModuleNotFoundError, message, name_attr, NULL, NULL);
+#elif PYTHON_VERSION >= 0x330
+                    RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ImportError, message, name_attr, NULL, NULL);
 #else
-                PyErr_Format(PyExc_ImportError, "__path__ attribute not found on parent while trying to find %R",
-                             error_name);
+                    RAISE_IMPORT_ERROR(tstate, message);
 #endif
+                    Py_DECREF(message);
+                }
             }
 
             Py_XDECREF(lookup_name);
@@ -5555,13 +6016,13 @@ static PyObject *_nuitka_loader_create_module(PyObject *self, PyObject *args, Py
 
     if (self_entry != NULL && (self_entry->flags & NUITKA_INTERNAL_MODULE_FLAG) != 0) {
         if (spec_internal_entry != self_entry) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Loader does not match spec");
+            RAISE_IMPORT_ERROR_STR(tstate, "Loader does not match spec");
             Py_DECREF(module_name);
             return NULL;
         }
 
         if (self_entry->m_import_module == NULL) {
-            PyErr_Format(PyExc_ImportError, "Cannot create module from spec for internal module '%s'", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Cannot create module from spec for internal module '%s'", name);
             Py_DECREF(module_name);
             return NULL;
         }
@@ -5577,7 +6038,7 @@ static PyObject *_nuitka_loader_create_module(PyObject *self, PyObject *args, Py
 
         if (unlikely(expected_name_str == NULL || strcmp(name, expected_name_str) != 0)) {
             if (!HAS_ERROR_OCCURRED(tstate)) {
-                PyErr_Format(PyExc_ImportError, "Spec name '%s' does not match internal module", name);
+                RAISE_IMPORT_ERROR_FORMAT(tstate, "Spec name '%s' does not match internal module", name);
             }
 
             Py_DECREF(expected_name);
@@ -5596,7 +6057,7 @@ static PyObject *_nuitka_loader_create_module(PyObject *self, PyObject *args, Py
         if ((self_entry->m_module_state != NULL && *self_entry->m_module_state != NULL) ||
             (self_entry->m_owner_state != NULL && *self_entry->m_owner_state != NULL)) {
             releaseModuleLock(tstate, self_entry, module_lock);
-            PyErr_Format(PyExc_ImportError, "Internal module '%s' is already loaded", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Internal module '%s' is already loaded", name);
             Py_DECREF(module_name);
             return NULL;
         }
@@ -5632,7 +6093,7 @@ static PyObject *_nuitka_loader_create_module(PyObject *self, PyObject *args, Py
     }
 
     if (unlikely(spec_internal_entry != NULL)) {
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Loader does not match spec");
+        RAISE_IMPORT_ERROR_STR(tstate, "Loader does not match spec");
         Py_DECREF(module_name);
         return NULL;
     }
@@ -5727,7 +6188,7 @@ static PyObject *_nuitka_loader_exec_module(PyObject *self, PyObject *args, PyOb
     if (self_entry != NULL && (self_entry->flags & NUITKA_INTERNAL_MODULE_FLAG) != 0) {
         if (self_entry->m_import_module == NULL) {
             Py_XDECREF(module_spec);
-            PyErr_Format(PyExc_ImportError, "Cannot execute internal module '%s'", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Cannot execute internal module '%s'", name);
             Py_DECREF(module_name);
             return NULL;
         }
@@ -5793,24 +6254,23 @@ static PyObject *_nuitka_loader_exec_module(PyObject *self, PyObject *args, PyOb
         PyObject *result = NULL;
 
         if (unlikely(spec_matches == false)) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Loader does not match module spec");
+            RAISE_IMPORT_ERROR_STR(tstate, "Loader does not match module spec");
         } else if (unlikely(strcmp(name, expected_name_str) != 0)) {
-            PyErr_Format(PyExc_ImportError, "Module name '%s' does not match internal module", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Module name '%s' does not match internal module", name);
         } else if (unlikely((self_entry->flags & NUITKA_EXTENSION_MODULE_FLAG) == 0 && !PyModule_CheckExact(module))) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError,
-                                            "Cannot execute internal module in non-module object");
+            RAISE_IMPORT_ERROR_STR(tstate, "Cannot execute internal module in non-module object");
         } else if ((self_entry->m_module_state != NULL && *self_entry->m_module_state != NULL &&
                     *self_entry->m_module_state != module) ||
                    (self_entry->m_owner_state != NULL && *self_entry->m_owner_state != NULL &&
                     *self_entry->m_owner_state != tstate)) {
-            PyErr_Format(PyExc_ImportError, "Internal module '%s' is already loaded", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Internal module '%s' is already loaded", name);
         } else if ((self_entry->flags & (NUITKA_EXTENSION_MODULE_FLAG | NUITKA_BYTECODE_FLAG)) != 0 &&
                    self_entry->m_module_state != NULL && *self_entry->m_module_state == module &&
                    (self_entry->m_owner_state == NULL || *self_entry->m_owner_state == NULL)) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Cannot reload non-compiled internal module");
+            RAISE_IMPORT_ERROR_STR(tstate, "Cannot reload non-compiled internal module");
         } else if ((self_entry->m_module_state == NULL || *self_entry->m_module_state != module) &&
                    found_created_record == false) {
-            PyErr_Format(PyExc_ImportError, "Internal module '%s' was not created by its loader", name);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "Internal module '%s' was not created by its loader", name);
         } else {
             result = self_entry->m_import_module(tstate, self_entry, module);
         }
@@ -5834,7 +6294,7 @@ static PyObject *_nuitka_loader_exec_module(PyObject *self, PyObject *args, PyOb
     Py_XDECREF(module_spec);
 
     if (unlikely(spec_internal_entry != NULL)) {
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ImportError, "Loader does not match module spec");
+        RAISE_IMPORT_ERROR_STR(tstate, "Loader does not match module spec");
         Py_DECREF(module_name);
         return NULL;
     }

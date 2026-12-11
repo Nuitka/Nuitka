@@ -210,15 +210,10 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
     return !HAS_ERROR_OCCURRED(tstate);
 }
 
-#if PYTHON_VERSION < 0x370
-static void RAISE_IMPORT_ERROR(PyThreadState *tstate, PyObject *message) {
-    CHECK_OBJECT(message);
-
-    SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_ImportError, message);
-}
-#else
-static void RAISE_IMPORT_ERROR_WITH_NAME_PATH(PyThreadState *tstate, PyObject *message, PyObject *name, PyObject *path,
-                                              PyObject *name_from) {
+#if PYTHON_VERSION >= 0x330
+void RAISE_IMPORT_ERROR_SUBCLASS(PyThreadState *tstate, PyObject *exception_type, PyObject *message, PyObject *name,
+                                 PyObject *path, PyObject *name_from) {
+    CHECK_OBJECT(exception_type);
     CHECK_OBJECT(message);
 
     PyObject *args = MAKE_TUPLE1(tstate, message);
@@ -228,7 +223,7 @@ static void RAISE_IMPORT_ERROR_WITH_NAME_PATH(PyThreadState *tstate, PyObject *m
     }
 
     PyImportErrorObject *exception =
-        (PyImportErrorObject *)((PyTypeObject *)PyExc_ImportError)->tp_alloc((PyTypeObject *)PyExc_ImportError, 0);
+        (PyImportErrorObject *)((PyTypeObject *)exception_type)->tp_alloc((PyTypeObject *)exception_type, 0);
 
     if (unlikely(exception == NULL)) {
         Py_DECREF(args);
@@ -264,11 +259,40 @@ static void RAISE_IMPORT_ERROR_WITH_NAME_PATH(PyThreadState *tstate, PyObject *m
     (void)name_from;
 #endif
 
-    SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_ImportError, (PyObject *)exception);
-
-    Py_DECREF(exception);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1(tstate, exception_type, (PyObject *)exception);
 }
 #endif
+
+void RAISE_IMPORT_ERROR(PyThreadState *tstate, PyObject *message) {
+#if PYTHON_VERSION >= 0x330
+    RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ImportError, message, NULL, NULL, NULL);
+#else
+    CHECK_OBJECT(message);
+
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_ImportError, message);
+#endif
+}
+
+void RAISE_IMPORT_ERROR_STR(PyThreadState *tstate, char const *message_str) {
+    PyObject *message = Nuitka_String_FromString(message_str);
+
+    if (likely(message != NULL)) {
+        RAISE_IMPORT_ERROR(tstate, message);
+        Py_DECREF(message);
+    }
+}
+
+void RAISE_IMPORT_ERROR_FORMAT(PyThreadState *tstate, char const *format, ...) {
+    va_list args;
+    va_start(args, format);
+    PyObject *message = Nuitka_String_FromFormatV(format, args);
+    va_end(args);
+
+    if (likely(message != NULL)) {
+        RAISE_IMPORT_ERROR(tstate, message);
+        Py_DECREF(message);
+    }
+}
 
 PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObject *import_name) {
     CHECK_OBJECT(module);
@@ -376,7 +400,7 @@ PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObj
                 return NULL;
             }
 
-            RAISE_IMPORT_ERROR_WITH_NAME_PATH(tstate, message, module_name, path, import_name);
+            RAISE_IMPORT_ERROR_SUBCLASS(tstate, PyExc_ImportError, message, module_name, path, import_name);
 
             Py_DECREF(message);
             Py_DECREF(filename);
@@ -385,18 +409,9 @@ PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObj
                 Py_DECREF(error_name);
             }
 #elif PYTHON_VERSION >= 0x300 || !defined(_NUITKA_FULL_COMPAT)
-            PyObject *message =
-                Nuitka_String_FromFormat("cannot import name '%s'", Nuitka_String_AsString(import_name));
-
-            RAISE_IMPORT_ERROR(tstate, message);
-
-            Py_DECREF(message);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name '%s'", Nuitka_String_AsString(import_name));
 #else
-            PyObject *message = Nuitka_String_FromFormat("cannot import name %s", Nuitka_String_AsString(import_name));
-
-            RAISE_IMPORT_ERROR(tstate, message);
-
-            Py_DECREF(message);
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name %s", Nuitka_String_AsString(import_name));
 #endif
             Py_XDECREF(module_name);
         }

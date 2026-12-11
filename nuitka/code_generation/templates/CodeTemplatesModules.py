@@ -246,8 +246,8 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
 #if %(has_module_force_namespace)d
         if (strcmp(module_full_name, %(module_force_name)s) != 0) {
-            PyErr_Format(
-                PyExc_ImportError,
+            RAISE_IMPORT_ERROR_FORMAT(
+                tstate,
                 "Module '%%s' must be loaded as '%%s', but was loaded as '%%s'",
                 %(module_name_cstr)s,
                 %(module_force_name)s,

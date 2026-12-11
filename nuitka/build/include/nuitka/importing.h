@@ -52,6 +52,15 @@ extern PyObject *EXECUTE_EMBEDDED_MODULE(PyThreadState *tstate, PyObject *module
 
 extern PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObject *import_name);
 
+extern void RAISE_IMPORT_ERROR(PyThreadState *tstate, PyObject *message);
+extern void RAISE_IMPORT_ERROR_STR(PyThreadState *tstate, char const *message);
+extern void RAISE_IMPORT_ERROR_FORMAT(PyThreadState *tstate, char const *format, ...);
+
+#if PYTHON_VERSION >= 0x330
+extern void RAISE_IMPORT_ERROR_SUBCLASS(PyThreadState *tstate, PyObject *exception_type, PyObject *message,
+                                        PyObject *name, PyObject *path, PyObject *name_from);
+#endif
+
 #if PYTHON_VERSION >= 0x300
 extern PyObject *getImportLibBootstrapModule(void);
 #endif

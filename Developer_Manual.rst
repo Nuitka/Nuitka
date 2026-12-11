@@ -2551,6 +2551,35 @@ call of the functions below is a hint that it should be replaced.
       -  Sets into Nuitka's error state without creating a temporary
          exception object.
 
+   -  -  ``PyErr_Format``
+
+      -  ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT1``,
+         ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT2``,
+         ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT3``
+
+      -  ``exceptions.h``
+
+      -  Non-inline helpers formatting 1-3 C string arguments to avoid
+         inlined formatting bloat. For ``ImportError`` and subclasses,
+         use ``RAISE_IMPORT_ERROR*`` instead.
+
+   -  -  ``PyErr_SetImportError`` / ``PyErr_SetImportErrorSubclass`` /
+         ``PyErr_Format(PyExc_ImportError, ...)``
+
+      -  ``RAISE_IMPORT_ERROR``, ``RAISE_IMPORT_ERROR_STR``,
+         ``RAISE_IMPORT_ERROR_FORMAT``, ``RAISE_IMPORT_ERROR_SUBCLASS``
+
+      -  ``importing.h``
+
+      -  Allocates and populates ``PyImportErrorObject`` directly on
+         Python 3.3+ (setting ``name``, ``path``, and Python 3.12+
+         ``name_from`` via ``RAISE_IMPORT_ERROR_SUBCLASS``), and falls
+         back to ``SET_CURRENT_EXCEPTION_TYPE0_VALUE0`` on older
+         versions. ``RAISE_IMPORT_ERROR`` and
+         ``RAISE_IMPORT_ERROR_SUBCLASS`` borrow ``message``;
+         ``RAISE_IMPORT_ERROR_STR`` and ``RAISE_IMPORT_ERROR_FORMAT``
+         construct and release the message string internally.
+
 Generated helper families
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 

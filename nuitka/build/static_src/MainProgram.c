@@ -656,7 +656,7 @@ included by default",
 #if _NUITKA_STANDALONE_MODE
 static PyObject *EXECUTE_MAIN_MODULE_ENTRY(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry) {
     if (entry == NULL || entry->m_import_module == NULL) {
-        PyErr_SetString(PyExc_ImportError, "startup module is not included");
+        RAISE_IMPORT_ERROR_STR(tstate, "startup module is not included");
         return NULL;
     }
 

@@ -25,6 +25,7 @@ NUITKA_MAY_BE_UNUSED static inline bool Nuitka_StringOrUnicode_CheckExact(PyObje
 #define Nuitka_String_FromString PyString_FromString
 #define Nuitka_String_FromStringAndSize PyString_FromStringAndSize
 #define Nuitka_String_FromFormat PyString_FromFormat
+#define Nuitka_String_FromFormatV PyString_FromFormatV
 #define PyUnicode_CHECK_INTERNED (0)
 NUITKA_MAY_BE_UNUSED static Py_UNICODE *Nuitka_UnicodeAsWideString(PyObject *str, Py_ssize_t *size) {
     PyObject *unicode;
@@ -68,6 +69,7 @@ NUITKA_MAY_BE_UNUSED static char const *Nuitka_String_AsString_Unchecked(PyObjec
 #define Nuitka_String_FromString PyUnicode_FromString
 #define Nuitka_String_FromStringAndSize PyUnicode_FromStringAndSize
 #define Nuitka_String_FromFormat PyUnicode_FromFormat
+#define Nuitka_String_FromFormatV PyUnicode_FromFormatV
 #define Nuitka_UnicodeAsWideString PyUnicode_AsWideCharString
 #endif
 
