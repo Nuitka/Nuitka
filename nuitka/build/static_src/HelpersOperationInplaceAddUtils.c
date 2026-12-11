@@ -17,7 +17,7 @@ NUITKA_MAY_BE_UNUSED static bool STRING_RESIZE(PyObject **value, Py_ssize_t news
     _Py_DEC_REFTOTAL;
     _Py_ForgetReference(*value);
 
-    *value = (PyObject *)PyObject_REALLOC((char *)*value, PyStringObject_SIZE + newsize);
+    *value = (PyObject *)NuitkaObject_Realloc((char *)*value, PyStringObject_SIZE + newsize);
 
     if (unlikely(*value == NULL)) {
         PyErr_NoMemory();

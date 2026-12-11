@@ -345,6 +345,8 @@ NUITKA_MAY_BE_UNUSED static inline int Nuitka_PyObject_GC_IsTracked(PyObject *ob
 // The full API is available for Python 3.5 only
 #if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
 extern void *(*python_obj_malloc)(void *ctx, size_t size);
+extern void *(*python_obj_realloc)(void *ctx, void *ptr, size_t new_size);
+extern void (*python_obj_free)(void *ctx, void *ptr);
 extern void *(*python_mem_malloc)(void *ctx, size_t size);
 extern void *(*python_mem_calloc)(void *ctx, size_t nelem, size_t elsize);
 #ifndef Py_GIL_DISABLED
@@ -354,11 +356,21 @@ extern void (*python_mem_free)(void *ctx, void *ptr);
 
 extern void initNuitkaAllocators(void);
 
-// Our version of "PyObject_Malloc". The default allocator does not use a
-// context, and hook allocators are routed through "PyObject_Malloc" instead.
+// The default allocators do not use a context; hook allocators are routed
+// through CPython's public allocator API instead.
 NUITKA_MAY_BE_UNUSED static void *NuitkaObject_Malloc(size_t size) {
     assert(python_obj_malloc != NULL);
     return python_obj_malloc(NULL, size);
+}
+
+NUITKA_MAY_BE_UNUSED static void *NuitkaObject_Realloc(void *ptr, size_t new_size) {
+    assert(python_obj_realloc != NULL);
+    return python_obj_realloc(NULL, ptr, new_size);
+}
+
+NUITKA_MAY_BE_UNUSED static void NuitkaObject_Free(void *ptr) {
+    assert(python_obj_free != NULL);
+    python_obj_free(NULL, ptr);
 }
 
 NUITKA_MAY_BE_UNUSED static void *NuitkaMem_Malloc(size_t size) {
@@ -384,18 +396,23 @@ NUITKA_MAY_BE_UNUSED static void NuitkaMem_Free(void *ptr) {
 }
 
 #else
-#define NuitkaObject_Malloc(size) PyObject_MALLOC(size)
 #define NuitkaMem_Calloc(elem, elsize) PyMem_Calloc(elem, elsize)
 #if defined(_WIN32)
 // On Windows, mixing different runtime DLLs can cause issues at
 // release, so we need to go through the API to get the proper
 // DLL runtime.
+#define NuitkaObject_Malloc(size) PyObject_Malloc(size)
+#define NuitkaObject_Realloc(ptr, new_size) PyObject_Realloc(ptr, new_size)
+#define NuitkaObject_Free(ptr) PyObject_Free(ptr)
 #define NuitkaMem_Malloc(size) PyMem_Malloc(size)
 #ifndef Py_GIL_DISABLED
 #define NuitkaMem_Realloc(ptr, new_size) PyMem_Realloc(ptr, new_size)
 #endif
 #define NuitkaMem_Free(ptr) PyMem_Free(ptr)
 #else
+#define NuitkaObject_Malloc(size) PyObject_MALLOC(size)
+#define NuitkaObject_Realloc(ptr, new_size) PyObject_REALLOC(ptr, new_size)
+#define NuitkaObject_Free(ptr) PyObject_FREE(ptr)
 #define NuitkaMem_Malloc(size) PyMem_MALLOC(size)
 #ifndef Py_GIL_DISABLED
 #define NuitkaMem_Realloc(ptr, new_size) PyMem_REALLOC(ptr, new_size)

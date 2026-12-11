@@ -1581,7 +1581,7 @@ static void Nuitka_Py_Initialize(void) {
     // allocator configuration done during initialization, e.g. from the
     // "PYTHONMALLOC" environment variable, is respected. This must happen
     // before any generated code runs, which the allocator accessors assert.
-#if PYTHON_VERSION > 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
+#if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
     initNuitkaAllocators();
 #endif
 }

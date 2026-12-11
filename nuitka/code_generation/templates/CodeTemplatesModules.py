@@ -235,7 +235,7 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 #if _NUITKA_MODULE_MODE && %(is_top)d
         // Extension modules do not run Nuitka's main program, so runtime
         // initialization happens on first entry here.
-#if PYTHON_VERSION > 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
+#if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
         initNuitkaAllocators();
 #endif
         _initBuiltinModule(tstate);

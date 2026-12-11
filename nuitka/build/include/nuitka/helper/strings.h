@@ -18,6 +18,7 @@ extern PyObject *UNICODE_PARTITION(PyThreadState *tstate, PyObject *str, PyObjec
 extern PyObject *UNICODE_RPARTITION(PyThreadState *tstate, PyObject *str, PyObject *sep);
 
 extern PyObject *NuitkaUnicode_FromWideChar(wchar_t const *str, Py_ssize_t size);
+extern wchar_t *Nuitka_Unicode_AsWideCharString(PyThreadState *tstate, PyObject *str, Py_ssize_t *size);
 extern PyObject *Nuitka_Unicode_New(Py_ssize_t size, Py_UCS4 max_char);
 extern PyObject *Nuitka_PyUnicode_FromObject(PyObject *obj);
 extern Py_ssize_t Nuitka_Unicode_FindChar(PyObject *str, Py_UCS4 ch, Py_ssize_t start, Py_ssize_t end, int direction);

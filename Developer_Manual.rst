@@ -2364,6 +2364,19 @@ call of the functions below is a hint that it should be replaced.
          and no exception raised. The C string argument must be ASCII,
          which is asserted in debug builds.
 
+   -  -  ``PyUnicode_AsWideCharString``
+
+      -  ``Nuitka_Unicode_AsWideCharString``
+
+      -  ``helper/strings.h``
+
+      -  Allocates the NUL-terminated ``wchar_t`` buffer with
+         ``NuitkaMem_Malloc`` (release with ``NuitkaMem_Free`` on all
+         Python versions), handles PEP 393 kinds and UTF-16 surrogate
+         pairs directly on Python 3 (and converts non-unicode strings on
+         Python 2), and raises ``ValueError`` on embedded NUL characters
+         when ``size`` is ``NULL``.
+
    -  -  ``PyObject_Str`` / ``PyObject_Unicode``
 
       -  ``BUILTIN_STR_OR_UNICODE1``, ``BUILTIN_UNICODE1``,
@@ -2579,6 +2592,40 @@ call of the functions below is a hint that it should be replaced.
          ``RAISE_IMPORT_ERROR_SUBCLASS`` borrow ``message``;
          ``RAISE_IMPORT_ERROR_STR`` and ``RAISE_IMPORT_ERROR_FORMAT``
          construct and release the message string internally.
+
+   -  -  ``PyMem_Malloc`` / ``PyMem_Calloc`` / ``PyMem_Realloc`` /
+         ``PyMem_Free`` / ``PyMem_New``
+
+      -  ``NuitkaMem_Malloc``, ``NuitkaMem_Calloc``,
+         ``NuitkaMem_Realloc``, ``NuitkaMem_Free``
+
+      -  ``allocator.h``
+
+      -  Cache the ``PYMEM_DOMAIN_MEM`` allocator function pointers
+         captured by ``initNuitkaAllocators()`` on Python 3.5+ (falling
+         back to CPython's public API when allocator hooks use a
+         context, or to ``PyMem_*`` on Windows and ``PyMem_*`` uppercase
+         macros elsewhere on older versions). ``NuitkaMem_Realloc`` is
+         unavailable on free-threaded builds, runtime-sized element
+         counts check overflow before calling ``NuitkaMem_Malloc``, and
+         ``PyMem_Raw*`` stays on its own raw domain.
+
+   -  -  ``PyObject_Malloc`` / ``PyObject_Realloc`` / ``PyObject_Free``
+         / ``PyObject_DEL``
+
+      -  ``NuitkaObject_Malloc``, ``NuitkaObject_Realloc``,
+         ``NuitkaObject_Free``
+
+      -  ``allocator.h``
+
+      -  Cache the ``PYMEM_DOMAIN_OBJ`` allocator function pointers
+         captured by ``initNuitkaAllocators()`` on Python 3.5+ (falling
+         back to CPython's public API when allocator hooks use a
+         context, or to
+         ``PyObject_Malloc``/``PyObject_Realloc``/``PyObject_Free`` on
+         Windows and
+         ``PyObject_MALLOC``/``PyObject_REALLOC``/``PyObject_FREE``
+         elsewhere on older versions).
 
 Generated helper families
 ^^^^^^^^^^^^^^^^^^^^^^^^^

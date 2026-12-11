@@ -749,7 +749,7 @@ static void _LIST_CLEAR_LOCK_HELD(PyObject *target) {
         Nuitka_List_EnsureSharedOnResize(list);
         Nuitka_FreeListArray(items, _PyObject_GC_IS_SHARED(list));
 #else
-        PyMem_Free(items);
+        NuitkaMem_Free(items);
 #endif
     }
 }
@@ -1189,7 +1189,11 @@ static bool allocateListItems(PyListObject *list, Py_ssize_t size) {
     memset(items, 0, size * sizeof(PyObject *));
     FT_ATOMIC_STORE_PTR_RELEASE(list->ob_item, items);
 #else
-    PyObject **items = PyMem_New(PyObject *, size);
+    if (unlikely((size_t)size > (size_t)PY_SSIZE_T_MAX / sizeof(PyObject *))) {
+        return false;
+    }
+
+    PyObject **items = (PyObject **)NuitkaMem_Malloc((size_t)size * sizeof(PyObject *));
 
     if (unlikely(items == NULL)) {
         return false;

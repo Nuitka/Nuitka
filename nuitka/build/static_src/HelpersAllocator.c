@@ -13,6 +13,8 @@
 // spell-checker: ignore sisnsn,stoptheworld,uncollectable,wrasgc,wrcb,wrlist
 
 void *(*python_obj_malloc)(void *ctx, size_t size) = NULL;
+void *(*python_obj_realloc)(void *ctx, void *ptr, size_t new_size) = NULL;
+void (*python_obj_free)(void *ctx, void *ptr) = NULL;
 void *(*python_mem_malloc)(void *ctx, size_t size) = NULL;
 void *(*python_mem_calloc)(void *ctx, size_t nelem, size_t elsize) = NULL;
 #ifndef Py_GIL_DISABLED
@@ -36,6 +38,16 @@ void (*python_mem_free)(void *ctx, void *ptr) = NULL;
 static void *NuitkaObject_MallocAPI(void *ctx, size_t size) {
     (void)ctx;
     return PyObject_Malloc(size);
+}
+
+static void *NuitkaObject_ReallocAPI(void *ctx, void *ptr, size_t new_size) {
+    (void)ctx;
+    return PyObject_Realloc(ptr, new_size);
+}
+
+static void NuitkaObject_FreeAPI(void *ctx, void *ptr) {
+    (void)ctx;
+    PyObject_Free(ptr);
 }
 
 static void *NuitkaMem_MallocAPI(void *ctx, size_t size) {
@@ -66,12 +78,22 @@ void initNuitkaAllocators(void) {
     PyMem_GetAllocator(PYMEM_DOMAIN_OBJ, &allocators);
 
     assert(allocators.malloc != NULL);
+    assert(allocators.realloc != NULL);
+    assert(allocators.free != NULL);
 
 #if NUITKA_ALLOCATORS_DEFAULT_ONLY
     assert(allocators.ctx == NULL);
 #endif
 
-    python_obj_malloc = allocators.ctx == NULL ? allocators.malloc : NuitkaObject_MallocAPI;
+    if (allocators.ctx == NULL) {
+        python_obj_malloc = allocators.malloc;
+        python_obj_realloc = allocators.realloc;
+        python_obj_free = allocators.free;
+    } else {
+        python_obj_malloc = NuitkaObject_MallocAPI;
+        python_obj_realloc = NuitkaObject_ReallocAPI;
+        python_obj_free = NuitkaObject_FreeAPI;
+    }
 
     PyMem_GetAllocator(PYMEM_DOMAIN_MEM, &allocators);
 
@@ -931,7 +953,7 @@ void Nuitka_PyObject_GC_Link(PyObject *op) {
 // Needs to align with CPython "objmalloc.c"
 #define WORK_ITEMS_PER_CHUNK 254
 struct _mem_work_item {
-    uintptr_t ptr; // lowest bit tagged 1 for objects freed with PyObject_Free
+    uintptr_t ptr; // lowest bit tagged 1 for objects freed with NuitkaObject_Free
     uint64_t qsbr_goal;
 };
 
@@ -1010,7 +1032,7 @@ static bool _Nuitka_qsbr_poll(struct _qsbr_thread_state *qsbr, uint64_t goal) {
 
 static void _NuitkaMem_free_work_item(uintptr_t ptr) {
     if (ptr & 0x01) {
-        PyObject_Free((char *)(ptr - 1));
+        NuitkaObject_Free((char *)(ptr - 1));
     } else {
         NuitkaMem_Free((void *)ptr);
     }

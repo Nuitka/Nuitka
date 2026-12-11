@@ -49,7 +49,7 @@ static void Nuitka_Py_dictkeys_free_keys_object(PyDictKeysObject *keys, bool use
         return;
     }
 #endif
-    PyMem_Free(keys);
+    NuitkaMem_Free(keys);
 }
 
 #endif
@@ -2349,7 +2349,7 @@ static void Nuitka_DictFTValuesFree(PyDictValues *values, bool shared) {
     if (shared) {
         NuitkaMem_FreeDelayed(values);
     } else {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -3196,9 +3196,9 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t
 
 static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) {
 #if PYTHON_VERSION >= 0x3d0
-    PyMem_Free(keys);
+    NuitkaMem_Free(keys);
 #else
-    PyObject_Free(keys);
+    NuitkaObject_Free(keys);
 #endif
 }
 
@@ -3274,7 +3274,7 @@ static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) 
 
     size_t prefix_size = ((uint8_t *)values)[-1];
 
-    PyMem_Free((char *)values - prefix_size);
+    NuitkaMem_Free((char *)values - prefix_size);
 }
 #else
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
@@ -3292,7 +3292,7 @@ static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) 
         return;
     }
 
-    PyMem_Free(values);
+    NuitkaMem_Free(values);
 }
 #endif
 
@@ -3774,11 +3774,11 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, Py_ssiz
     return keys;
 }
 
-static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { PyObject_Free(keys); }
+static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { NuitkaObject_Free(keys); }
 
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
     if (values != NULL && Nuitka_DictKeysIsEmpty(keys) == false) {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -4141,11 +4141,11 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, Py_ssiz
     return keys;
 }
 
-static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { PyMem_Free(keys); }
+static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { NuitkaMem_Free(keys); }
 
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
     if (values != NULL && Nuitka_DictKeysIsEmpty(keys) == false) {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -4520,13 +4520,7 @@ static int Nuitka_DictResizeLegacy(PyDictObject *mp, Py_ssize_t minused) {
             oldtable = small_copy;
         }
     } else {
-#if defined(_WIN32)
-        // Windows Python 2.x may use a different CRT than the compiled
-        // program, so use the allocator functions to stay on CPython's heap.
-        new_table = (PyDictEntry *)PyMem_Malloc(new_size_bytes);
-#else
-        new_table = (PyDictEntry *)PyMem_MALLOC(new_size_bytes);
-#endif
+        new_table = (PyDictEntry *)NuitkaMem_Malloc(new_size_bytes);
 
         if (unlikely(new_table == NULL)) {
             PyErr_NoMemory();
@@ -4554,11 +4548,7 @@ static int Nuitka_DictResizeLegacy(PyDictObject *mp, Py_ssize_t minused) {
     }
 
     if (is_oldtable_malloced) {
-#if defined(_WIN32)
-        PyMem_Free(oldtable);
-#else
-        PyMem_FREE(oldtable);
-#endif
+        NuitkaMem_Free(oldtable);
     }
 
     return 0;

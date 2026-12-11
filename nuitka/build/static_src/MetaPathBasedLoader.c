@@ -1726,7 +1726,7 @@ static PyObject *callIntoInstalledExtensionModule(PyThreadState *tstate, PyObjec
     // create the string needed.
     assert(PyUnicode_CheckExact(extension_module_filename));
 
-    wchar_t *extension_module_filename_str = Nuitka_UnicodeAsWideString(extension_module_filename, NULL);
+    wchar_t *extension_module_filename_str = Nuitka_Unicode_AsWideCharString(tstate, extension_module_filename, NULL);
 
     if (unlikely(extension_module_filename_str == NULL)) {
         return NULL;
@@ -1740,8 +1740,8 @@ static PyObject *callIntoInstalledExtensionModule(PyThreadState *tstate, PyObjec
     PyObject *result = callIntoExtensionModule(tstate, Nuitka_String_AsString(module_name),
                                                extension_module_filename_str, false, NULL);
 
-#if _WIN32 && PYTHON_VERSION >= 0x300
-    PyMem_Free(extension_module_filename_str);
+#if _WIN32
+    NuitkaMem_Free(extension_module_filename_str);
 #endif
 
     return result;
@@ -1955,9 +1955,9 @@ static bool _fillExtensionModuleDllEntryFunctionName(PyThreadState *tstate, char
 }
 
 #if _NUITKA_STANDALONE_MODE
-static filename_char_t *_makeModuleCFilenameValue(filename_char_t *filename_buffer, size_t filename_buffer_size,
-                                                  char const *module_name_cstr, PyObject *module_name,
-                                                  bool is_package) {
+static filename_char_t *_makeModuleCFilenameValue(PyThreadState *tstate, filename_char_t *filename_buffer,
+                                                  size_t filename_buffer_size, char const *module_name_cstr,
+                                                  PyObject *module_name, bool is_package) {
 #ifdef _WIN32
     (void)module_name_cstr;
 #if _NUITKA_DLL_MODE
@@ -1966,7 +1966,7 @@ static filename_char_t *_makeModuleCFilenameValue(filename_char_t *filename_buff
     filename_char_t const *base_directory = getBinaryDirectoryWideChars(true);
 #endif
     Py_ssize_t module_name_size;
-    wchar_t *module_name_wstr = Nuitka_UnicodeAsWideString(module_name, &module_name_size);
+    wchar_t *module_name_wstr = Nuitka_Unicode_AsWideCharString(tstate, module_name, &module_name_size);
 
     if (unlikely(module_name_wstr == NULL)) {
         return NULL;
@@ -1988,9 +1988,7 @@ static filename_char_t *_makeModuleCFilenameValue(filename_char_t *filename_buff
     appendWCharSafeW(filename, FILENAME_SEP_CHAR, filename_size);
     appendModuleNameAsPathW(filename, module_name_wstr, module_name_size, filename_size);
 
-#if PYTHON_VERSION >= 0x300
-    PyMem_Free(module_name_wstr);
-#endif
+    NuitkaMem_Free(module_name_wstr);
 
     if (is_package) {
         appendWCharSafeW(filename, FILENAME_SEP_CHAR, filename_size);
@@ -2000,6 +1998,7 @@ static filename_char_t *_makeModuleCFilenameValue(filename_char_t *filename_buff
 
     return filename;
 #else
+    (void)tstate;
     (void)module_name;
 #if _NUITKA_DLL_MODE
     filename_char_t const *base_directory = getDllDirectory();
@@ -3252,7 +3251,7 @@ static PyObject *loadModule(PyThreadState *tstate, PyObject *module, PyObject *m
 
         filename_char_t filename_buffer[MAXPATHLEN + 1];
         filename_char_t *filename =
-            _makeModuleCFilenameValue(filename_buffer, sizeof(filename_buffer) / sizeof(filename_char_t),
+            _makeModuleCFilenameValue(tstate, filename_buffer, sizeof(filename_buffer) / sizeof(filename_char_t),
                                       module_name_cstr, module_name, is_package);
 
         if (unlikely(filename == NULL)) {

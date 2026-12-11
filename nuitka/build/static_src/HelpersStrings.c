@@ -402,7 +402,7 @@ static PyObject *_NuitkaUnicode_resize_compact(PyObject *unicode, Py_ssize_t len
     Py_ssize_t new_size = (struct_size + (length + 1) * char_size);
 
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode)) {
-        PyObject_DEL(_PyUnicode_UTF8(unicode));
+        NuitkaObject_Free(_PyUnicode_UTF8(unicode));
         _PyUnicode_UTF8(unicode) = NULL;
         _PyUnicode_UTF8_LENGTH(unicode) = 0;
     }
@@ -410,7 +410,7 @@ static PyObject *_NuitkaUnicode_resize_compact(PyObject *unicode, Py_ssize_t len
     _Py_DEC_REFTOTAL;
     _Py_ForgetReference(unicode);
 
-    PyObject *new_unicode = (PyObject *)PyObject_REALLOC(unicode, new_size);
+    PyObject *new_unicode = (PyObject *)NuitkaObject_Realloc(unicode, new_size);
     if (unlikely(new_unicode == NULL)) {
         Nuitka_Py_NewReference(unicode);
 
@@ -429,7 +429,7 @@ static PyObject *_NuitkaUnicode_resize_compact(PyObject *unicode, Py_ssize_t len
             _PyUnicode_WSTR_LENGTH(unicode) = length;
         }
     } else if (_PyUnicode_HAS_WSTR_MEMORY(unicode)) {
-        PyObject_DEL(_PyUnicode_WSTR(unicode));
+        NuitkaObject_Free(_PyUnicode_WSTR(unicode));
         _PyUnicode_WSTR(unicode) = NULL;
         if (!PyUnicode_IS_ASCII(unicode)) {
             _PyUnicode_WSTR_LENGTH(unicode) = 0;
@@ -459,12 +459,12 @@ static int _NuitkaUnicode_resize_inplace(PyObject *unicode, Py_ssize_t length) {
         Py_ssize_t new_size = (length + 1) * char_size;
 
         if (!share_utf8 && _PyUnicode_HAS_UTF8_MEMORY(unicode)) {
-            PyObject_DEL(_PyUnicode_UTF8(unicode));
+            NuitkaObject_Free(_PyUnicode_UTF8(unicode));
             _PyUnicode_UTF8(unicode) = NULL;
             _PyUnicode_UTF8_LENGTH(unicode) = 0;
         }
 
-        data = (PyObject *)PyObject_REALLOC(data, new_size);
+        data = (PyObject *)NuitkaObject_Realloc(data, new_size);
         if (data == NULL) {
             PyErr_NoMemory();
             return -1;
@@ -494,7 +494,7 @@ static int _NuitkaUnicode_resize_inplace(PyObject *unicode, Py_ssize_t length) {
     }
     Py_ssize_t new_size = sizeof(wchar_t) * (length + 1);
     wchar_t *wstr = _PyUnicode_WSTR(unicode);
-    wstr = (wchar_t *)PyObject_REALLOC(wstr, new_size);
+    wstr = (wchar_t *)NuitkaObject_Realloc(wstr, new_size);
 
     if (!wstr) {
         PyErr_NoMemory();
@@ -594,13 +594,13 @@ static PyObject *_NuitkaUnicode_resize_compact(PyObject *unicode, Py_ssize_t len
     Py_ssize_t new_size = (struct_size + (length + 1) * char_size);
 
     if (_PyUnicode_HAS_UTF8_MEMORY(unicode)) {
-        PyObject_DEL(_PyUnicode_UTF8(unicode));
+        NuitkaObject_Free(_PyUnicode_UTF8(unicode));
         _PyUnicode_UTF8(unicode) = NULL;
         _PyUnicode_UTF8_LENGTH(unicode) = 0;
     }
     _Py_ForgetReference(unicode);
 
-    PyObject *new_unicode = (PyObject *)PyObject_Realloc(unicode, new_size);
+    PyObject *new_unicode = (PyObject *)NuitkaObject_Realloc(unicode, new_size);
     if (unlikely(new_unicode == NULL)) {
         Nuitka_Py_NewReferenceNoTotal(unicode);
 
@@ -643,12 +643,12 @@ static int _NuitkaUnicode_resize_inplace(PyObject *unicode, Py_ssize_t length) {
     Py_ssize_t new_size = (length + 1) * char_size;
 
     if (!share_utf8 && _PyUnicode_HAS_UTF8_MEMORY(unicode)) {
-        PyObject_DEL(_PyUnicode_UTF8(unicode));
+        NuitkaObject_Free(_PyUnicode_UTF8(unicode));
         _PyUnicode_UTF8(unicode) = NULL;
         _PyUnicode_UTF8_LENGTH(unicode) = 0;
     }
 
-    data = (PyObject *)PyObject_REALLOC(data, new_size);
+    data = (PyObject *)NuitkaObject_Realloc(data, new_size);
     if (data == NULL) {
         PyErr_NoMemory();
         return -1;
@@ -907,6 +907,206 @@ PyObject *NuitkaUnicode_FromWideChar(wchar_t const *str, Py_ssize_t size) {
 #endif
 
     return PyUnicode_FromWideChar(str, size);
+}
+
+wchar_t *Nuitka_Unicode_AsWideCharString(PyThreadState *tstate, PyObject *str, Py_ssize_t *size) {
+    CHECK_OBJECT(str);
+
+#if PYTHON_VERSION >= 0x300
+    assert(PyUnicode_Check(str));
+
+#if PYTHON_VERSION < 0x3c0
+    if (unlikely(PyUnicode_READY(str) == -1)) {
+        return NULL;
+    }
+#endif
+
+    Py_ssize_t length = PyUnicode_GET_LENGTH(str);
+    int kind = PyUnicode_KIND(str);
+    void const *data = PyUnicode_DATA(str);
+
+    if (kind == PyUnicode_1BYTE_KIND) {
+        Py_UCS1 const *src = (Py_UCS1 const *)data;
+
+        if (size == NULL && length > 0 && unlikely(memchr(src, 0, (size_t)length) != NULL)) {
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "embedded null character");
+            return NULL;
+        }
+
+        wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)length + 1) * sizeof(wchar_t));
+        assert(result != NULL);
+
+        for (Py_ssize_t i = 0; i < length; i++) {
+            result[i] = (wchar_t)src[i];
+        }
+        result[length] = 0;
+
+        if (size != NULL) {
+            *size = length;
+        }
+
+        return result;
+    } else if (kind == PyUnicode_2BYTE_KIND) {
+        Py_UCS2 const *src = (Py_UCS2 const *)data;
+
+        if (size == NULL) {
+            for (Py_ssize_t i = 0; i < length; i++) {
+                if (unlikely(src[i] == 0)) {
+                    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "embedded null character");
+                    return NULL;
+                }
+            }
+        }
+
+        wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)length + 1) * sizeof(wchar_t));
+        assert(result != NULL);
+
+#if SIZEOF_WCHAR_T == 2
+        if (length > 0) {
+            memcpy(result, src, (size_t)length * sizeof(wchar_t));
+        }
+#else
+        for (Py_ssize_t i = 0; i < length; i++) {
+            result[i] = (wchar_t)src[i];
+        }
+#endif
+        result[length] = 0;
+
+        if (size != NULL) {
+            *size = length;
+        }
+
+        return result;
+    } else {
+        assert(kind == PyUnicode_4BYTE_KIND);
+        Py_UCS4 const *src = (Py_UCS4 const *)data;
+
+#if SIZEOF_WCHAR_T == 2
+        Py_ssize_t wlen = length;
+
+        for (Py_ssize_t i = 0; i < length; i++) {
+            Py_UCS4 ch = src[i];
+
+            if (size == NULL && unlikely(ch == 0)) {
+                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "embedded null character");
+                return NULL;
+            }
+
+            if (ch > 0xFFFF) {
+                wlen++;
+            }
+        }
+
+        wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)wlen + 1) * sizeof(wchar_t));
+        assert(result != NULL);
+
+        wchar_t *dst = result;
+
+        for (Py_ssize_t i = 0; i < length; i++) {
+            Py_UCS4 ch = src[i];
+
+            if (ch <= 0xFFFF) {
+                *dst++ = (wchar_t)ch;
+            } else {
+                assert(ch <= 0x10FFFF);
+                ch -= 0x10000;
+                *dst++ = (wchar_t)(0xD800 | (ch >> 10));
+                *dst++ = (wchar_t)(0xDC00 | (ch & 0x3FF));
+            }
+        }
+        *dst = 0;
+        assert(dst - result == wlen);
+
+        if (size != NULL) {
+            *size = wlen;
+        }
+
+        return result;
+#else
+        assert(sizeof(wchar_t) == sizeof(Py_UCS4));
+
+        if (size == NULL) {
+            for (Py_ssize_t i = 0; i < length; i++) {
+                if (unlikely(src[i] == 0)) {
+                    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "embedded null character");
+                    return NULL;
+                }
+            }
+        }
+
+        wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)length + 1) * sizeof(wchar_t));
+        assert(result != NULL);
+
+        if (length > 0) {
+            memcpy(result, src, (size_t)length * sizeof(wchar_t));
+        }
+        result[length] = 0;
+
+        if (size != NULL) {
+            *size = length;
+        }
+
+        return result;
+#endif
+    }
+#else
+    PyObject *unicode;
+
+    if (!PyUnicode_Check(str)) {
+        unicode = PyObject_Unicode(str);
+
+        if (unlikely(unicode == NULL)) {
+            return NULL;
+        }
+    } else {
+        unicode = str;
+    }
+
+    Py_ssize_t length = PyUnicode_GET_SIZE(unicode);
+    Py_UNICODE const *src = PyUnicode_AS_UNICODE(unicode);
+
+    if (size == NULL) {
+        for (Py_ssize_t i = 0; i < length; i++) {
+            if (unlikely(src[i] == 0)) {
+                if (unicode != str) {
+                    Py_DECREF(unicode);
+                }
+
+                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "embedded null character");
+                return NULL;
+            }
+        }
+    }
+
+    wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)length + 1) * sizeof(wchar_t));
+    assert(result != NULL);
+
+    Py_ssize_t wlen;
+#if defined(_WIN32)
+    assert(sizeof(wchar_t) == sizeof(Py_UNICODE));
+
+    if (length > 0) {
+        memcpy(result, src, (size_t)length * sizeof(wchar_t));
+    }
+    wlen = length;
+#else
+    // POSIX Python 2 builds may use narrow 2-byte Py_UNICODE with 4-byte wchar_t;
+    // PyUnicode_AsWideChar writes into our NuitkaMem_Malloc buffer directly.
+    wlen = PyUnicode_AsWideChar((PyUnicodeObject *)unicode, result, length);
+    assert(wlen >= 0 && wlen <= length);
+#endif
+    result[wlen] = 0;
+
+    if (unicode != str) {
+        Py_DECREF(unicode);
+    }
+
+    if (size != NULL) {
+        *size = wlen;
+    }
+
+    return result;
+#endif
 }
 
 PyObject *BUILTIN_UNICODE1(PyObject *value) {

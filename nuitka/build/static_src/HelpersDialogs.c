@@ -102,7 +102,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
     PRINT_STRING(" (use dialog just opened, not this terminal) ");
     FLUSH_STDOUT();
 
-    const wchar_t *prompt_text = PyUnicode_AsWideCharString(prompt_str, NULL);
+    const wchar_t *prompt_text = Nuitka_Unicode_AsWideCharString(tstate, prompt_str, NULL);
     Py_DECREF(prompt_str);
     if (unlikely(prompt_text == NULL)) {
         return NULL;
@@ -111,7 +111,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
     const int buffer_size = 2048;
     wchar_t *result_buffer = (wchar_t *)calloc(buffer_size, sizeof(wchar_t));
     if (result_buffer == NULL) {
-        PyMem_Free((void *)prompt_text);
+        NuitkaMem_Free((void *)prompt_text);
         return PyErr_NoMemory();
     }
 
@@ -142,7 +142,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
                                  hInstance, &state);
 
     if (state.hDlg == NULL) {
-        PyMem_Free((void *)prompt_text);
+        NuitkaMem_Free((void *)prompt_text);
         free(result_buffer);
 
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "Failed to create Win32 dialog window.");
@@ -181,7 +181,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
     SetConsoleCtrlHandler(ourDialogCtrlCHandler, FALSE);
     UnregisterClassW(NUITKA_INPUT_DIALOG_CLASS, hInstance);
 
-    PyMem_Free((void *)prompt_text);
+    NuitkaMem_Free((void *)prompt_text);
     free(result_buffer);
 
     return result_obj;

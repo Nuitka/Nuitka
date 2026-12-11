@@ -27,23 +27,6 @@ NUITKA_MAY_BE_UNUSED static inline bool Nuitka_StringOrUnicode_CheckExact(PyObje
 #define Nuitka_String_FromFormat PyString_FromFormat
 #define Nuitka_String_FromFormatV PyString_FromFormatV
 #define PyUnicode_CHECK_INTERNED (0)
-NUITKA_MAY_BE_UNUSED static Py_UNICODE *Nuitka_UnicodeAsWideString(PyObject *str, Py_ssize_t *size) {
-    PyObject *unicode;
-
-    if (!PyUnicode_Check(str)) {
-        // Leaking memory, but for usages its acceptable to
-        // achieve that the pointer remains valid.
-        unicode = PyObject_Unicode(str);
-    } else {
-        unicode = str;
-    }
-
-    if (size != NULL) {
-        *size = (Py_ssize_t)PyUnicode_GET_LENGTH(unicode);
-    }
-
-    return PyUnicode_AsUnicode(unicode);
-}
 #else
 #define Nuitka_String_AsString _PyUnicode_AsString
 
@@ -70,7 +53,6 @@ NUITKA_MAY_BE_UNUSED static char const *Nuitka_String_AsString_Unchecked(PyObjec
 #define Nuitka_String_FromStringAndSize PyUnicode_FromStringAndSize
 #define Nuitka_String_FromFormat PyUnicode_FromFormat
 #define Nuitka_String_FromFormatV PyUnicode_FromFormatV
-#define Nuitka_UnicodeAsWideString PyUnicode_AsWideCharString
 #endif
 
 // Before 3.7, it's only available in debug Python, so we need to guard this.
