@@ -1542,8 +1542,9 @@ development_group.add_option(
     default=False,
     github_action=False,
     help="""\
-Forbid fallback from bytecode backed annotate functions to compiled code when \
-source regeneration fails. Instead abort compilation with an error. Defaults to off.""",
+Forbid fallback from bytecode backed annotation functions, such as '__annotate__' \
+and PEP 749 'evaluate_*', to compiled code when source regeneration fails. \
+Instead abort compilation with an error. Defaults to off.""",
 )
 
 development_group.add_option(
