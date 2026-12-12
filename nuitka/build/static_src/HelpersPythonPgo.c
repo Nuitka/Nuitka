@@ -111,11 +111,13 @@ static uint32_t PGO_getStringID(char const *value, uint32_t length, bool *is_new
     if (pgo_string_entries_used == pgo_string_entries_size) {
         pgo_string_entries_size += 1024;
         pgo_string_entries = realloc(pgo_string_entries, pgo_string_entries_size * sizeof(struct PGO_StringEntry));
+        assert(pgo_string_entries != NULL);
     }
 
     uint32_t result = pgo_string_entries_used;
 
     pgo_string_entries[result].value = (char *)malloc(length + 1);
+    assert(pgo_string_entries[result].value != NULL);
     memcpy(pgo_string_entries[result].value, value, length);
     pgo_string_entries[result].value[length] = 0;
     pgo_string_entries[result].length = length;
@@ -145,6 +147,7 @@ static uint32_t PGO_getKeyID(uint32_t scope_kind, uint32_t string_id, bool *is_n
     if (pgo_key_entries_used == pgo_key_entries_size) {
         pgo_key_entries_size += 1024;
         pgo_key_entries = realloc(pgo_key_entries, pgo_key_entries_size * sizeof(struct PGO_KeyEntry));
+        assert(pgo_key_entries != NULL);
     }
 
     uint32_t result = pgo_key_entries_used;
@@ -182,6 +185,7 @@ static void PGO_valueOpsAppendRaw(uint8_t const *data, uint32_t length) {
         }
 
         pgo_value_ops = realloc(pgo_value_ops, pgo_value_ops_size);
+        assert(pgo_value_ops != NULL);
     }
 
     memcpy(pgo_value_ops + pgo_value_ops_used, data, length);
@@ -778,6 +782,7 @@ static uint32_t PGO_registerValue(uint32_t ops_start) {
     if (pgo_value_entries_used == pgo_value_entries_size) {
         pgo_value_entries_size += 1024;
         pgo_value_entries = realloc(pgo_value_entries, pgo_value_entries_size * sizeof(struct PGO_ValueEntry));
+        assert(pgo_value_entries != NULL);
     }
 
     uint32_t result_id = pgo_value_entries_used;
@@ -951,12 +956,15 @@ void PGO_Initialize(void) {
 
     pgo_string_entries_size = 1024;
     pgo_string_entries = malloc(pgo_string_entries_size * sizeof(struct PGO_StringEntry));
+    assert(pgo_string_entries != NULL);
 
     pgo_key_entries_size = 1024;
     pgo_key_entries = malloc(pgo_key_entries_size * sizeof(struct PGO_KeyEntry));
+    assert(pgo_key_entries != NULL);
 
     pgo_value_entries_size = 1024;
     pgo_value_entries = malloc(pgo_value_entries_size * sizeof(struct PGO_ValueEntry));
+    assert(pgo_value_entries != NULL);
 }
 
 void PGO_Finalize(void) {
@@ -1092,6 +1100,7 @@ void PGO_onProbeClassPrepareResult(PyThreadState *tstate, char const *code_name,
         pgo_class_observations_size += 1024;
         pgo_class_observations =
             realloc(pgo_class_observations, pgo_class_observations_size * sizeof(struct PGO_ClassObservation));
+        assert(pgo_class_observations != NULL);
     }
 
     pgo_class_observations[pgo_class_observations_used].key_id = key_id;

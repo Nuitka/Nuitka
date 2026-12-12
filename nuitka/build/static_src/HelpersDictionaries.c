@@ -1183,8 +1183,10 @@ NUITKA_MAY_BE_UNUSED static Py_ssize_t _Nuitka_Py_PyDict_KeysSize(PyDictKeysObje
 static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
 #if PYTHON_VERSION < 0x3b0
     Py_ssize_t values_size = sizeof(PyObject *) * size;
+    PyDictValues *result = (PyDictValues *)NuitkaMem_Malloc(values_size);
+    assert(result != NULL);
 
-    return (PyDictValues *)NuitkaMem_Malloc(values_size);
+    return result;
 #elif PYTHON_VERSION < 0x3d0
     Py_ssize_t values_size = sizeof(PyObject *) * size;
 
@@ -1205,6 +1207,7 @@ static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
     assert(suffix_size % sizeof(PyObject *) == 0);
     size_t n = (size + 1) * sizeof(PyObject *) + suffix_size;
     PyDictValues *result = (PyDictValues *)NuitkaMem_Malloc(n);
+    assert(result != NULL);
 
     result->embedded = 0;
     result->size = 0;
@@ -1218,9 +1221,6 @@ static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
 
 static PyDictValues *_Nuitka_PyDict_copy_values(PyDictValues *values) {
     PyDictValues *new_values = _Nuitka_PyDict_new_values(values->capacity);
-    if (unlikely(new_values == NULL)) {
-        return NULL;
-    }
 
     new_values->size = values->size;
 
@@ -5593,7 +5593,7 @@ PyObject *MAKE_DICT_PRESIZED(PyThreadState *tstate, Py_ssize_t size) {
     // Match CPython's "_PyDict_NewPresized", which only pre-sizes beyond 5
     // entries.
     if (size > 5) {
-        int res;
+        NUITKA_MAY_BE_UNUSED int res;
 
 #if PYTHON_VERSION >= 0x3b0
         res = Nuitka_DictResize(tstate, (PyDictObject *)result, Nuitka_DictCalculateLog2Keysize((size * 3 + 1) / 2),
@@ -5608,13 +5608,10 @@ PyObject *MAKE_DICT_PRESIZED(PyThreadState *tstate, Py_ssize_t size) {
         res = Nuitka_DictResizeLegacy((PyDictObject *)result, (size * 3 + 1) / 2);
 #endif
 
-        if (unlikely(res < 0)) {
-            Py_DECREF(result);
-            return NULL;
-        }
+        assert(res == 0);
     }
 #else
-    (void)size;
+    NUITKA_UNREFERENCED_PARAMETER(size);
 #endif
 
     return result;
@@ -5633,11 +5630,7 @@ PyObject *MAKE_DICT_PRESIZED_UNICODE(PyThreadState *tstate, Py_ssize_t size) {
     Py_ssize_t minused = size > 5 ? (size * 3 + 1) / 2 : size;
 
     PyDictKeysObject *keys = Nuitka_DictNewKeysObject(tstate, Nuitka_DictCalculateLog2Keysize(minused), true);
-
-    if (unlikely(keys == NULL)) {
-        Py_DECREF(result_mp);
-        return NULL;
-    }
+    assert(keys != NULL);
 
     Nuitka_DictKeysDecref(tstate, result_mp->ma_keys);
 

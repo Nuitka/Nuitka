@@ -217,18 +217,11 @@ void RAISE_IMPORT_ERROR_SUBCLASS(PyThreadState *tstate, PyObject *exception_type
     CHECK_OBJECT(message);
 
     PyObject *args = MAKE_TUPLE1(tstate, message);
-
-    if (unlikely(args == NULL)) {
-        return;
-    }
+    CHECK_OBJECT(args);
 
     PyImportErrorObject *exception =
         (PyImportErrorObject *)((PyTypeObject *)exception_type)->tp_alloc((PyTypeObject *)exception_type, 0);
-
-    if (unlikely(exception == NULL)) {
-        Py_DECREF(args);
-        return;
-    }
+    CHECK_OBJECT((PyObject *)exception);
 
     exception->dict = NULL;
     exception->args = args;

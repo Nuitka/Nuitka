@@ -341,11 +341,7 @@ static int _projectExceptionGroup(PyThreadState *tstate, PyObject *exc, PyObject
     PyBaseExceptionGroupObject *eg = (PyBaseExceptionGroupObject *)exc;
     Py_ssize_t num_excs = PyTuple_GET_SIZE(eg->excs);
 
-    PyObject *match_list = PyList_New(0);
-
-    if (unlikely(match_list == NULL)) {
-        return -1;
-    }
+    PyObject *match_list = MAKE_LIST_EMPTY(tstate, 0);
 
     for (Py_ssize_t i = 0; i < num_excs; i++) {
         PyObject *element = PyTuple_GET_ITEM(eg->excs, i);
@@ -381,10 +377,7 @@ static int _projectExceptionGroup(PyThreadState *tstate, PyObject *exc, PyObject
 // Project "eg" onto the leaves contained in the exception groups of "keep".
 static PyObject *_makeExceptionGroupProjection(PyThreadState *tstate, PyObject *eg, PyObject *keep) {
     PyObject *leaf_ids = PySet_New(NULL);
-
-    if (unlikely(leaf_ids == NULL)) {
-        return NULL;
-    }
+    CHECK_OBJECT(leaf_ids);
 
     Py_ssize_t num_keep = PyList_GET_SIZE(keep);
 
@@ -507,26 +500,10 @@ NUITKA_MAY_BE_UNUSED static PyObject *EXCEPTION_GROUP_PREPARE_RERAISE(PyThreadSt
         return Py_None;
     }
 
-    PyObject *raised_list = PyList_New(0);
-
-    if (unlikely(raised_list == NULL)) {
-        return NULL;
-    }
-
-    PyObject *reraised_list = PyList_New(0);
-
-    if (unlikely(reraised_list == NULL)) {
-        Py_DECREF(raised_list);
-        return NULL;
-    }
-
+    PyObject *raised_list = MAKE_LIST_EMPTY(tstate, 0);
+    PyObject *reraised_list = MAKE_LIST_EMPTY(tstate, 0);
     PyObject *orig_leaf_ids = PySet_New(NULL);
-
-    if (unlikely(orig_leaf_ids == NULL)) {
-        Py_DECREF(raised_list);
-        Py_DECREF(reraised_list);
-        return NULL;
-    }
+    CHECK_OBJECT(orig_leaf_ids);
 
     if (unlikely(_collectExceptionGroupLeafIds(orig, orig_leaf_ids) < 0)) {
         Py_DECREF(orig_leaf_ids);

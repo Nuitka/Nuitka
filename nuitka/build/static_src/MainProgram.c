@@ -176,6 +176,7 @@ static void prepareFrozenModules(void) {
     // might be Python flavors that add more.
     struct _frozen *merged =
         (struct _frozen *)malloc(sizeof(struct _frozen) * (getFrozenModuleCount() + pre_existing_count + 1));
+    assert(merged != NULL);
 
     memcpy(merged, PyImport_FrozenModules, pre_existing_count * sizeof(struct _frozen));
     copyFrozenModulesTo(merged + pre_existing_count);
@@ -324,9 +325,11 @@ extern void _initCompiledFrameType();
 static wchar_t **convertCommandLineParameters(int argc, char **argv) {
     static wchar_t **argv_copy;
     argv_copy = (wchar_t **)malloc(sizeof(wchar_t *) * argc);
+    assert(argv_copy != NULL);
 
     // Temporarily disable locale for conversions to not use it.
     char *old_locale = strdup(setlocale(LC_ALL, NULL));
+    assert(old_locale != NULL);
     setlocale(LC_ALL, "");
 
     for (int i = 0; i < argc; i++) {

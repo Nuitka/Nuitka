@@ -621,13 +621,7 @@ static void saveInternalModuleSysModule(PyThreadState *tstate, struct Nuitka_Met
 
     struct Nuitka_InternalSavedSysModule *node =
         (struct Nuitka_InternalSavedSysModule *)PyMem_RawMalloc(sizeof(struct Nuitka_InternalSavedSysModule));
-
-    if (unlikely(node == NULL)) {
-        Py_XDECREF(module_weakref);
-        Py_XDECREF(previous_sys_module);
-        RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception);
-        return;
-    }
+    assert(node != NULL);
 
     node->interp = tstate->interp;
     node->entry = entry;
@@ -670,11 +664,10 @@ static void saveInternalModuleSysModule(PyThreadState *tstate, struct Nuitka_Met
                 } else {
                     struct Nuitka_DeferredObjectRefNode *extra = (struct Nuitka_DeferredObjectRefNode *)PyMem_RawMalloc(
                         sizeof(struct Nuitka_DeferredObjectRefNode));
-                    if (extra != NULL) {
-                        extra->obj = target;
-                        extra->next = overflow_refs;
-                        overflow_refs = extra;
-                    }
+                    assert(extra != NULL);
+                    extra->obj = target;
+                    extra->next = overflow_refs;
+                    overflow_refs = extra;
                 }
             }
 #endif
@@ -745,11 +738,10 @@ static PyObject *popInternalModuleSysModule(PyThreadState *tstate, struct Nuitka
                 } else {
                     struct Nuitka_DeferredObjectRefNode *extra = (struct Nuitka_DeferredObjectRefNode *)PyMem_RawMalloc(
                         sizeof(struct Nuitka_DeferredObjectRefNode));
-                    if (extra != NULL) {
-                        extra->obj = target;
-                        extra->next = overflow_refs;
-                        overflow_refs = extra;
-                    }
+                    assert(extra != NULL);
+                    extra->obj = target;
+                    extra->next = overflow_refs;
+                    overflow_refs = extra;
                 }
             }
 #endif

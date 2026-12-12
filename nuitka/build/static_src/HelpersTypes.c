@@ -1064,9 +1064,6 @@ static typevartupleobject *_Nuitka_typevartuple_alloc(PyThreadState *tstate, PyO
                                                       bool covariant, bool contravariant, bool infer_variance) {
     PyTypeObject *tp = _Py_INTERP_CACHED_OBJECT(tstate->interp, typevartuple_type);
     typevartupleobject *tvt = Nuitka_GC_New(tp);
-    if (tvt == NULL) {
-        return NULL;
-    }
     tvt->name = Py_NewRef(name);
 #if PYTHON_VERSION >= 0x3f0
     tvt->bound = NULL;
@@ -1095,9 +1092,6 @@ static paramspecobject *_Nuitka_paramspec_alloc(PyThreadState *tstate, PyObject 
                                                 bool contravariant, bool infer_variance, PyObject *module) {
     PyTypeObject *tp = _Py_INTERP_CACHED_OBJECT(tstate->interp, paramspec_type);
     paramspecobject *ps = Nuitka_GC_New(tp);
-    if (ps == NULL) {
-        return NULL;
-    }
     ps->name = Py_NewRef(name);
     ps->bound = Py_XNewRef(bound);
     ps->covariant = covariant;
