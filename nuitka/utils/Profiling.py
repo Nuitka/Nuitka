@@ -173,55 +173,62 @@ else:
             assert self.fd is not None, config
 
         def reset(self):
+            assert self.fd is not None
             fcntl.ioctl(self.fd, PERF_EVENT_IOC_RESET, 0)
 
         def start(self):
+            assert self.fd is not None
             self.reset()
             fcntl.ioctl(self.fd, PERF_EVENT_IOC_ENABLE, 0)
 
         def stop(self):
-            try:
-                fcntl.ioctl(self.fd, PERF_EVENT_IOC_DISABLE, 0)
-            except OSError:
-                pass
+            assert self.fd is not None
+            fcntl.ioctl(self.fd, PERF_EVENT_IOC_DISABLE, 0)
 
         def read(self):
-            # Reads the 8-byte (64-bit) counter value
+            assert self.fd is not None
             count_bytes = os.read(self.fd, 8)
             return struct.unpack("Q", count_bytes)[0]
 
         def close(self):
-            os.close(self.fd)
+            if self.fd is not None:
+                os.close(self.fd)
+                self.fd = None
 
     class PerfCounters(object):
         def __init__(self):
-            # Create the instruction counter as the group leader.
             self.instr_counter = PerfCounter(
                 config=PERF_COUNT_HW_INSTRUCTIONS,
             )
 
-            # Create the cycle counter as a member of the same group.
             self.cycle_counter = PerfCounter(
                 config=(PERF_COUNT_HW_REF_CPU_CYCLES, PERF_COUNT_HW_CPU_CYCLES),
                 group_fd=self.instr_counter.fd,
             )
+
+            self.instr_count = None
+            self.cycle_count = None
 
         def start(self):
             # Enabling the group leader enables all counters in the group.
             self.instr_counter.start()
 
         def stop(self):
-            # Disabling the group leader disables all counters in the group.
-            self.instr_counter.stop()
+            try:
+                # Disabling the group leader disables all counters in the group.
+                self.instr_counter.stop()
+
+                self.instr_count = self.instr_counter.read()
+                self.cycle_count = self.cycle_counter.read()
+            finally:
+                self.instr_counter.close()
+                self.cycle_counter.close()
 
         def getValues(self):
-            instr_count = self.instr_counter.read()
-            cycle_count = self.cycle_counter.read()
+            if self.instr_count is not None:
+                return self.instr_count, self.cycle_count
 
-            self.instr_counter.close()
-            self.cycle_counter.close()
-
-            return instr_count, cycle_count
+            return self.instr_counter.read(), self.cycle_counter.read()
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
