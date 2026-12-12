@@ -110,6 +110,10 @@ description: Python and C coding standards, naming conventions, docstring, and c
 - **Preprocessor & Format Strings:**
   - Do not write trailing `#endif // ...` comments, do not use `#undef`, and do not put precision or
     length limits in C format strings.
+- **Unused Parameters & Locals:**
+  - Use `NUITKA_UNREFERENCED_PARAMETER(param);` (from `nuitka/defines.h`) for unused function
+    parameters instead of raw `(void)param;` casts, and `NUITKA_MAY_BE_UNUSED` for functions or
+    assert-only local variables.
 - **Generated Helpers (`templates_c` / `templates_python`):** Follow the nested guidance in
   `nuitka/code_generation/AGENTS.md` and `nuitka/tools/specialize/AGENTS.md`: edit the `.j2`
   template and regenerate rather than editing generated outputs directly.
