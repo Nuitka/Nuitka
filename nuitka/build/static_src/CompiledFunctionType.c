@@ -2257,9 +2257,18 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
     Py_ssize_t kw_found = 0;
     Py_ssize_t pos = 0;
     PyObject *key, *value;
+    Py_ssize_t duplicate_index = 0;
+
+    // Exact unicode dict keys cannot contain duplicate names, as equal
+    // strings hash identically.
+    bool is_unicode_dict = false;
+
+#if PYTHON_VERSION >= 0x3b0 && !defined(Py_GIL_DISABLED)
+    is_unicode_dict = kw != NULL && DK_IS_UNICODE(((PyDictObject *)kw)->ma_keys);
+#endif
 
     while (Nuitka_DictNext(kw, &pos, &key, &value)) {
-        if (unlikely(!checkKeywordType(key))) {
+        if (!is_unicode_dict && unlikely(!checkKeywordType(key))) {
             formatErrorKeywordsMustBeString(tstate, function);
             return -1;
         }
@@ -2277,16 +2286,11 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
-                if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    Py_DECREF(key);
-                    Py_DECREF(value);
-                    return -1;
+                if (!is_unicode_dict && unlikely(python_pars[i] != NULL)) {
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2313,16 +2317,11 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
-                    if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        Py_DECREF(key);
-                        Py_DECREF(value);
-                        return -1;
+                    if (!is_unicode_dict && unlikely(python_pars[i] != NULL)) {
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2396,6 +2395,12 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    Py_DECREF(key);
+    Py_DECREF(value);
+    return -1;
 }
 
 #if PYTHON_VERSION < 0x300
@@ -2416,12 +2421,15 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
     assert(function->m_args_star_dict_index == -1);
 
     Py_ssize_t kw_found = 0;
+    Py_ssize_t duplicate_index = 0;
 
     Py_ssize_t kw_names_size = PyTuple_GET_SIZE(kw_names);
 
+    PyObject *value = NULL;
+
     for (Py_ssize_t kw_index = 0; kw_index < kw_names_size; kw_index++) {
         PyObject *key = PyTuple_GET_ITEM(kw_names, kw_index);
-        PyObject *value = kw_values[kw_index];
+        value = kw_values[kw_index];
 
 #if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
         if (unlikely(!checkKeywordType(key))) {
@@ -2444,15 +2452,11 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    Py_DECREF(value);
-                    return -1;
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2479,15 +2483,11 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        Py_DECREF(value);
-                        return -1;
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     python_pars[i] = value;
 
 #if PYTHON_VERSION >= 0x300
@@ -2555,6 +2555,11 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    Py_DECREF(value);
+    return -1;
 }
 
 #if PYTHON_VERSION < 0x300
@@ -2581,6 +2586,16 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
         return 0;
     }
 
+    Py_ssize_t duplicate_index = 0;
+
+    // Exact unicode dict keys cannot contain duplicate names, as equal
+    // strings hash identically.
+    bool is_unicode_dict = false;
+
+#if PYTHON_VERSION >= 0x3b0 && !defined(Py_GIL_DISABLED)
+    is_unicode_dict = DK_IS_UNICODE(((PyDictObject *)kw)->ma_keys);
+#endif
+
     PyObject **var_names = function->m_varnames;
 
 #if PYTHON_VERSION < 0x380
@@ -2593,7 +2608,7 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
     PyObject *key, *value;
 
     while (Nuitka_DictNext(kw, &pos, &key, &value)) {
-        if (unlikely(!checkKeywordType(key))) {
+        if (!is_unicode_dict && unlikely(!checkKeywordType(key))) {
             formatErrorKeywordsMustBeString(tstate, function);
             return -1;
         }
@@ -2602,14 +2617,11 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
-                if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    return -1;
+                if (!is_unicode_dict && unlikely(python_pars[i] != NULL)) {
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -2635,14 +2647,11 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
-                    if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        return -1;
+                    if (!is_unicode_dict && unlikely(python_pars[i] != NULL)) {
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     Py_INCREF(value);
                     python_pars[i] = value;
 
@@ -2668,6 +2677,10 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    return -1;
 }
 
 #if PYTHON_VERSION < 0x300
@@ -2689,6 +2702,7 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
     assert(python_pars[star_dict_index] != NULL);
 
     Py_ssize_t kw_found = 0;
+    Py_ssize_t duplicate_index = 0;
     Py_ssize_t keywords_count = function->m_args_keywords_count;
 #if PYTHON_VERSION >= 0x300
     Py_ssize_t keyword_after_index = function->m_args_positional_count;
@@ -2716,14 +2730,11 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    return -1;
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -2749,14 +2760,11 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        return -1;
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     Py_INCREF(value);
                     python_pars[i] = value;
 
@@ -2782,6 +2790,10 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    return -1;
 }
 
 static void makeStarListTupleCopy(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
@@ -3502,6 +3514,7 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
     assert(function->m_args_star_dict_index == -1);
 
     Py_ssize_t kw_found = 0;
+    Py_ssize_t duplicate_index = 0;
 
     for (Py_ssize_t pos = 0; pos < kw_size; pos++) {
         PyObject *key = kw_names[pos];
@@ -3521,14 +3534,11 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (function->m_varnames[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    return -1;
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 python_pars[i] = kw_values[pos];
                 Py_INCREF(python_pars[i]);
 
@@ -3552,14 +3562,11 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        return -1;
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     python_pars[i] = kw_values[pos];
                     Py_INCREF(python_pars[i]);
 
@@ -3622,6 +3629,10 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    return -1;
 }
 
 static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
@@ -3632,6 +3643,7 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
     assert(function->m_args_star_dict_index != -1);
 
     Py_ssize_t kw_found = 0;
+    Py_ssize_t duplicate_index = 0;
     Py_ssize_t keywords_count = function->m_args_keywords_count;
     Py_ssize_t keyword_after_index = function->m_args_positional_count;
 
@@ -3659,14 +3671,11 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
 
         for (Py_ssize_t i = kw_arg_start; i < keywords_count; i++) {
             if (var_names[i] == key) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                 if (unlikely(python_pars[i] != NULL)) {
-                    formatErrorMultipleValuesGiven(function, i);
-                    return -1;
+                    duplicate_index = i;
+                    goto duplicate_keyword_error;
                 }
-#else
-                assert(python_pars[i] == NULL);
-#endif
+
                 Py_INCREF(value);
                 python_pars[i] = value;
 
@@ -3690,14 +3699,11 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
                 }
 
                 if (eq == NUITKA_BOOL_TRUE) {
-#if defined(_NUITKA_FULL_COMPAT) || defined(_NUITKA_MODULE_MODE)
                     if (unlikely(python_pars[i] != NULL)) {
-                        formatErrorMultipleValuesGiven(function, i);
-                        return -1;
+                        duplicate_index = i;
+                        goto duplicate_keyword_error;
                     }
-#else
-                    assert(python_pars[i] == NULL);
-#endif
+
                     Py_INCREF(value);
                     python_pars[i] = value;
 
@@ -3721,6 +3727,10 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
     }
 
     return kw_found;
+
+duplicate_keyword_error:
+    formatErrorMultipleValuesGiven(function, duplicate_index);
+    return -1;
 }
 
 static bool parseArgumentsVectorcall(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
