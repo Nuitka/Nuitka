@@ -651,13 +651,13 @@ static inline Py_ssize_t Nuitka_shared_keys_usable_size(PyDictKeysObject *keys) 
 
 // Initialize managed dict inline values for Python 3.11/3.12.
 // This follows CPython's init_inline_values() from Objects/dictobject.c.
-static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeObject *tp) {
+static inline void Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeObject *tp) {
     if (tp->tp_dictoffset == 0) {
-        return 0;
+        return;
     }
 
     if (!Nuitka_PyType_HasFeature(tp, Py_TPFLAGS_MANAGED_DICT)) {
-        return 0;
+        return;
     }
 
     // GCC 11+ can still emit a false-positive "-Warray-bounds" for the
@@ -684,9 +684,7 @@ static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeOb
     size_t prefix_size = _Py_SIZE_ROUND_UP(size + 2, sizeof(PyObject *));
     size_t n = prefix_size + values_size;
     uint8_t *mem = (uint8_t *)NuitkaMem_Malloc(n);
-    if (mem == NULL) {
-        return -1;
-    }
+    assert(mem != NULL);
 
     assert(prefix_size % sizeof(PyObject *) == 0);
     mem[prefix_size - 1] = (uint8_t)prefix_size;
@@ -707,8 +705,6 @@ static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeOb
     // Python 3.11: direct pointer
     *_PyObject_ValuesPointer(obj) = values;
 #endif
-
-    return 0;
 }
 
 #endif
