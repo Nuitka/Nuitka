@@ -3,6 +3,9 @@
 
 """Helpers for creating nodes, often to replace existing nodes during optimization."""
 
+import re
+import string
+
 from nuitka.__past__ import GenericAlias, UnionType, frozendict, long, unicode
 from nuitka.Builtins import builtin_names
 from nuitka.Constants import isConstant
@@ -174,6 +177,198 @@ def getLargeConstantShapeForTranslate(value, table, type_shape):
         )
 
     return None
+
+
+_string_formatter = string.Formatter()
+_str_format_spec_re = re.compile(
+    r"\A((?:.?[<>=^])?[+\- ]?z?#?0?)(\d*)([_,]?)(?:\.(\d+))?([_,]?[a-zA-Z%]?)\Z",
+    re.DOTALL,
+)
+
+
+def _resolveFormatFieldName(field_name, auto_arg_index):
+    first_sep = len(field_name)
+    for sep in (".", "["):
+        pos = field_name.find(sep)
+        if pos != -1 and pos < first_sep:
+            first_sep = pos
+
+    head = field_name[:first_sep]
+    if head == "":
+        if python_version < 0x270 or auto_arg_index[0] is False:
+            raise ValueError("cannot switch from manual to automatic field numbering")
+
+        field_name = "%d%s" % (auto_arg_index[0], field_name)
+        auto_arg_index[0] += 1
+    elif head.isdigit():
+        if auto_arg_index[0]:
+            raise ValueError("cannot switch from automatic to manual field numbering")
+
+        auto_arg_index[0] = False
+
+    return field_name
+
+
+def _estimateFormatFieldSize(value, format_spec):
+    match = _str_format_spec_re.match(format_spec)
+    if match is None:
+        return None
+
+    prefix, width_str, grouping, precision_str, suffix = match.groups()
+    width = int(width_str) if width_str else 0
+    precision = int(precision_str) if precision_str is not None else None
+    has_large_precision = (
+        precision is not None
+        and precision > MAX_STR_SIZE
+        and type(value) not in (str, unicode)
+    )
+
+    if width <= MAX_STR_SIZE and not has_large_precision:
+        formatted = format(value, format_spec)
+        return len(formatted), len(formatted), formatted
+
+    probe_len = len(
+        format(
+            value,
+            prefix
+            + ("1" if width > MAX_STR_SIZE else width_str)
+            + grouping
+            + (
+                ""
+                if precision_str is None
+                else (".1" if has_large_precision else "." + precision_str)
+            )
+            + suffix,
+        )
+    )
+    max_width = width + 1 if grouping or suffix == "n" else width
+
+    if has_large_precision:
+        # Complex formats both real and imaginary parts, and grouping can add separators.
+        return (
+            max(width, 1),
+            max(
+                max_width,
+                probe_len
+                + (precision * 3 if type(value) is complex else precision * 2),
+            ),
+            None,
+        )
+
+    return max(width, probe_len), max(max_width, probe_len), None
+
+
+def _resolveFormatSpec(format_spec, context, depth):
+    if not format_spec:
+        return "", 0
+
+    spec_result = _estimateFormatSize(
+        format_string=format_spec,
+        context=context,
+        depth=depth + 1,
+    )
+    if spec_result is None:
+        return None
+
+    _spec_min, spec_max, resolved_spec = spec_result
+    if resolved_spec is None or spec_max > MAX_STR_SIZE:
+        return None, spec_max
+
+    return resolved_spec, 0
+
+
+def _estimateFormatField(field_name, format_spec, conversion, context, depth):
+    args, kwargs, auto_arg_index = context
+    value, _ = _string_formatter.get_field(
+        _resolveFormatFieldName(field_name, auto_arg_index), args, kwargs
+    )
+    value = _string_formatter.convert_field(value, conversion)
+
+    spec_info = _resolveFormatSpec(format_spec, context, depth)
+    if spec_info is None:
+        raise ValueError("Invalid format specifier")
+
+    resolved_spec, large_spec_size = spec_info
+    if resolved_spec is None:
+        return 0, large_spec_size, None
+
+    field_result = _estimateFormatFieldSize(value, resolved_spec)
+    if field_result is None:
+        raise ValueError("Invalid format specifier")
+
+    return field_result
+
+
+def _estimateFormatSize(format_string, context, depth):
+    min_size = 0
+    max_size = 0
+    parts = [] if depth > 0 else None
+
+    try:
+        for (
+            literal_text,
+            field_name,
+            format_spec,
+            conversion,
+        ) in _string_formatter.parse(format_string):
+            if literal_text:
+                min_size += len(literal_text)
+                max_size += len(literal_text)
+
+                if parts is not None:
+                    parts.append(literal_text)
+
+            if field_name is None:
+                continue
+
+            if depth >= 2:
+                raise ValueError("Max string recursion exceeded")
+
+            field_min, field_max, formatted = _estimateFormatField(
+                field_name, format_spec, conversion, context, depth
+            )
+            min_size += field_min
+            max_size += field_max
+
+            if parts is not None:
+                if formatted is None or max_size > MAX_STR_SIZE:
+                    parts = None
+                else:
+                    parts.append(formatted)
+    except Exception:  # pylint: disable=broad-except
+        return (0, max_size, None) if max_size > MAX_STR_SIZE else None
+
+    return min_size, max_size, ("".join(parts) if parts is not None else None)
+
+
+def getLargeConstantShapeForFormat(format_string, args, kwargs, type_shape):
+    if type(format_string) is not str:
+        return None
+
+    for key in kwargs:
+        if type(key) is not str and not (str is bytes and type(key) is unicode):
+            return None
+
+    result = _estimateFormatSize(
+        format_string=format_string,
+        context=(args, kwargs, [0]),
+        depth=0,
+    )
+    if result is None:
+        return None
+
+    min_size, max_size, _ = result
+    if max_size <= MAX_STR_SIZE:
+        return None
+
+    if min_size == max_size:
+        return ShapeLargeConstantValue(size=max_size, shape=type_shape)
+
+    return ShapeLargeConstantValueRange(
+        min_size=min_size,
+        max_size=max_size,
+        shape=type_shape,
+    )
 
 
 def makeConstantReplacementNode(constant, node, user_provided):

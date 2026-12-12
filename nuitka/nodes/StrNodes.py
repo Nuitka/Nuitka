@@ -87,7 +87,9 @@ from .ExpressionShapeMixins import (
     ExpressionStrOrUnicodeExactMixin,
     ExpressionStrShapeExactMixin,
 )
+from .NodeMakingHelpers import getLargeConstantShapeForFormat
 from .NodeMetaClasses import NodeCheckMetaClass
+from .shapes.StandardShapes import vshape_unknown
 
 
 def getStrOperationClasses():
@@ -711,7 +713,27 @@ class ExpressionStrOperationCount4(ExpressionStrOperationCount4Base):
 class ExpressionStrOperationFormat(ExpressionStrOperationFormatBase):
     kind = "EXPRESSION_STR_OPERATION_FORMAT"
 
+    __slots__ = ("shape",)
+
+    def __init__(self, str_arg, args, pairs, source_ref):
+        ExpressionStrOperationFormatBase.__init__(
+            self,
+            str_arg=str_arg,
+            args=args,
+            pairs=pairs,
+            source_ref=source_ref,
+        )
+
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit(BaseException)
+            return self, None, None
+
         str_arg = self.subnode_str_arg
         args = self.subnode_args
         pairs = self.subnode_pairs
@@ -723,22 +745,34 @@ class ExpressionStrOperationFormat(ExpressionStrOperationFormatBase):
             and all(arg.isCompileTimeConstant() for arg in args)
             and all(pair.isCompileTimeConstant() for pair in pairs)
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.format(
-                    str_arg.getCompileTimeConstant(),
-                    *(arg.getCompileTimeConstant() for arg in args),
-                    **dict(
-                        (
-                            pair.getKeyCompileTimeConstant(),
-                            pair.getValueCompileTimeConstant(),
-                        )
-                        for pair in pairs
-                    )
-                ),
-                description="Built-in 'str.format' with constant values.",
-                user_provided=str_arg.user_provided,
+            format_string = str_arg.getCompileTimeConstant()
+            arg_values = tuple(arg.getCompileTimeConstant() for arg in args)
+            kwarg_values = dict(
+                (
+                    pair.getKeyCompileTimeConstant(),
+                    pair.getValueCompileTimeConstant(),
+                )
+                for pair in pairs
             )
+
+            shape = getLargeConstantShapeForFormat(
+                format_string=format_string,
+                args=arg_values,
+                kwargs=kwarg_values,
+                type_shape=self.getTypeShape(),
+            )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.format(
+                        format_string, *arg_values, **kwarg_values
+                    ),
+                    description="Built-in 'str.format' with constant values.",
+                    user_provided=str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         trace_collection.onExceptionRaiseExit(BaseException)
 

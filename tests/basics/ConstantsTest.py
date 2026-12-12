@@ -225,6 +225,10 @@ def uncalledLargeConstantFolding():
         bytearray(10**9),
         list(range(10**9)),
         tuple(range(10**9)),
+        "{0:1000000000}".format("a"),
+        "{0:{1}}".format("a", 10**9),
+        "{0:.1000000000f}".format(1.0),
+        "{0:{1:1000000000}}".format("a", "1"),
     )
 
 
@@ -247,16 +251,29 @@ def largeStringMethodConstants():
     except (MemoryError, OverflowError):
         expandtabs_oom = "caught"
 
+    # On 32-bit CPython, a format spec width above the Py_ssize_t maximum raises ValueError.
     try:
         len("{0:1000000000000000000}".format("a"))
         format_oom = "unexpected"
-    except (MemoryError, OverflowError):
+    except (MemoryError, OverflowError, ValueError):
         format_oom = "caught"
 
     try:
-        "a".ljust(10**9, "xy")
+        len("{0:{1}}".format("a", 10**18))
+        format_nested_oom = "unexpected"
+    except (MemoryError, OverflowError, ValueError):
+        format_nested_oom = "caught"
+
+    try:
+        "{0:1000000000000000000d}".format("a")
+        bad_format_code = "unexpected"
+    except ValueError:
+        bad_format_code = "caught"
+
+    try:
+        "a".ljust(10**18, "xy")
         bad_fillchar = "unexpected"
-    except TypeError:
+    except (TypeError, OverflowError):
         bad_fillchar = "caught"
 
     try:
@@ -278,6 +295,12 @@ def largeStringMethodConstants():
         list_range_oom = "caught"
 
     if str is not bytes:
+        try:
+            "{0:1000000000000000000}".format(None)
+            bad_format_type = "unexpected"
+        except (TypeError, MemoryError, OverflowError, ValueError):
+            bad_format_type = "caught"
+
         try:
             len(range(10**30))
             range_len_overflow = "unexpected"
@@ -305,6 +328,7 @@ def largeStringMethodConstants():
         bytes_large_len = len(bytes(10000))
         translated_len = len(("a" * 1000).translate({97: "b" * 10}))
     else:
+        bad_format_type = "caught"
         range_len_overflow = "caught"
         bytes_oom = "caught"
         bytes_overflow = "caught"
@@ -317,6 +341,9 @@ def largeStringMethodConstants():
         bytes_zfill_oom,
         expandtabs_oom,
         format_oom,
+        format_nested_oom,
+        bad_format_code,
+        bad_format_type,
         bad_fillchar,
         bad_join,
         bytearray_oom,
@@ -341,6 +368,11 @@ def largeStringMethodConstants():
         len(("a" * 1000).replace("a", "b" * 10)),
         len(("a" * 1000).replace("a", "b" * 10, 5)),
         len(("a" * 1000).join(("x", "y", "z", "w", "v", "u"))),
+        len("{0:10000}".format("a")),
+        len("{0:{1}}".format("a", 10000)),
+        len("{0:.10000f}".format(1.0)),
+        len(("{0}" * 100).format("a" * 100)),
+        len("{0:.1000000000s}".format("a")),
         translated_len,
     )
 
