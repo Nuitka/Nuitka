@@ -14,7 +14,7 @@ assert broken_context_pkg.DELETION_MARKER == "AXXB", broken_context_pkg.DELETION
 assert broken_context_pkg.changed_function() == 1, broken_context_pkg.changed_function()
 assert broken_context_pkg.ChangedClass() is not None
 
-print("SIBLING_MARKER:", broken_context_pkg.SIBLING_MARKER)
+print("SIBLING_MARKER: %d" % broken_context_pkg.SIBLING_MARKER)
 
 # nuitka-test-compiled-only:stdout: SIBLING_MARKER: 2
 # nuitka-test-uncompiled-only:stdout: SIBLING_MARKER: 1
