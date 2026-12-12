@@ -539,6 +539,7 @@ struct Nuitka_InternalSavedSysModule {
     PyInterpreterState *interp;
     struct Nuitka_MetaPathBasedLoaderEntry const *entry;
     PyObject *module_weakref;
+    uintptr_t module_ptr_tag;
     PyObject *spec_name;
     PyObject *previous_sys_module;
     struct Nuitka_InternalSavedSysModule *next;
@@ -626,6 +627,7 @@ static void saveInternalModuleSysModule(PyThreadState *tstate, struct Nuitka_Met
     node->interp = tstate->interp;
     node->entry = entry;
     node->module_weakref = module_weakref;
+    node->module_ptr_tag = (uintptr_t)module;
     Py_INCREF(spec_name);
     node->spec_name = spec_name;
     node->previous_sys_module = previous_sys_module;
@@ -757,13 +759,14 @@ static PyObject *popInternalModuleSysModule(PyThreadState *tstate, struct Nuitka
     }
 
     if (matched == NULL && fallback_spec_name != NULL && Nuitka_String_CheckExact(fallback_spec_name)) {
+        uintptr_t module_tag = (uintptr_t)module;
         link = &internal_saved_sys_modules;
 
         while (*link != NULL) {
             struct Nuitka_InternalSavedSysModule *cur = *link;
 
             if (cur->interp == tstate->interp && cur->entry == entry && cur->module_weakref == NULL &&
-                Nuitka_String_CheckExact(cur->spec_name) &&
+                cur->module_ptr_tag == module_tag && Nuitka_String_CheckExact(cur->spec_name) &&
                 PyUnicode_Compare(cur->spec_name, fallback_spec_name) == 0) {
                 *link = cur->next;
                 matched = cur;
@@ -1602,6 +1605,134 @@ static PyObject *getExtensionModuleSuffixesByPriority(PyThreadState *tstate) {
 
 static PyObject *installed_extension_modules = NULL;
 
+static bool isExtensionModulePackageFilename(filename_char_t const *filename) {
+#if defined(_WIN32)
+    wchar_t const *basename = filename;
+
+    for (wchar_t const *p = filename; *p != 0; p++) {
+        if (*p == L'\\' || *p == L'/') {
+            basename = p + 1;
+        }
+    }
+
+    return wcsncmp(basename, L"__init__.", 9) == 0;
+#else
+    char const *last_sep = strrchr(filename, '/');
+    char const *basename = last_sep != NULL ? last_sep + 1 : filename;
+
+    return strncmp(basename, "__init__.", 9) == 0;
+#endif
+}
+
+#if PYTHON_VERSION >= 0x300
+static bool isExtensionModulePackageFilenameObject(PyThreadState *tstate, PyObject *filename_obj) {
+    CHECK_OBJECT(filename_obj);
+    assert(Nuitka_String_Check(filename_obj));
+
+#if defined(_WIN32)
+    wchar_t *filename_wstr = Nuitka_Unicode_AsWideCharString(tstate, filename_obj, NULL);
+
+    if (unlikely(filename_wstr == NULL)) {
+        CLEAR_ERROR_OCCURRED(tstate);
+        return false;
+    }
+
+    bool result = isExtensionModulePackageFilename(filename_wstr);
+    NuitkaMem_Free(filename_wstr);
+    return result;
+#else
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    char const *filename_cstr = Nuitka_String_AsString(filename_obj);
+
+    if (unlikely(filename_cstr == NULL)) {
+        return false;
+    }
+
+    return isExtensionModulePackageFilename(filename_cstr);
+#endif
+}
+#endif
+
+static void registerInstalledExtensionModule(PyThreadState *tstate, PyObject *module_name, PyObject *directory,
+                                             PyObject *candidate) {
+    PyObject *fullpath = JOIN_PATH2(directory, candidate);
+
+    if (installed_extension_modules == NULL) {
+        installed_extension_modules = MAKE_DICT_EMPTY(tstate);
+    }
+
+// Normalize to unicode on Python 2 Windows so callIntoInstalledExtensionModule can expect PyUnicode_CheckExact.
+#if PYTHON_VERSION < 0x300 && defined(_WIN32)
+    PyObject *tmp = Nuitka_PyUnicode_FromObject(fullpath);
+    Py_DECREF(fullpath);
+    fullpath = tmp;
+#endif
+
+    DICT_SET_ITEM_INFALLIBLE(tstate, installed_extension_modules, module_name, fullpath);
+    Py_DECREF(fullpath);
+}
+
+static PyObject *getScanFilenameString(PyObject *filename) {
+    if (Nuitka_String_CheckExact(filename)) {
+        Py_INCREF(filename);
+        return filename;
+    }
+
+#if PYTHON_VERSION < 0x300
+    if (PyUnicode_CheckExact(filename)) {
+        Py_ssize_t len = PyUnicode_GET_SIZE(filename);
+        Py_UNICODE const *data = PyUnicode_AS_UNICODE(filename);
+
+        for (Py_ssize_t i = 0; i < len; i += 1) {
+            if (data[i] > 0x7f) {
+                return NULL;
+            }
+        }
+
+        PyObject *ascii = Nuitka_String_FromStringAndSize(NULL, len);
+        assert(ascii != NULL);
+
+        char *dest = PyString_AS_STRING(ascii);
+
+        for (Py_ssize_t i = 0; i < len; i += 1) {
+            dest[i] = (char)data[i];
+        }
+
+        return ascii;
+    }
+#endif
+
+    return NULL;
+}
+
+static bool matchExtensionCandidateBySuffix(PyThreadState *tstate, PyObject *module_name, PyObject *suffix_list,
+                                            PyObject *candidates, size_t prefix_len) {
+    Py_ssize_t candidates_size = PyList_GET_SIZE(candidates);
+
+    if (candidates_size == 0) {
+        return false;
+    }
+
+    for (Py_ssize_t s = 0; s < PyList_GET_SIZE(suffix_list); s += 1) {
+        PyObject *suffix = PyList_GET_ITEM(suffix_list, s);
+        char const *suffix_str = Nuitka_String_AsString(suffix);
+
+        for (Py_ssize_t j = 0; j < candidates_size; j += 1) {
+            PyObject *entry = PyList_GET_ITEM(candidates, j);
+            PyObject *directory = PyTuple_GET_ITEM(entry, 0);
+            PyObject *candidate = PyTuple_GET_ITEM(entry, 1);
+            char const *candidate_str = Nuitka_String_AsString(candidate);
+
+            if (strcmp(suffix_str, candidate_str + prefix_len) == 0) {
+                registerInstalledExtensionModule(tstate, module_name, directory, candidate);
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 static bool scanModuleInPackagePath(PyThreadState *tstate, PyObject *module_name, char const *parent_module_name) {
     PyObject *sys_modules = Nuitka_GetSysModules(tstate);
 
@@ -1622,20 +1753,35 @@ static bool scanModuleInPackagePath(PyThreadState *tstate, PyObject *module_name
         return false;
     }
 
-    PyObject *candidates = MAKE_LIST_EMPTY(tstate, 0);
+    PyObject *package_candidates = MAKE_LIST_EMPTY(tstate, 0);
+    PyObject *module_candidates = MAKE_LIST_EMPTY(tstate, 0);
+    PyObject *suffix_list = getExtensionModuleSuffixesByPriority(tstate);
 
     char const *module_relative_name_str = Nuitka_String_AsString(module_name) + strlen(parent_module_name) + 1;
     size_t module_relative_name_len = strlen(module_relative_name_str);
 
-    Py_ssize_t parent_path_size = PyList_GET_SIZE(parent_path);
+    bool result = false;
 
-    for (Py_ssize_t i = 0; i < parent_path_size; i += 1) {
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(parent_path) && !result; i += 1) {
         PyObject *path_element = PyList_GET_ITEM(parent_path, i);
+
+#if PYTHON_VERSION < 0x300
+        if (!PyString_Check(path_element) && !PyUnicode_Check(path_element)) {
+            continue;
+        }
+#else
+        if (!Nuitka_String_Check(path_element)) {
+            continue;
+        }
+#endif
+
+        Py_INCREF(path_element);
 
         PyObject *filenames_list = OS_LISTDIR(tstate, path_element);
 
         if (filenames_list == NULL) {
             CLEAR_ERROR_OCCURRED(tstate);
+            Py_DECREF(path_element);
             continue;
         }
 
@@ -1643,67 +1789,73 @@ static bool scanModuleInPackagePath(PyThreadState *tstate, PyObject *module_name
 
         for (Py_ssize_t j = 0; j < filenames_list_size; j += 1) {
             PyObject *filename = PyList_GET_ITEM(filenames_list, j);
+            PyObject *filename_obj = getScanFilenameString(filename);
 
-            if (Nuitka_String_CheckExact(filename)) {
-                char const *filename_str = Nuitka_String_AsString(filename);
+            if (filename_obj != NULL) {
+                char const *filename_str = Nuitka_String_AsString(filename_obj);
+
+                if (unlikely(filename_str == NULL)) {
+                    CLEAR_ERROR_OCCURRED(tstate);
+                    Py_DECREF(filename_obj);
+                    continue;
+                }
 
                 if (strncmp(filename_str, module_relative_name_str, module_relative_name_len) == 0 &&
                     filename_str[module_relative_name_len] == '.') {
-                    LIST_APPEND1(candidates, MAKE_TUPLE2(tstate, path_element, filename));
+                    LIST_APPEND1(module_candidates, MAKE_TUPLE2(tstate, path_element, filename_obj));
+                } else if (strcmp(filename_str, module_relative_name_str) == 0) {
+                    PyObject *sub_dir = JOIN_PATH2(path_element, filename_obj);
+                    PyObject *sub_filenames_list = OS_LISTDIR(tstate, sub_dir);
+
+                    if (sub_filenames_list == NULL) {
+                        CLEAR_ERROR_OCCURRED(tstate);
+                    } else {
+                        Py_ssize_t sub_size = PyList_GET_SIZE(sub_filenames_list);
+
+                        for (Py_ssize_t k = 0; k < sub_size; k += 1) {
+                            PyObject *sub_filename = PyList_GET_ITEM(sub_filenames_list, k);
+                            PyObject *sub_filename_obj = getScanFilenameString(sub_filename);
+
+                            if (sub_filename_obj != NULL) {
+                                char const *sub_filename_str = Nuitka_String_AsString(sub_filename_obj);
+
+                                if (unlikely(sub_filename_str == NULL)) {
+                                    CLEAR_ERROR_OCCURRED(tstate);
+                                } else if (strncmp(sub_filename_str, "__init__.", 9) == 0) {
+                                    LIST_APPEND1(package_candidates, MAKE_TUPLE2(tstate, sub_dir, sub_filename_obj));
+                                }
+
+                                Py_DECREF(sub_filename_obj);
+                            }
+                        }
+
+                        Py_DECREF(sub_filenames_list);
+                    }
+
+                    Py_DECREF(sub_dir);
                 }
+
+                Py_DECREF(filename_obj);
             }
         }
 
         Py_DECREF(filenames_list);
+        Py_DECREF(path_element);
+
+        result = matchExtensionCandidateBySuffix(tstate, module_name, suffix_list, package_candidates, 8);
+
+        if (!result) {
+            result = matchExtensionCandidateBySuffix(tstate, module_name, suffix_list, module_candidates,
+                                                     module_relative_name_len);
+        }
+
+        LIST_CLEAR(package_candidates);
+        LIST_CLEAR(module_candidates);
     }
 
     Py_DECREF(parent_path);
-
-    PyObject *suffix_list = getExtensionModuleSuffixesByPriority(tstate);
-
-    bool result = false;
-
-    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(suffix_list); i += 1) {
-        PyObject *suffix = PyList_GET_ITEM(suffix_list, i);
-
-        char const *suffix_str = Nuitka_String_AsString(suffix);
-
-        for (Py_ssize_t j = 0; j < PyList_GET_SIZE(candidates); j += 1) {
-            PyObject *entry = PyList_GET_ITEM(candidates, j);
-
-            PyObject *directory = PyTuple_GET_ITEM(entry, 0);
-            PyObject *candidate = PyTuple_GET_ITEM(entry, 1);
-
-            char const *candidate_str = Nuitka_String_AsString(candidate);
-
-            if (strcmp(suffix_str, candidate_str + module_relative_name_len) == 0) {
-                PyObject *fullpath = JOIN_PATH2(directory, candidate);
-
-                if (installed_extension_modules == NULL) {
-                    installed_extension_modules = MAKE_DICT_EMPTY(tstate);
-                }
-
-// Normalize to unicode on Python 2 Windows so callIntoInstalledExtensionModule can expect PyUnicode_CheckExact.
-#if PYTHON_VERSION < 0x300 && defined(_WIN32)
-                PyObject *tmp = Nuitka_PyUnicode_FromObject(fullpath);
-                Py_DECREF(fullpath);
-                fullpath = tmp;
-#endif
-
-                DICT_SET_ITEM_INFALLIBLE(tstate, installed_extension_modules, module_name, fullpath);
-                Py_DECREF(fullpath);
-
-                result = true;
-                break;
-            }
-        }
-
-        if (result) {
-            break;
-        }
-    }
-
-    Py_DECREF(candidates);
+    Py_DECREF(package_candidates);
+    Py_DECREF(module_candidates);
 
     return result;
 }
@@ -1727,10 +1879,9 @@ static PyObject *callIntoInstalledExtensionModule(PyThreadState *tstate, PyObjec
     char const *extension_module_filename_str = Nuitka_String_AsString(extension_module_filename);
 #endif
 
-    // TODO: The value of "is_package" is guessed, maybe infer from filename being
-    // a "__init__.so" and the like.
+    bool is_package = isExtensionModulePackageFilename(extension_module_filename_str);
     PyObject *result = callIntoExtensionModule(tstate, Nuitka_String_AsString(module_name),
-                                               extension_module_filename_str, false, NULL);
+                                               extension_module_filename_str, is_package, NULL);
 
 #if _WIN32
     NuitkaMem_Free(extension_module_filename_str);
@@ -2059,7 +2210,7 @@ static const char *NuitkaImport_SwapPackageContext(const char *new_context) {
 #if defined(__linux__) && !defined(__GLIBC__) && !defined(_NUITKA_DEPLOYMENT_MODE) &&                                  \
     !defined(_NUITKA_NO_DEPLOYMENT_STATIC_EXTENSION_LOADING)
 static void raiseStaticExtensionModuleImportError(char const *full_name, char const *filename) {
-    PyErr_Format(
+    SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(
         PyExc_RuntimeError,
         "Cannot dynamically load extension module '%s' from '%s', because this is a statically linked binary. Static \
 linking, e.g. with '-static', does not allow dynamic loading of extension modules. Disable this message with \
@@ -2263,7 +2414,6 @@ static entrypoint_t _loadExtensionModuleInitAddress(PyThreadState *tstate, char 
     return entrypoint;
 }
 
-#if PYTHON_VERSION >= 0x350
 static PyObject *makeDirectoryFromFilename(filename_char_t const *filename) {
 #if defined(_WIN32)
     wchar_t const *last_sep = NULL;
@@ -2325,6 +2475,35 @@ static PyObject *makeDirectoryFromFilename(filename_char_t const *filename) {
 #endif
 }
 
+#if PYTHON_VERSION >= 0x300
+static PyObject *makeDirectoryFromFilenameObject(PyThreadState *tstate, PyObject *filename_obj) {
+    CHECK_OBJECT(filename_obj);
+    assert(Nuitka_String_Check(filename_obj));
+
+#if defined(_WIN32)
+    wchar_t *filename_wstr = Nuitka_Unicode_AsWideCharString(tstate, filename_obj, NULL);
+
+    if (unlikely(filename_wstr == NULL)) {
+        return NULL;
+    }
+
+    PyObject *result = makeDirectoryFromFilename(filename_wstr);
+    NuitkaMem_Free(filename_wstr);
+    return result;
+#else
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    char const *filename_cstr = Nuitka_String_AsString(filename_obj);
+
+    if (unlikely(filename_cstr == NULL)) {
+        return NULL;
+    }
+
+    return makeDirectoryFromFilename(filename_cstr);
+#endif
+}
+#endif
+
+#if PYTHON_VERSION >= 0x350
 // Python 3.15 comes with PyImport_CreateModuleFromInitfunc, which saves us
 // from a lot of the hacks that we're doing in other versions. Most importantly,
 // we don't need access to the package context (which isn't exported anywhere
@@ -2343,31 +2522,61 @@ static int _setExtensionModuleAttributes(PyThreadState *tstate, PyObject *module
     }
 
     if (is_package) {
-        PyObject *package_dir = makeDirectoryFromFilename(filename);
-
-        if (unlikely(package_dir == NULL)) {
-            return -1;
-        }
-
-        PyObject *path_list = _makeDunderPathObject(tstate, package_dir);
-        Py_DECREF(package_dir);
+        PyObject *path_list = PyObject_GetAttrString(spec_value, "submodule_search_locations");
 
         if (unlikely(path_list == NULL)) {
-            return -1;
-        }
-
-        bool res = SET_ATTRIBUTE(tstate, module, const_str_plain___path__, path_list);
-
-        if (unlikely(res == false)) {
-            if (PyModule_Check(module) == false && CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-                res = true;
+            if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate) == false) {
+                return -1;
             }
         }
 
-        if (likely(res != false) && entry == NULL) {
+        if (path_list == NULL || path_list == Py_None ||
+            (PyList_CheckExact(path_list) && PyList_GET_SIZE(path_list) == 0)) {
+            Py_XDECREF(path_list);
+
+            PyObject *package_dir =
+                entry != NULL ? getModuleDirectory(tstate, entry, full_name_obj) : makeDirectoryFromFilename(filename);
+
+            if (unlikely(package_dir == NULL)) {
+                return -1;
+            }
+
+            path_list = _makeDunderPathObject(tstate, package_dir);
+            Py_DECREF(package_dir);
+
+            if (unlikely(path_list == NULL)) {
+                return -1;
+            }
+
             if (unlikely(PyObject_SetAttrString(spec_value, "submodule_search_locations", path_list) == -1)) {
-                res = false;
+                Py_DECREF(path_list);
+                return -1;
             }
+        }
+
+        PyObject *existing_path = LOOKUP_ATTRIBUTE(tstate, module, const_str_plain___path__);
+
+        if (unlikely(existing_path == NULL)) {
+            if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate) == false) {
+                Py_DECREF(path_list);
+                return -1;
+            }
+        }
+
+        bool res = true;
+
+        if (existing_path == NULL || existing_path == Py_None) {
+            Py_XDECREF(existing_path);
+
+            res = SET_ATTRIBUTE(tstate, module, const_str_plain___path__, path_list);
+
+            if (unlikely(res == false)) {
+                if (PyModule_Check(module) == false && CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
+                    res = true;
+                }
+            }
+        } else {
+            Py_DECREF(existing_path);
         }
 
         Py_DECREF(path_list);
@@ -2693,16 +2902,17 @@ static PyObject *_callIntoExtensionModule(PyThreadState *tstate, char const *ful
 
         if (unlikely(slots == NULL)) {
             if (unlikely(!HAS_ERROR_OCCURRED(tstate))) {
-                PyErr_Format(PyExc_SystemError,
-                             "module export hook for module '%s' failed without setting an exception", full_name);
+                SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(
+                    PyExc_SystemError, "module export hook for module '%s' failed without setting an exception",
+                    full_name);
             }
 
             goto error;
         }
 
         if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
-            PyErr_Format(PyExc_SystemError, "module export hook for module '%s' raised unreported exception",
-                         full_name);
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(
+                PyExc_SystemError, "module export hook for module '%s' raised unreported exception", full_name);
 
             goto error;
         }
@@ -2721,7 +2931,8 @@ static PyObject *_callIntoExtensionModule(PyThreadState *tstate, char const *ful
 
     if (unlikely(module == NULL)) {
         if (unlikely(!HAS_ERROR_OCCURRED(tstate))) {
-            PyErr_Format(PyExc_SystemError, "dynamic module '%s' not initialized properly", full_name);
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError, "dynamic module '%s' not initialized properly",
+                                                full_name);
         }
 
         goto error;
@@ -2751,9 +2962,6 @@ error:
     return NULL;
 
 #else
-#if PYTHON_VERSION < 0x350
-    NUITKA_UNREFERENCED_PARAMETER(entry);
-#endif
     char const *dot = strrchr(full_name, '.');
     char const *package;
 
@@ -2812,7 +3020,8 @@ error:
 
     if (unlikely(module == NULL)) {
         if (unlikely(!HAS_ERROR_OCCURRED(tstate))) {
-            PyErr_Format(PyExc_SystemError, "dynamic module '%s' not initialized properly", full_name);
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError, "dynamic module '%s' not initialized properly",
+                                                full_name);
         }
 
         return NULL;
@@ -2849,7 +3058,8 @@ error:
             Py_DECREF(origin);
 
             if (unlikely(!HAS_ERROR_OCCURRED(tstate))) {
-                PyErr_Format(PyExc_SystemError, "dynamic module '%s' not initialized properly from def", full_name);
+                SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError,
+                                                    "dynamic module '%s' not initialized properly from def", full_name);
             }
 
             return NULL;
@@ -2875,7 +3085,8 @@ error:
 
         if (unlikely(!PyModule_Check(module))) {
             Py_DECREF(module);
-            PyErr_Format(PyExc_SystemError, "initialization of %s did not return an extension module", full_name);
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError,
+                                                "initialization of %s did not return an extension module", full_name);
             return NULL;
         }
 
@@ -2883,7 +3094,8 @@ error:
 
         if (unlikely(def == NULL)) {
             Py_DECREF(module);
-            PyErr_Format(PyExc_SystemError, "initialization of %s did not return an extension module", full_name);
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError,
+                                                "initialization of %s did not return an extension module", full_name);
             return NULL;
         }
 
@@ -2955,7 +3167,8 @@ error:
 
     if (unlikely(def == NULL)) {
         Py_DECREF(module);
-        PyErr_Format(PyExc_SystemError, "initialization of %s did not return an extension module", filename);
+        SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError,
+                                            "initialization of %s did not return an extension module", full_name);
 
         return NULL;
     }
@@ -2970,6 +3183,62 @@ error:
         Py_DECREF(module);
         return NULL;
     }
+
+#if PYTHON_VERSION < 0x350
+    if (is_package) {
+        PyObject *existing_path = LOOKUP_ATTRIBUTE(tstate, module, const_str_plain___path__);
+
+        if (unlikely(existing_path == NULL)) {
+            if (CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate) == false) {
+                Py_DECREF(module);
+                return NULL;
+            }
+        }
+
+        if (existing_path == NULL || existing_path == Py_None) {
+            Py_XDECREF(existing_path);
+
+            PyObject *package_dir;
+
+            if (entry != NULL) {
+                PyObject *full_name_obj = Nuitka_String_FromString(full_name);
+                package_dir = getModuleDirectory(tstate, entry, full_name_obj);
+                Py_DECREF(full_name_obj);
+            } else {
+                package_dir = makeDirectoryFromFilename(filename);
+            }
+
+            if (unlikely(package_dir == NULL)) {
+                Py_DECREF(module);
+                return NULL;
+            }
+
+            PyObject *path_list = _makeDunderPathObject(tstate, package_dir);
+            Py_DECREF(package_dir);
+
+            if (unlikely(path_list == NULL)) {
+                Py_DECREF(module);
+                return NULL;
+            }
+
+            bool path_res = SET_ATTRIBUTE(tstate, module, const_str_plain___path__, path_list);
+            Py_DECREF(path_list);
+
+            if (unlikely(path_res == false)) {
+                if (PyModule_Check(module) == false && CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
+                    path_res = true;
+                }
+            }
+
+            if (unlikely(path_res == false)) {
+                Py_DECREF(module);
+                return NULL;
+            }
+        } else {
+            Py_DECREF(existing_path);
+        }
+    }
+#endif
 
     // Call the standard import fix-ups for extension modules. Their interface
     // changed over releases.
@@ -5420,8 +5689,9 @@ static PyObject *createModuleSpec(PyThreadState *tstate, PyObject *module_name, 
     Py_DECREF(args);
     Py_DECREF(kw_args);
 
-    if (likely(result != NULL) && is_package && entry != NULL) {
-        PyObject *package_dir = getModuleDirectory(tstate, entry, module_name);
+    if (likely(result != NULL) && is_package && (entry != NULL || (origin != NULL && origin != Py_None))) {
+        PyObject *package_dir = entry != NULL ? getModuleDirectory(tstate, entry, module_name)
+                                              : makeDirectoryFromFilenameObject(tstate, origin);
 
         if (unlikely(package_dir == NULL)) {
             Py_DECREF(result);
@@ -5453,7 +5723,11 @@ static PyObject *createModuleSpec(PyThreadState *tstate, PyObject *module_name, 
 static PyObject *createModuleSpecViaPathFinder(PyThreadState *tstate, PyObject *module_name,
                                                char const *parent_module_name) {
     if (scanModuleInPackagePath(tstate, module_name, parent_module_name)) {
-        return createModuleSpec(tstate, module_name, NULL, false, NULL);
+        PyObject *extension_module_filename = DICT_GET_ITEM0(tstate, installed_extension_modules, module_name);
+        CHECK_OBJECT(extension_module_filename);
+
+        bool is_package = isExtensionModulePackageFilenameObject(tstate, extension_module_filename);
+        return createModuleSpec(tstate, module_name, extension_module_filename, is_package, NULL);
     } else {
         // Without error this means we didn't make it.
         return NULL;
@@ -6369,7 +6643,8 @@ static PyObject *_nuitka_loader_get_resource_reader(PyObject *self, PyObject *ar
         return Nuitka_ResourceReader_New(entry, module_name);
     }
 
-    PyErr_Format(PyExc_RuntimeError, "Requested resource reader for unhandled module '%s'", name);
+    SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_RuntimeError, "Requested resource reader for unhandled module '%s'",
+                                        name);
     return NULL;
 }
 
