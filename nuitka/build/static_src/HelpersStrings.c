@@ -648,15 +648,15 @@ static int _NuitkaUnicode_resize_inplace(PyObject *unicode, Py_ssize_t length) {
         _PyUnicode_UTF8_LENGTH(unicode) = 0;
     }
 
-    data = (PyObject *)NuitkaObject_Realloc(data, new_size);
-    if (data == NULL) {
+    data = NuitkaObject_Realloc(data, new_size);
+    if (unlikely(data == NULL)) {
         PyErr_NoMemory();
         return -1;
     }
 
     _PyUnicode_DATA_ANY(unicode) = data;
     if (share_utf8) {
-        _PyUnicode_UTF8(unicode) = data;
+        _PyUnicode_UTF8(unicode) = (char *)data;
         _PyUnicode_UTF8_LENGTH(unicode) = length;
     }
     _PyUnicode_LENGTH(unicode) = length;
@@ -665,10 +665,6 @@ static int _NuitkaUnicode_resize_inplace(PyObject *unicode, Py_ssize_t length) {
     _Nuitka_unicode_fill_invalid(unicode, old_length);
 #endif
 
-    if (length > PY_SSIZE_T_MAX / (Py_ssize_t)sizeof(wchar_t) - 1) {
-        PyErr_NoMemory();
-        return -1;
-    }
     assert(Nuitka_PyUnicode_CheckConsistency(unicode, 0));
     return 0;
 }
@@ -1288,6 +1284,8 @@ PyObject *BUILTIN_STR(PyObject *value) {
 #endif
 
 PyObject *Nuitka_Unicode_New(Py_ssize_t size, Py_UCS4 max_char) {
+    assert(size >= 0);
+
     if (size == 0) {
 #if PYTHON_VERSION < 0x300
         return PyUnicode_FromUnicode(NULL, 0);
@@ -1304,6 +1302,10 @@ PyObject *Nuitka_Unicode_New(Py_ssize_t size, Py_UCS4 max_char) {
 
 #if PYTHON_VERSION >= 0x300 && defined(_NUITKA_EXE_MODE)
     if (max_char < 128) {
+        if (unlikely(size > (PY_SSIZE_T_MAX - (Py_ssize_t)sizeof(PyASCIIObject) - 1))) {
+            return PyErr_NoMemory();
+        }
+
         PyASCIIObject *ascii = (PyASCIIObject *)NuitkaObject_Malloc(sizeof(PyASCIIObject) + size + 1);
         if (unlikely(ascii == NULL)) {
             return PyErr_NoMemory();
@@ -1352,8 +1354,9 @@ PyObject *Nuitka_Unicode_New(Py_ssize_t size, Py_UCS4 max_char) {
         char_size = 4;
     }
 
-    assert(size >= 0);
-    assert(size <= ((PY_SSIZE_T_MAX - (Py_ssize_t)sizeof(PyCompactUnicodeObject)) / char_size - 1));
+    if (unlikely(size > ((PY_SSIZE_T_MAX - (Py_ssize_t)sizeof(PyCompactUnicodeObject)) / char_size - 1))) {
+        return PyErr_NoMemory();
+    }
 
     Py_ssize_t struct_size = sizeof(PyCompactUnicodeObject) + (size + 1) * char_size;
     PyObject *result = (PyObject *)NuitkaObject_Malloc(struct_size);

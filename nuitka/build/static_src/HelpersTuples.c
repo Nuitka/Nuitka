@@ -21,6 +21,11 @@ PyObject *MAKE_TUPLE_EMPTY(PyThreadState *tstate, Py_ssize_t size) {
     if (index < PyTuple_MAXSAVESIZE) {
         result_tuple = (PyTupleObject *)Nuitka_PyFreeList_Pop(&Nuitka_Py_freelists_GET(tstate)->tuples[index]);
     } else {
+        if (unlikely((size_t)size >
+                     ((size_t)PY_SSIZE_T_MAX - (sizeof(PyTupleObject) - sizeof(PyObject *))) / sizeof(PyObject *))) {
+            return PyErr_NoMemory();
+        }
+
         result_tuple = NULL;
     }
 
@@ -57,8 +62,8 @@ PyObject *MAKE_TUPLE_EMPTY(PyThreadState *tstate, Py_ssize_t size) {
 
         Nuitka_Py_NewReference((PyObject *)result_tuple);
     } else {
-        if ((size_t)size >
-            ((size_t)PY_SSIZE_T_MAX - (sizeof(PyTupleObject) - sizeof(PyObject *))) / sizeof(PyObject *)) {
+        if (unlikely((size_t)size >
+                     ((size_t)PY_SSIZE_T_MAX - (sizeof(PyTupleObject) - sizeof(PyObject *))) / sizeof(PyObject *))) {
             return PyErr_NoMemory();
         }
 
@@ -106,6 +111,7 @@ PyObject *MAKE_TUPLE_EMPTY_VAR(PyThreadState *tstate, Py_ssize_t size) {
 #endif
 
 PyObject *TUPLE_CONCAT(PyThreadState *tstate, PyObject *tuple1, PyObject *tuple2) {
+    assert(Py_SIZE(tuple1) <= PY_SSIZE_T_MAX - Py_SIZE(tuple2));
     Py_ssize_t size = Py_SIZE(tuple1) + Py_SIZE(tuple2);
 
     PyTupleObject *result = (PyTupleObject *)MAKE_TUPLE_EMPTY_VAR(tstate, size);

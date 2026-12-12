@@ -71,6 +71,33 @@ PyObject *MAKE_LIST_EMPTY(PyThreadState *tstate, Py_ssize_t size) {
 #if _NUITKA_EXPERIMENTAL_DISABLE_LIST_OPT
     return PyList_New(size);
 #else
+    PyObject **ob_item;
+
+    if (size > 0) {
+#ifdef Py_GIL_DISABLED
+        _PyListArray *list_array = Nuitka_AllocateListArray(size);
+
+        if (unlikely(list_array == NULL)) {
+            return PyErr_NoMemory();
+        }
+
+        memset(list_array->ob_item, 0, size * sizeof(PyObject *));
+        ob_item = list_array->ob_item;
+#else
+        if (unlikely((size_t)size > (size_t)PY_SSIZE_T_MAX / sizeof(PyObject *))) {
+            return PyErr_NoMemory();
+        }
+
+        ob_item = (PyObject **)NuitkaMem_Calloc(size, sizeof(PyObject *));
+
+        if (unlikely(ob_item == NULL)) {
+            return PyErr_NoMemory();
+        }
+#endif
+    } else {
+        ob_item = NULL;
+    }
+
 #if PYTHON_VERSION >= 0x3e0
     PyListObject *result_list = (PyListObject *)Nuitka_PyFreeList_Pop(&Nuitka_Py_freelists_GET(tstate)->lists);
 
@@ -105,29 +132,7 @@ PyObject *MAKE_LIST_EMPTY(PyThreadState *tstate, Py_ssize_t size) {
     assert(result_list != NULL);
     assert(PyList_CheckExact(result_list));
 
-    if (size > 0) {
-#ifdef Py_GIL_DISABLED
-        _PyListArray *list_array = Nuitka_AllocateListArray(size);
-
-        if (unlikely(list_array == NULL)) {
-            Py_DECREF(result_list);
-            return PyErr_NoMemory();
-        }
-
-        memset(list_array->ob_item, 0, size * sizeof(PyObject *));
-        result_list->ob_item = list_array->ob_item;
-#else
-        result_list->ob_item = (PyObject **)NuitkaMem_Calloc(size, sizeof(PyObject *));
-
-        if (unlikely(result_list->ob_item == NULL)) {
-            Py_DECREF(result_list);
-            return PyErr_NoMemory();
-        }
-#endif
-    } else {
-        result_list->ob_item = NULL;
-    }
-
+    result_list->ob_item = ob_item;
     Py_SET_SIZE(result_list, size);
     result_list->allocated = size;
 
@@ -271,9 +276,13 @@ static bool _LIST_RESIZE(PyListObject *list, Py_ssize_t new_size) {
         Nuitka_FreeListArray(old_items, _PyObject_GC_IS_SHARED(list));
     }
 #else
+    if (unlikely(new_allocated > (size_t)PY_SSIZE_T_MAX / sizeof(PyObject *))) {
+        PyErr_NoMemory();
+        return false;
+    }
+
     size_t num_allocated_bytes = new_allocated * sizeof(PyObject *);
 
-    // TODO: For Python3.13 No-GIL this is different code
     PyObject **items = (PyObject **)NuitkaMem_Realloc(list->ob_item, num_allocated_bytes);
     if (unlikely(items == NULL)) {
         PyErr_NoMemory();
@@ -295,13 +304,14 @@ static bool _LIST_EXTEND_SELF(PyListObject *list) {
         return true;
     }
 
-    if (n > PY_SSIZE_T_MAX / 2) {
+    if (unlikely(n > PY_SSIZE_T_MAX / 2)) {
         PyErr_NoMemory();
         return false;
     }
 
-    NUITKA_MAY_BE_UNUSED bool resize_result = _LIST_RESIZE(list, n * 2);
-    assert(resize_result);
+    if (unlikely(_LIST_RESIZE(list, n * 2) == false)) {
+        return false;
+    }
 
     PyObject **items = list->ob_item;
 
@@ -315,21 +325,27 @@ static bool _LIST_EXTEND_SELF(PyListObject *list) {
 }
 
 static bool _LIST_EXTEND_FROM_LIST_LOCK_HELD(PyListObject *list, PyListObject *other) {
-    size_t n = Py_SIZE(other);
+    Py_ssize_t n = Py_SIZE(other);
 
     if (n == 0) {
         return true;
     }
 
-    size_t m = Py_SIZE(list);
+    Py_ssize_t m = Py_SIZE(list);
 
-    NUITKA_MAY_BE_UNUSED bool resize_result = _LIST_RESIZE(list, m + n);
-    assert(resize_result);
+    if (unlikely(m > PY_SSIZE_T_MAX - n)) {
+        PyErr_NoMemory();
+        return false;
+    }
+
+    if (unlikely(_LIST_RESIZE(list, m + n) == false)) {
+        return false;
+    }
 
     PyObject **src = other->ob_item;
     PyObject **dest = list->ob_item + m;
 
-    for (size_t i = 0; i < n; i++) {
+    for (Py_ssize_t i = 0; i < n; i++) {
         PyObject *o = src[i];
         Py_INCREF(o);
 
@@ -402,9 +418,14 @@ static bool _LIST_EXTEND_FROM_ITERABLE_LOCK_HELD(PyThreadState *tstate, PyListOb
 
         Py_ssize_t list_size = PyList_GET_SIZE(list);
 
-        assert(list_size <= PY_SSIZE_T_MAX - src_size);
-        NUITKA_MAY_BE_UNUSED bool resize_result = _LIST_RESIZE(list, list_size + src_size);
-        assert(resize_result);
+        if (unlikely(list_size > PY_SSIZE_T_MAX - src_size)) {
+            PyErr_NoMemory();
+            return false;
+        }
+
+        if (unlikely(_LIST_RESIZE(list, list_size + src_size) == false)) {
+            return false;
+        }
 
         PyObject **target_items = NUITKA_LIST_ITEMS(list) + list_size;
 

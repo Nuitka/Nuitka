@@ -2272,17 +2272,16 @@ static void Nuitka_DictFTKeysSetIndex(PyDictKeysObject *keys, Py_ssize_t i, Py_s
 }
 
 static uint8_t Nuitka_DictFTCalculateLog2Keysize(Py_ssize_t minsize) {
-    Py_ssize_t log2_size;
+    uint8_t log2_size;
 
-    for (log2_size = NUITKA_DICT_FT_LOG_MINSIZE; (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
+    for (log2_size = NUITKA_DICT_FT_LOG_MINSIZE;
+         log2_size < SIZEOF_SIZE_T * 8 - 1 && (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
     }
 
-    return (uint8_t)log2_size;
+    return log2_size;
 }
 
 static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8_t log2_size, bool unicode) {
-    Py_ssize_t usable = DK_USABLE_FRACTION(((Py_ssize_t)1) << log2_size);
-    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
     int log2_bytes;
 
     if (log2_size < 8) {
@@ -2299,7 +2298,21 @@ static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8
         log2_bytes = log2_size + 2;
     }
 
-    size_t keys_size = sizeof(PyDictKeysObject) + (((size_t)1) << log2_bytes) + entry_size * (size_t)usable;
+    if (unlikely(log2_bytes >= SIZEOF_SIZE_T * 8 - 1)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t index_bytes = ((size_t)1) << log2_bytes;
+    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
+    size_t usable = DK_USABLE_FRACTION(((size_t)1) << log2_size);
+
+    if (unlikely(usable > ((size_t)PY_SSIZE_T_MAX - sizeof(PyDictKeysObject) - index_bytes) / entry_size)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t keys_size = sizeof(PyDictKeysObject) + index_bytes + entry_size * usable;
 
     PyDictKeysObject *keys = _Nuitka_AllocatePyDictKeysObject(tstate, keys_size);
 
@@ -2316,12 +2329,12 @@ static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8
     keys->dk_log2_index_bytes = (uint8_t)log2_bytes;
     keys->dk_kind = unicode ? DICT_KEYS_UNICODE : DICT_KEYS_GENERAL;
     keys->dk_version = 0;
-    keys->dk_usable = usable;
+    keys->dk_usable = (Py_ssize_t)usable;
     keys->dk_nentries = 0;
     keys->dk_mutex = (PyMutex){0};
 
-    memset(&keys->dk_indices[0], 0xff, ((size_t)1) << log2_bytes);
-    memset(&keys->dk_indices[((size_t)1) << log2_bytes], 0, entry_size * (size_t)usable);
+    memset(&keys->dk_indices[0], 0xff, index_bytes);
+    memset(&keys->dk_indices[index_bytes], 0, entry_size * usable);
 
     return keys;
 }
@@ -2454,7 +2467,7 @@ static void Nuitka_DictFTBuildIndicesGeneral(PyDictKeysObject *keys, PyDictKeyEn
 static int Nuitka_DictFTResize(PyThreadState *tstate, PyDictObject *mp, uint8_t log2_new_size, bool unicode) {
     assert(log2_new_size >= NUITKA_DICT_FT_LOG_MINSIZE);
 
-    if (log2_new_size >= SIZEOF_SIZE_T * 8) {
+    if (unlikely(log2_new_size >= SIZEOF_SIZE_T * 8)) {
         PyErr_NoMemory();
         return -1;
     }
@@ -3125,7 +3138,8 @@ static bool Nuitka_DictKeysIsEmpty(PyDictKeysObject *keys) {
 static uint8_t Nuitka_DictCalculateLog2Keysize(Py_ssize_t minsize) {
     uint8_t log2_size;
 
-    for (log2_size = NUITKA_DICT_LOG_MINSIZE; (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
+    for (log2_size = NUITKA_DICT_LOG_MINSIZE;
+         log2_size < SIZEOF_SIZE_T * 8 - 1 && (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
     }
 
     return log2_size;
@@ -3150,8 +3164,6 @@ static void Nuitka_DictKeysSetIndex(PyDictKeysObject *keys, Py_ssize_t i, Py_ssi
 }
 
 static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t log2_size, bool unicode) {
-    Py_ssize_t usable = DK_USABLE_FRACTION(((Py_ssize_t)1) << log2_size);
-    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
     int log2_bytes;
 
     if (log2_size < 8) {
@@ -3168,7 +3180,21 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t
         log2_bytes = log2_size + 2;
     }
 
-    size_t keys_size = sizeof(PyDictKeysObject) + (((size_t)1) << log2_bytes) + entry_size * (size_t)usable;
+    if (unlikely(log2_bytes >= SIZEOF_SIZE_T * 8 - 1)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t index_bytes = ((size_t)1) << log2_bytes;
+    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
+    size_t usable = DK_USABLE_FRACTION(((size_t)1) << log2_size);
+
+    if (unlikely(usable > ((size_t)PY_SSIZE_T_MAX - sizeof(PyDictKeysObject) - index_bytes) / entry_size)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t keys_size = sizeof(PyDictKeysObject) + index_bytes + entry_size * usable;
 
     PyDictKeysObject *keys = _Nuitka_AllocatePyDictKeysObject(tstate, keys_size);
 
@@ -3185,11 +3211,11 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t
     keys->dk_log2_index_bytes = (uint8_t)log2_bytes;
     keys->dk_kind = unicode ? DICT_KEYS_UNICODE : DICT_KEYS_GENERAL;
     keys->dk_version = 0;
-    keys->dk_usable = usable;
+    keys->dk_usable = (Py_ssize_t)usable;
     keys->dk_nentries = 0;
 
-    memset(&keys->dk_indices[0], 0xff, ((size_t)1) << log2_bytes);
-    memset(&keys->dk_indices[((size_t)1) << log2_bytes], 0, entry_size * (size_t)usable);
+    memset(&keys->dk_indices[0], 0xff, index_bytes);
+    memset(&keys->dk_indices[index_bytes], 0, entry_size * usable);
 
     return keys;
 }
@@ -3425,6 +3451,11 @@ static void Nuitka_DictBuildIndicesGeneral(PyDictKeysObject *keys, PyDictKeyEntr
 
 static int Nuitka_DictResize(PyThreadState *tstate, PyDictObject *mp, uint8_t log2_new_size, bool unicode) {
     assert(log2_new_size >= NUITKA_DICT_LOG_MINSIZE);
+
+    if (unlikely(log2_new_size >= SIZEOF_SIZE_T * 8)) {
+        PyErr_NoMemory();
+        return -1;
+    }
 
     PyDictKeysObject *oldkeys = mp->ma_keys;
     PyDictValues *oldvalues = mp->ma_values;

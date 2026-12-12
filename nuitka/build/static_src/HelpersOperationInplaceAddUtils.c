@@ -12,26 +12,37 @@
 #define PyStringObject_SIZE (offsetof(PyStringObject, ob_sval) + 1)
 
 NUITKA_MAY_BE_UNUSED static bool STRING_RESIZE(PyObject **value, Py_ssize_t newsize) {
-    PyStringObject *sv;
+    assert(newsize >= 0);
 
-    _Py_DEC_REFTOTAL;
-    _Py_ForgetReference(*value);
-
-    *value = (PyObject *)NuitkaObject_Realloc((char *)*value, PyStringObject_SIZE + newsize);
-
-    if (unlikely(*value == NULL)) {
+    if (unlikely((size_t)newsize > (size_t)PY_SSIZE_T_MAX - PyStringObject_SIZE)) {
         PyErr_NoMemory();
 
         return false;
     }
-    Nuitka_Py_NewReference(*value);
 
-    sv = (PyStringObject *)*value;
+    PyObject *old_value = *value;
+
+    _Py_DEC_REFTOTAL;
+    _Py_ForgetReference(old_value);
+
+    PyObject *new_value = (PyObject *)NuitkaObject_Realloc((char *)old_value, PyStringObject_SIZE + newsize);
+
+    if (unlikely(new_value == NULL)) {
+        Nuitka_Py_NewReference(old_value);
+        PyErr_NoMemory();
+
+        return false;
+    }
+
+    Nuitka_Py_NewReference(new_value);
+
+    PyStringObject *sv = (PyStringObject *)new_value;
     Py_SIZE(sv) = newsize;
 
     sv->ob_sval[newsize] = '\0';
     sv->ob_shash = -1;
 
+    *value = new_value;
     return true;
 }
 
@@ -43,13 +54,13 @@ NUITKA_MAY_BE_UNUSED static bool STRING_ADD_INPLACE(PyObject **operand1, PyObjec
     Py_ssize_t operand1_size = PyString_GET_SIZE(*operand1);
     Py_ssize_t operand2_size = PyString_GET_SIZE(operand2);
 
-    Py_ssize_t new_size = operand1_size + operand2_size;
-
-    if (unlikely(new_size < 0)) {
+    if (unlikely(operand1_size > PY_SSIZE_T_MAX - operand2_size)) {
         PyErr_Format(PyExc_OverflowError, "strings are too large to concat");
 
         return false;
     }
+
+    Py_ssize_t new_size = operand1_size + operand2_size;
 
     if (unlikely(STRING_RESIZE(operand1, new_size) == false)) {
         return false;
@@ -103,13 +114,13 @@ NUITKA_MAY_BE_UNUSED static bool UNICODE_ADD_INCREMENTAL(PyThreadState *tstate, 
 #if PYTHON_VERSION < 0x300
     Py_ssize_t operand1_size = PyUnicode_GET_SIZE(*operand1);
 
-    Py_ssize_t new_size = operand1_size + operand2_size;
-
-    if (unlikely(new_size < 0)) {
+    if (unlikely(operand1_size > PY_SSIZE_T_MAX - operand2_size)) {
         PyErr_Format(PyExc_OverflowError, "strings are too large to concat");
 
         return false;
     }
+
+    Py_ssize_t new_size = operand1_size + operand2_size;
 
     if (unlikely(PyUnicode_Resize(operand1, new_size) != 0)) {
         return false;
