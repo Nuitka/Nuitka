@@ -165,7 +165,7 @@ static PyObject *_Nuitka_CallGeneratorCodeC(PyThreadState *tstate, struct Nuitka
                                             PyObject *send_value, bool throw_flag) {
 
 #if PYTHON_VERSION < 0x300
-    (void)throw_flag;
+    NUITKA_UNREFERENCED_PARAMETER(throw_flag);
 
     return ((generator_code)generator->m_code)(tstate, generator, send_value);
 #elif PYTHON_VERSION < 0x370
@@ -191,7 +191,7 @@ static PyObject *_Nuitka_CallGeneratorCodeC(PyThreadState *tstate, struct Nuitka
         CHAIN_EXCEPTION_STACK_ITEM(tstate);
     }
 #else
-    (void)throw_flag;
+    NUITKA_UNREFERENCED_PARAMETER(throw_flag);
 #endif
 
     PyObject *result = ((generator_code)generator->m_code)(tstate, generator, send_value);

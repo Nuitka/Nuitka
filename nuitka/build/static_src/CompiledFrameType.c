@@ -1488,7 +1488,7 @@ static void _Nuitka_Frame_ChainException(PyThreadState *tstate,
         CHAIN_EXCEPTION(tstate, exception_state->exception_value);
     }
 #else
-    (void)keeper_exception_state;
+    NUITKA_UNREFERENCED_PARAMETER(keeper_exception_state);
 #endif
 }
 

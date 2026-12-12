@@ -125,7 +125,7 @@ static void checkSysModulesDict(PyObject *sys_modules) {
         NUITKA_CANNOT_GET_HERE("'sys.modules' is not a dictionary");
     }
 #else
-    (void)sys_modules;
+    NUITKA_UNREFERENCED_PARAMETER(sys_modules);
 #endif
 }
 
@@ -219,7 +219,7 @@ static char const *getLoaderModuleNameAsString(PyThreadState *tstate, PyObject *
         return NULL;
     }
 #else
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 #endif
 
     return Nuitka_String_AsString(module_name);
@@ -467,10 +467,10 @@ static void raiseHaltedModuleEntryImportError(PyThreadState *tstate,
 
 static void raiseMissingLoadedModuleError(PyThreadState *tstate, PyObject *module_name, char const *name) {
 #if PYTHON_VERSION >= 0x300
-    (void)name;
+    NUITKA_UNREFERENCED_PARAMETER(name);
     SET_CURRENT_EXCEPTION_KEY_ERROR(tstate, module_name);
 #else
-    (void)module_name;
+    NUITKA_UNREFERENCED_PARAMETER(module_name);
     RAISE_IMPORT_ERROR_FORMAT(tstate, "Loaded module %s not found in sys.modules", name);
 #endif
 }
@@ -1933,7 +1933,7 @@ static bool _fillExtensionModuleDllEntryFunctionName(PyThreadState *tstate, char
         }
     }
 #else
-    (void)is_export_hook;
+    NUITKA_UNREFERENCED_PARAMETER(is_export_hook);
 
     // Module export hooks do not exist before Python 3.15, and the "PyInit"
     // naming is used for all earlier versions.
@@ -1959,7 +1959,7 @@ static filename_char_t *_makeModuleCFilenameValue(PyThreadState *tstate, filenam
                                                   size_t filename_buffer_size, char const *module_name_cstr,
                                                   PyObject *module_name, bool is_package) {
 #ifdef _WIN32
-    (void)module_name_cstr;
+    NUITKA_UNREFERENCED_PARAMETER(module_name_cstr);
 #if _NUITKA_DLL_MODE
     filename_char_t const *base_directory = getDllDirectory();
 #else
@@ -1998,8 +1998,8 @@ static filename_char_t *_makeModuleCFilenameValue(PyThreadState *tstate, filenam
 
     return filename;
 #else
-    (void)tstate;
-    (void)module_name;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    NUITKA_UNREFERENCED_PARAMETER(module_name);
 #if _NUITKA_DLL_MODE
     filename_char_t const *base_directory = getDllDirectory();
 #else
@@ -2760,7 +2760,7 @@ error:
 
 #else
 #if PYTHON_VERSION < 0x350
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 #endif
     char const *dot = strrchr(full_name, '.');
     char const *package;

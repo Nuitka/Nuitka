@@ -1927,8 +1927,8 @@ bool DICT_SET_ITEM_WITH_HASH_AND_EQ(PyThreadState *tstate, PyObject *dict, PyObj
     CHECK_OBJECT(key);
     CHECK_OBJECT(value);
     assert(hash != -1);
-    (void)hash;
-    (void)equal_func;
+    NUITKA_UNREFERENCED_PARAMETER(hash);
+    NUITKA_UNREFERENCED_PARAMETER(equal_func);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
     int status = PyDict_SetItem(dict, key, value);
@@ -2100,8 +2100,8 @@ bool DICT_SET_ITEM_WITH_HASH_AND_EQ_UNTRACKED(PyThreadState *tstate, PyObject *d
     CHECK_OBJECT(key);
     CHECK_OBJECT(value);
     assert(hash != -1);
-    (void)hash;
-    (void)equal_func;
+    NUITKA_UNREFERENCED_PARAMETER(hash);
+    NUITKA_UNREFERENCED_PARAMETER(equal_func);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
     int status = PyDict_SetItem(dict, key, value);
@@ -2142,31 +2142,27 @@ bool DICT_SET_ITEM_WITH_HASH_AND_EQ_UNTRACKED(PyThreadState *tstate, PyObject *d
 }
 
 void DICT_SET_ITEM_INFALLIBLE(PyThreadState *tstate, PyObject *dict, PyObject *key, PyObject *value) {
-    bool result = DICT_SET_ITEM(tstate, dict, key, value);
+    NUITKA_MAY_BE_UNUSED bool result = DICT_SET_ITEM(tstate, dict, key, value);
 
     assert(result);
-    (void)result;
 }
 
 void DICT_SET_ITEM1_INFALLIBLE(PyThreadState *tstate, PyObject *dict, PyObject *key, PyObject *value) {
-    bool result = DICT_SET_ITEM1(tstate, dict, key, value);
+    NUITKA_MAY_BE_UNUSED bool result = DICT_SET_ITEM1(tstate, dict, key, value);
 
     assert(result);
-    (void)result;
 }
 
 void DICT_SET_ITEM_UNTRACKED_INFALLIBLE(PyThreadState *tstate, PyObject *dict, PyObject *key, PyObject *value) {
-    bool result = DICT_SET_ITEM_UNTRACKED(tstate, dict, key, value);
+    NUITKA_MAY_BE_UNUSED bool result = DICT_SET_ITEM_UNTRACKED(tstate, dict, key, value);
 
     assert(result);
-    (void)result;
 }
 
 void DICT_SET_ITEM_UNTRACKED1_INFALLIBLE(PyThreadState *tstate, PyObject *dict, PyObject *key, PyObject *value) {
-    bool result = DICT_SET_ITEM_UNTRACKED1(tstate, dict, key, value);
+    NUITKA_MAY_BE_UNUSED bool result = DICT_SET_ITEM_UNTRACKED1(tstate, dict, key, value);
 
     assert(result);
-    (void)result;
 }
 
 //     Part of "Nuitka", an optimizing Python compiler that is compatible and

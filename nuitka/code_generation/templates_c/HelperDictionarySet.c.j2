@@ -591,10 +591,10 @@ bool {{ name }}(
     CHECK_OBJECT(value);
 {% if with_hash %}
     assert(hash != -1);
-    (void)hash;
+    NUITKA_UNREFERENCED_PARAMETER(hash);
 {% endif %}
 {% if with_eq %}
-    (void)equal_func;
+    NUITKA_UNREFERENCED_PARAMETER(equal_func);
 {% endif %}
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
@@ -728,10 +728,9 @@ bool {{ name }}(
 
 {% macro set_item_wrapper_infallible(name, wrapped_name) %}
 void {{ name }}(PyThreadState *tstate, PyObject *dict, PyObject *key, PyObject *value) {
-    bool result = {{ wrapped_name }}(tstate, dict, key, value);
+    NUITKA_MAY_BE_UNUSED bool result = {{ wrapped_name }}(tstate, dict, key, value);
 
     assert(result);
-    (void)result;
 }
 {% endmacro %}
 

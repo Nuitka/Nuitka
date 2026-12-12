@@ -32,6 +32,7 @@ PyObject *Nuitka_Bytes_New(Py_ssize_t size) {
     assert(size >= 0);
 
     PyBytesObject *op = (PyBytesObject *)NuitkaObject_Malloc(PyBytesObject_SIZE + size);
+    assert(op != NULL);
 
     Py_SET_TYPE(op, &PyBytes_Type);
     Py_SET_SIZE(op, size);
@@ -82,6 +83,7 @@ PyObject *Nuitka_Bytes_FromStringAndSize(const char *data, Py_ssize_t size) {
     }
 
     op = (PyBytesObject *)NuitkaObject_Malloc(PyBytesObject_SIZE + size);
+    assert(op != NULL);
 
     Py_SET_TYPE(op, &PyBytes_Type);
     Py_SET_SIZE(op, size);

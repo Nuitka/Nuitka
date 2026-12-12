@@ -304,7 +304,7 @@ NUITKA_MAY_BE_UNUSED inline static void
 SET_UNPACK_NOT_ENOUGH_VALUES_ERROR(PyThreadState *tstate, struct Nuitka_ExceptionPreservationItem *exception_state,
                                    int seq_size_so_far, int expected) {
 #if PYTHON_VERSION < 0x350
-    (void)expected;
+    NUITKA_UNREFERENCED_PARAMETER(expected);
 
     if (seq_size_so_far == 1) {
         SET_EXCEPTION_PRESERVATION_STATE_FROM_TYPE0_STR(tstate, exception_state, PyExc_ValueError,

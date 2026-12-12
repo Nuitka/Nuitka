@@ -1987,10 +1987,7 @@ static PyFrameObject *_Nuitka_PyFrame_New_NoTrack(PyCodeObject *code) {
     int slots = code->co_nlocalsplus + code->co_stacksize;
 
     PyFrameObject *f = PyObject_GC_NewVar(PyFrameObject, &PyFrame_Type, slots);
-
-    if (f == NULL) {
-        return NULL;
-    }
+    assert(f != NULL);
 
     f->f_back = NULL;
     f->f_trace = NULL;

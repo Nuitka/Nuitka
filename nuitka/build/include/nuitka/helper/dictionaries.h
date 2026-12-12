@@ -74,7 +74,7 @@ static PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, Nuitka_StringObject *
 
 NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE1(PyThreadState *tstate, PyDictObject *dict,
                                                              Nuitka_StringObject *key) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = GET_STRING_DICT_VALUE(dict, key);
     Py_XINCREF(result);
@@ -269,7 +269,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, 
 
 NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE1(PyThreadState *tstate, PyDictObject *dict,
                                                              Nuitka_StringObject *key) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = GET_STRING_DICT_VALUE(dict, key);
     Py_XINCREF(result);
@@ -604,7 +604,7 @@ extern PyObject *MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate);
 #else
 #define NUITKA_DICT_HAS_FREELIST 0
 static inline PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = PyDict_New();
     assert(result != NULL);

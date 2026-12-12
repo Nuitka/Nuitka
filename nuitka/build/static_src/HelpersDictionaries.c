@@ -4593,7 +4593,7 @@ static PyObject *Nuitka_DictGetItemWithHash(PyThreadState *tstate, PyObject *dic
     CHECK_OBJECT(key);
     assert(hash != -1);
 
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyDictObject *dict_object = (PyDictObject *)dict;
 
@@ -5003,7 +5003,7 @@ bool DICT_SET_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const *key
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_SetItemString(dict, key, value) == 0;
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -5027,11 +5027,11 @@ static bool Nuitka_DictRemoveItemWithHash(PyThreadState *tstate, PyObject *dict,
     CHECK_OBJECT(key);
     assert(hash != -1);
 
-    (void)hash;
-    (void)equal_func;
+    NUITKA_UNREFERENCED_PARAMETER(hash);
+    NUITKA_UNREFERENCED_PARAMETER(equal_func);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_DelItem(dict, key) == 0;
 #elif PYTHON_VERSION >= 0x300 && !defined(Py_GIL_DISABLED)
     return Nuitka_DictDeleteItemCompact(tstate, (PyDictObject *)dict, key, hash, equal_func) == 0;
@@ -5040,7 +5040,7 @@ static bool Nuitka_DictRemoveItemWithHash(PyThreadState *tstate, PyObject *dict,
 #elif PYTHON_VERSION < 0x300
     return Nuitka_DictDeleteItemLegacy(tstate, (PyDictObject *)dict, key, hash, equal_func) == 0;
 #else
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_Type.tp_as_mapping->mp_ass_subscript(dict, key, NULL) == 0;
 #endif
 }
@@ -5070,7 +5070,7 @@ bool DICT_REMOVE_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const *
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_DelItemString(dict, key) == 0;
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -5093,7 +5093,7 @@ PyObject *DICT_GET_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_GetItemString(dict, key);
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -5367,7 +5367,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
         }
     } else
 #else
-    (void)for_unpack;
+    NUITKA_UNREFERENCED_PARAMETER(for_unpack);
 #endif
     {
         keys = Nuitka_Mapping_Keys(tstate, other);

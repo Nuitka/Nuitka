@@ -1063,7 +1063,7 @@ static void Nuitka_Function_tp_dealloc(PyObject *self) {
 }
 
 static PyObject *Nuitka_Function_keep_alive(PyObject *self, PyObject *unused) {
-    (void)unused;
+    NUITKA_UNREFERENCED_PARAMETER(unused);
 
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));

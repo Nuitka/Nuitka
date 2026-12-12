@@ -217,7 +217,7 @@ static PyObject *_Nuitka_CallAsyncgenCodeC(PyThreadState *tstate, struct Nuitka_
         CHAIN_EXCEPTION_STACK_ITEM(tstate);
     }
 #else
-    (void)throw_flag;
+    NUITKA_UNREFERENCED_PARAMETER(throw_flag);
 #endif
 
     PyObject *result = ((asyncgen_code)asyncgen->m_code)(tstate, asyncgen, send_value);

@@ -347,15 +347,15 @@ static int Nuitka_StoreManagedDictAttribute(PyTypeObject *type, PyObject *target
 static void setAttributeKeyErrorConverted(PyThreadState *tstate, PyTypeObject *type, PyObject *target,
                                           PyObject *attr_name) {
 #if PYTHON_VERSION < 0x3b0
-    (void)type;
-    (void)target;
+    NUITKA_UNREFERENCED_PARAMETER(type);
+    NUITKA_UNREFERENCED_PARAMETER(target);
     SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_AttributeError, attr_name);
 #else
     PyErr_Format(PyExc_AttributeError, "'%s' object has no attribute '%U'", type->tp_name, attr_name);
 #if PYTHON_VERSION >= 0x3d0
     SET_ATTRIBUTE_ERROR_CONTEXT(tstate, target, attr_name);
 #else
-    (void)target;
+    NUITKA_UNREFERENCED_PARAMETER(target);
 #endif
 #endif
 }

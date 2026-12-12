@@ -11,8 +11,8 @@ static PyThreadState *module_owner_%(module_identifier)s = NULL;
 static PyObject *module_value_%(module_identifier)s = NULL;
 
 static PyObject *module_get_value_%(module_identifier)s(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry, bool include_loaded) {
-    (void)tstate;
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 
     PyObject *value = module_value_%(module_identifier)s;
 

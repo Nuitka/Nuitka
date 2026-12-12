@@ -36,39 +36,39 @@ void (*python_mem_free)(void *ctx, void *ptr) = NULL;
 // cached, and the current allocator API is used instead. Only the default
 // allocators, which do not use a context, are called through cached pointers.
 static void *NuitkaObject_MallocAPI(void *ctx, size_t size) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     return PyObject_Malloc(size);
 }
 
 static void *NuitkaObject_ReallocAPI(void *ctx, void *ptr, size_t new_size) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     return PyObject_Realloc(ptr, new_size);
 }
 
 static void NuitkaObject_FreeAPI(void *ctx, void *ptr) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     PyObject_Free(ptr);
 }
 
 static void *NuitkaMem_MallocAPI(void *ctx, size_t size) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     return PyMem_Malloc(size);
 }
 
 static void *NuitkaMem_CallocAPI(void *ctx, size_t nelem, size_t elsize) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     return PyMem_Calloc(nelem, elsize);
 }
 
 #ifndef Py_GIL_DISABLED
 static void *NuitkaMem_ReallocAPI(void *ctx, void *ptr, size_t new_size) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     return PyMem_Realloc(ptr, new_size);
 }
 #endif
 
 static void NuitkaMem_FreeAPI(void *ctx, void *ptr) {
-    (void)ctx;
+    NUITKA_UNREFERENCED_PARAMETER(ctx);
     PyMem_Free(ptr);
 }
 
@@ -776,7 +776,7 @@ void Nuitka_PyObject_GC_Link(PyObject *op) {
     // the GC bits only, not linked into a generation list, and a per-thread
     // allocation counter is folded into the interpreter's young generation
     // counter in batches, rather than updating it for each object.
-    (void)op;
+    NUITKA_UNREFERENCED_PARAMETER(op);
 
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)_PyThreadState_GET();
 
@@ -799,7 +799,7 @@ void Nuitka_PyObject_GC_Link(PyObject *op) {
 #elif defined(Py_GIL_DISABLED)
     // Python 3.13 free-threaded also uses a per-thread allocation counter, but
     // still keeps the young generation count in the generations array.
-    (void)op;
+    NUITKA_UNREFERENCED_PARAMETER(op);
 
     _PyThreadStateImpl *tstate_impl = (_PyThreadStateImpl *)_PyThreadState_GET();
 

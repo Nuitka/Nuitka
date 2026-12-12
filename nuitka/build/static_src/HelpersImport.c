@@ -256,7 +256,7 @@ void RAISE_IMPORT_ERROR_SUBCLASS(PyThreadState *tstate, PyObject *exception_type
     Py_INCREF(exception_name_from);
     exception->name_from = exception_name_from;
 #else
-    (void)name_from;
+    NUITKA_UNREFERENCED_PARAMETER(name_from);
 #endif
 
     SET_CURRENT_EXCEPTION_TYPE0_VALUE1(tstate, exception_type, (PyObject *)exception);

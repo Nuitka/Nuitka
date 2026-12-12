@@ -19,7 +19,7 @@
 static struct backtrace_state *our_backtrace_state = NULL;
 
 static void ourBacktraceErrorCallback(void *data, const char *msg, int errnum) {
-    (void)data;
+    NUITKA_UNREFERENCED_PARAMETER(data);
 
     // The Mach-O backend scans all dyld images, including ones that are not
     // executables, and reports those as errors.

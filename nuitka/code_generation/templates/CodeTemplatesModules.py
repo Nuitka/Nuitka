@@ -711,10 +711,10 @@ template_module_no_exception_exit = """\
 
 template_module_set_value = """\
 static void module_set_value_%(module_identifier)s(struct Nuitka_MetaPathBasedLoaderEntry const *entry, PyObject *value, uint64_t reserved) {
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 
     // NUITKA_MODULE_SET_VALUE_RESERVED(%(module_identifier)s, reserved);
-    (void)reserved;
+    NUITKA_UNREFERENCED_PARAMETER(reserved);
 
     PyObject *old_value = module_value_%(module_identifier)s;
 
@@ -738,8 +738,8 @@ static void module_set_published_value_%(module_identifier)s(PyObject *module) {
 #endif
 
 static PyObject *module_get_value_%(module_identifier)s(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry, bool include_loaded) {
-    (void)tstate;
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 
     PyObject *value = module_value_%(module_identifier)s;
 

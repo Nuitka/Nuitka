@@ -110,10 +110,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
 
     const int buffer_size = 2048;
     wchar_t *result_buffer = (wchar_t *)calloc(buffer_size, sizeof(wchar_t));
-    if (result_buffer == NULL) {
-        NuitkaMem_Free((void *)prompt_text);
-        return PyErr_NoMemory();
-    }
+    assert(result_buffer != NULL);
 
     HINSTANCE hInstance = GetModuleHandle(NULL);
 

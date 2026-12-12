@@ -534,10 +534,6 @@ typedef struct {
 PyObject *BUILTIN_ITER2(PyObject *callable, PyObject *sentinel) {
     calliterobject *result = (calliterobject *)Nuitka_GC_New(&PyCallIter_Type);
 
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
     result->it_callable = callable;
     Py_INCREF(callable);
     result->it_sentinel = sentinel;
@@ -787,7 +783,7 @@ static PyObject *Nuitka_GetSuperValue(PyThreadState *tstate, PyDictObject *modul
         return super_value;
     }
 #else
-    (void)module_dict;
+    NUITKA_UNREFERENCED_PARAMETER(module_dict);
 #endif
 
     NUITKA_ASSIGN_BUILTIN(super);

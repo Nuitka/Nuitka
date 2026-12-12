@@ -297,7 +297,7 @@ static PyObject *_Nuitka_CallCoroutineCodeC(PyThreadState *tstate, struct Nuitka
         CHAIN_EXCEPTION_STACK_ITEM(tstate);
     }
 #else
-    (void)throw_flag;
+    NUITKA_UNREFERENCED_PARAMETER(throw_flag);
 #endif
 
     PyObject *result = ((coroutine_code)coroutine->m_code)(tstate, coroutine, send_value);

@@ -38,6 +38,7 @@ static PyFloatObject *_Nuitka_AllocatePyFloatObject(PyThreadState *tstate) {
 
     if (result_float == NULL) {
         result_float = (PyFloatObject *)NuitkaObject_Malloc(sizeof(PyFloatObject));
+        assert(result_float != NULL);
 
         Py_SET_TYPE(result_float, &PyFloat_Type);
     }
@@ -62,6 +63,7 @@ static PyFloatObject *_Nuitka_AllocatePyFloatObject(PyThreadState *tstate) {
         *free_list = (PyFloatObject *)Py_TYPE(result_float);
     } else {
         result_float = (PyFloatObject *)NuitkaObject_Malloc(sizeof(PyFloatObject));
+        assert(result_float != NULL);
     }
 
     Py_SET_TYPE(result_float, &PyFloat_Type);
