@@ -109,7 +109,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
     }
 
     const int buffer_size = 2048;
-    wchar_t *result_buffer = (wchar_t *)calloc(buffer_size, sizeof(wchar_t));
+    wchar_t *result_buffer = (wchar_t *)NuitkaMem_Calloc((size_t)buffer_size, sizeof(wchar_t));
     assert(result_buffer != NULL);
 
     HINSTANCE hInstance = GetModuleHandle(NULL);
@@ -140,7 +140,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
 
     if (state.hDlg == NULL) {
         NuitkaMem_Free((void *)prompt_text);
-        free(result_buffer);
+        NuitkaMem_Free(result_buffer);
 
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "Failed to create Win32 dialog window.");
         return NULL;
@@ -165,12 +165,12 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
 
     PyObject *result_obj = NULL;
     if (state.success) {
-        result_obj = PyUnicode_FromWideChar(result_buffer, wcslen(result_buffer));
+        result_obj = NuitkaUnicode_FromWideChar(result_buffer, -1);
 
         PRINT_ITEM_LINE(result_obj);
         FLUSH_STDOUT();
     } else {
-        PyErr_SetNone(PyExc_KeyboardInterrupt);
+        SET_CURRENT_EXCEPTION_TYPE0(tstate, PyExc_KeyboardInterrupt);
         result_obj = NULL;
     }
 
@@ -179,7 +179,7 @@ PyObject *Nuitka_Win32_InputDialog(PyThreadState *tstate, PyObject *prompt) {
     UnregisterClassW(NUITKA_INPUT_DIALOG_CLASS, hInstance);
 
     NuitkaMem_Free((void *)prompt_text);
-    free(result_buffer);
+    NuitkaMem_Free(result_buffer);
 
     return result_obj;
 }
