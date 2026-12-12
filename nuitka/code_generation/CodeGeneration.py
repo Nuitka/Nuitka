@@ -663,11 +663,11 @@ def generateModuleCode(module, data_filename):
                 module=module, data_filename=data_filename
             )
 
-            addModuleCodeGenerationTimeInformation(
-                module_name=module_name,
-                time_used=module_timer.getDelta(),
-                perf_counters=module_timer.getPerfCounters(),
-            )
+        addModuleCodeGenerationTimeInformation(
+            module_name=module_name,
+            time_used=module_timer.getDelta(),
+            perf_counters=module_timer.getPerfCounters(),
+        )
 
         return source_code
     except KeyboardInterrupt:

@@ -126,16 +126,41 @@ class BaseForSuperInContraction:
     def value(self):
         return 1
 
+    def items(self):
+        return [1, 2]
+
 
 class SuperInContraction(BaseForSuperInContraction):
     def list_contraction(self):
         return [super().value() for _ in range(2)]
 
+    def list_contraction_outer(self):
+        return [x for x in super().items()]
 
-try:
-    print("Super in list contraction:", SuperInContraction().list_contraction())
-except Exception as e:
-    print("Super in list contraction: Exception %s: %s" % (type(e).__name__, e))
+    def genexpr_outer(self):
+        return list(x for x in super().items())
+
+    def nested_list_contraction_outer(self):
+        return [x for x in [y for y in super().items()]]
+
+    def nested_list_contraction_body_outer(self):
+        return [[y for y in super().items()] for _ in range(1)]
+
+
+for label, method_name in (
+    ("Super in list contraction", "list_contraction"),
+    ("Super in list contraction outer", "list_contraction_outer"),
+    ("Super in genexpr outer", "genexpr_outer"),
+    ("Super in nested list contraction outer", "nested_list_contraction_outer"),
+    (
+        "Super in nested list contraction body outer",
+        "nested_list_contraction_body_outer",
+    ),
+):
+    try:
+        print("%s:" % label, getattr(SuperInContraction(), method_name)())
+    except Exception as e:
+        print("%s: Exception %s: %s" % (label, type(e).__name__, e))
 
 
 def makeSuperCall(arg1, arg2):

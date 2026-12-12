@@ -21,7 +21,10 @@ def counted_plugin_method(plugin_method):
             counted_plugin_methods[name][0] += 1
 
             timer_report = TimerReport(
-                message="", decider=False, include_sleep_time=False
+                message="",
+                decider=False,
+                include_sleep_time=False,
+                use_perf_counters=False,
             )
             with timer_report:
                 result = plugin_method(*args, **kw)

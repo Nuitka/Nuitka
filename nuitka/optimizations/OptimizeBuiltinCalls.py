@@ -1168,6 +1168,52 @@ def compile_extractor(node):
         )
 
 
+# TODO: Minimal hotfix workaround for 4.4.3; replace for 4.5 (develop) by moving
+# the outermost iterable evaluation into an enclosing ExpressionOutlineBody in
+# ReformulationContractionExpressions and resolving '.0' via the contraction
+# outline flag and live trace_collection.
+def _isInVariableAssignment(node, variable, stop_at):
+    current = node
+
+    while current is not None and current is not stop_at:
+        if (
+            current.isStatementAssignmentVariable()
+            and current.getVariable() is variable
+        ):
+            return True
+
+        current = current.getParent()
+
+    return False
+
+
+def _getContractionIteratorVariable(node):
+    current = node
+    node_provider = node.getParentVariableProvider()
+
+    # Before Python 3.12, contractions are separate functions whose first
+    # argument is the outermost iterator, so zero-argument "super" uses that
+    # iterator as its object argument. The outermost iterable itself is
+    # evaluated in the enclosing scope before that iterator is assigned.
+    while (
+        node_provider.isExpressionOutlineFunctionBase()
+        and node_provider.getName() in ("listcomp", "setcontraction", "dictcontraction")
+    ):
+        iter_variable = node_provider.getEntryPoint().getTempVariable(
+            temp_scope=node_provider.getOutlineTempScope(),
+            name=".0",
+        )
+
+        if _isInVariableAssignment(current, iter_variable, node_provider):
+            current = node_provider
+            node_provider = node_provider.getParentVariableProvider()
+            continue
+
+        return iter_variable
+
+    return None
+
+
 def super_extractor(node):
     def wrapSuperBuiltin(type_arg, object_arg, source_ref):
         # pylint: disable=too-many-branches,too-many-return-statements
@@ -1217,23 +1263,12 @@ def super_extractor(node):
                     exception_value="super(): __class__ cell not found",
                 )
 
-            if object_arg is None:
-                node_provider = node.getParentVariableProvider()
+            if object_arg is None and python_version < 0x3C0:
+                iter_variable = _getContractionIteratorVariable(node)
 
-                # Before Python 3.12, contractions are separate functions whose
-                # first argument is the outermost iterator, so zero-argument
-                # "super" uses that iterator as its object argument.
-                if (
-                    python_version < 0x3C0
-                    and node_provider.isExpressionOutlineFunctionBase()
-                    and node_provider.getName()
-                    in ("listcomp", "setcontraction", "dictcontraction")
-                ):
+                if iter_variable is not None:
                     object_arg = ExpressionTempVariableRef(
-                        variable=node_provider.getEntryPoint().getTempVariable(
-                            temp_scope=node_provider.getOutlineTempScope(),
-                            name=".0",
-                        ),
+                        variable=iter_variable,
                         source_ref=source_ref,
                     )
 
