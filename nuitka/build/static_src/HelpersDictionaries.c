@@ -5250,30 +5250,41 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
     assert(PyDict_Check(dict));
     CHECK_OBJECT(other);
 
-    if (other == dict) {
-        return 0;
-    }
-
 #if defined(Py_GIL_DISABLED)
     // CPython locks both dictionaries for the merge and holds references to
     // the items it copies, which other threads could release otherwise. Its
     // check for an empty dictionary is done with the locks held too.
     if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+        if (other == dict) {
+            return 0;
+        }
+
         return PyDict_Update(dict, other);
     }
 #else
-    if (PyDict_Check(other) && ((PyDictObject *)other)->ma_used == 0) {
-        return 0;
-    }
-
 #if PYTHON_VERSION < 0x300
     if (PyDict_Check(other)) {
+        if (other == dict) {
+            return 0;
+        }
+
+        if (((PyDictObject *)other)->ma_used == 0) {
+            return 0;
+        }
 #else
     if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+        if (other == dict) {
+            return 0;
+        }
+
+        if (((PyDictObject *)other)->ma_used == 0) {
+            return 0;
+        }
+
         PyDictObject *other_mp = (PyDictObject *)other;
 #endif
 
-#if !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT && PYTHON_VERSION >= 0x3a0 && !defined(Py_GIL_DISABLED)
+#if !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT && PYTHON_VERSION >= 0x3a0
         PyDictObject *target_mp = (PyDictObject *)dict;
 
         if (PyDict_CheckExact(dict) && target_mp->ma_used == 0 &&

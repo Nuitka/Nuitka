@@ -22,11 +22,13 @@ from nuitka.nodes.ComparisonNodes import (
     ExpressionComparisonIn,
     ExpressionComparisonIsNot,
 )
-from nuitka.nodes.ConditionalNodes import makeStatementConditional
+from nuitka.nodes.ConditionalNodes import (
+    ExpressionConditional,
+    makeStatementConditional,
+)
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
-    ExpressionDictOperationCopy,
     ExpressionDictOperationIteritems,
     StatementDictOperationSet,
     StatementDictOperationSetKeyValue,
@@ -548,6 +550,16 @@ def _makeIteratingLoopStatement(tmp_iter_variable, tmp_item_variable, statements
     return StatementLoop(loop_body=loop_body, source_ref=internal_source_ref)
 
 
+def _makeDictCopy(variable):
+    return ExpressionBuiltinDict(
+        pos_arg=ExpressionVariableRef(
+            variable=variable, source_ref=internal_source_ref
+        ),
+        pairs=(),
+        source_ref=internal_source_ref,
+    )
+
+
 def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_variable):
     temp_scope = result.allocateTempScope("mapping")
 
@@ -660,36 +672,51 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
 
     if hasGuaranteedRuntimeGil():
-        dict_case = None
-    else:
-        # Without the GIL, the dictionary of the caller can be modified by
-        # other threads while the called function iterates it.
-        dict_case = makeStatementAssignmentVariable(
-            variable=star_dict_variable,
-            source=ExpressionDictOperationCopy(
-                dict_arg=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
+        # An exact dictionary can be passed on unchanged. Subclasses with
+        # overridden "keys" or iteration need to be converted to an exact
+        # dictionary first, as CPython does for the dictionary fast path.
+        dict_source = ExpressionConditional(
+            condition=ExpressionComparisonIsNot(
+                left=ExpressionBuiltinType1(
+                    value=ExpressionVariableRef(
+                        variable=star_dict_variable, source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                right=makeExpressionBuiltinTypeRef(
+                    builtin_name="dict", source_ref=internal_source_ref
                 ),
                 source_ref=internal_source_ref,
+            ),
+            expression_yes=_makeDictCopy(star_dict_variable),
+            expression_no=ExpressionVariableRef(
+                variable=star_dict_variable, source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         )
+    else:
+        # Without the GIL, a dictionary of the caller can be modified by other
+        # threads while the called function iterates it.
+        dict_source = _makeDictCopy(star_dict_variable)
+
+    dict_case = makeStatementAssignmentVariable(
+        variable=star_dict_variable,
+        source=dict_source,
+        source_ref=internal_source_ref,
+    )
 
     tried = makeStatementConditional(
-        condition=ExpressionComparisonIsNot(
-            left=ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
+        condition=ExpressionBuiltinIsinstance(
+            instance=ExpressionVariableRef(
+                variable=star_dict_variable, source_ref=internal_source_ref
             ),
-            right=makeExpressionBuiltinTypeRef(
+            classes=makeExpressionBuiltinTypeRef(
                 builtin_name="dict", source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
-        yes_branch=mapping_case,
-        no_branch=dict_case,
+        yes_branch=dict_case,
+        no_branch=mapping_case,
         source_ref=internal_source_ref,
     )
 
@@ -813,19 +840,9 @@ def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
 
 
 def _makeStarDictItemsSource(star_dict_variable):
-    result = ExpressionVariableRef(
-        variable=star_dict_variable, source_ref=internal_source_ref
-    )
-
-    if not hasGuaranteedRuntimeGil():
-        # Without the GIL, the dictionary of the caller can be modified by
-        # other threads while its items are merged, which CPython does with
-        # the dictionary locked.
-        result = ExpressionDictOperationCopy(
-            dict_arg=result, source_ref=internal_source_ref
-        )
-
-    return result
+    # A dictionary of the caller can be modified by another thread while its
+    # items are merged, which CPython does with the dictionary locked.
+    return _makeDictCopy(star_dict_variable)
 
 
 def _makeStarDictArgumentMergeToKwStatement(
@@ -1014,30 +1031,18 @@ def _makeStarDictArgumentMergeToKwStatement(
         ),
     )
 
-    dict_case = makeStatementConditional(
-        condition=ExpressionVariableRef(
-            variable=star_dict_variable, source_ref=internal_source_ref
-        ),
-        yes_branch=dict_case,
-        no_branch=None,
-        source_ref=internal_source_ref,
-    )
-
     tried = makeStatementConditional(
-        condition=ExpressionComparisonIsNot(
-            left=ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
+        condition=ExpressionBuiltinIsinstance(
+            instance=ExpressionVariableRef(
+                variable=star_dict_variable, source_ref=internal_source_ref
             ),
-            right=makeExpressionBuiltinTypeRef(
+            classes=makeExpressionBuiltinTypeRef(
                 builtin_name="dict", source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
-        yes_branch=mapping_case,
-        no_branch=dict_case,
+        yes_branch=dict_case,
+        no_branch=mapping_case,
         source_ref=internal_source_ref,
     )
 
@@ -1921,6 +1926,29 @@ def getFunctionCallHelperDictionaryUnpacking():
             source_ref=internal_source_ref,
         ),
     )
+
+    # A dictionary of the caller can be modified by another thread while it
+    # is merged, which CPython does with the dictionary locked.
+    loop_body = (
+        makeStatementConditional(
+            condition=ExpressionBuiltinIsinstance(
+                instance=ExpressionTempVariableRef(
+                    variable=tmp_item_variable, source_ref=internal_source_ref
+                ),
+                classes=makeExpressionBuiltinTypeRef(
+                    builtin_name="dict", source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            yes_branch=makeStatementAssignmentVariable(
+                variable=tmp_item_variable,
+                source=_makeDictCopy(tmp_item_variable),
+                source_ref=internal_source_ref,
+            ),
+            no_branch=None,
+            source_ref=internal_source_ref,
+        ),
+    ) + loop_body
 
     if python_version >= 0x390:
         # CPython only validates keyword names after all mappings have been

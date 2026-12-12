@@ -3,11 +3,13 @@
 
 """A dictionary merged into others by threads while another thread modifies it."""
 
-import sysconfig
 import threading
+import time
 
 WRITER_ITERATIONS = 5000
 READER_ITERATIONS = 100
+WRITER_TIMEOUT = 30
+JOIN_TIMEOUT = 10
 
 writers_active = True
 errors = []
@@ -20,12 +22,28 @@ class Payload(object):
         self.items = [n, n + 1]
 
 
+class SubDict(dict):
+    pass
+
+
+class KeysSubDict(dict):
+    def keys(self):
+        return ["missing"]
+
+
 def check(value):
     assert type(value) is Payload, type(value)
     assert value.items[0] == value.n, (value.items, value.n)
 
 
 shared_dict = {"a": Payload(0), "b": Payload(1)}
+shared_subdict = SubDict(shared_dict)
+shared_keys_subdict = KeysSubDict(shared_dict)
+shared_mappings = (
+    shared_dict,
+    shared_subdict,
+    shared_keys_subdict,
+)
 
 
 def check_merged(merged):
@@ -43,8 +61,19 @@ def update_reader():
     check_merged(snapshot)
 
 
+def update_subdict_reader():
+    snapshot = SubDict()
+    snapshot.update(shared_subdict)
+
+    check_merged(snapshot)
+
+
 def unpack_reader():
     check_merged({"z": Payload(0), **shared_dict})
+
+
+def unpack_subdict_reader():
+    check_merged({"z": Payload(0), **shared_subdict})
 
 
 def star_dict_target(**kw):
@@ -55,8 +84,36 @@ def star_dict_reader():
     star_dict_target(**shared_dict)
 
 
+def star_subdict_reader():
+    star_dict_target(**shared_subdict)
+
+
+def star_keys_subdict_reader():
+    star_dict_target(**shared_keys_subdict)
+
+
 def star_dict_keyword_reader():
     star_dict_target(z=Payload(0), **shared_dict)
+
+
+def star_subdict_keyword_reader():
+    star_dict_target(z=Payload(0), **shared_subdict)
+
+
+def star_keys_subdict_keyword_reader():
+    star_dict_target(z=Payload(0), **shared_keys_subdict)
+
+
+def star_dict_before_keyword_reader():
+    star_dict_target(**shared_dict, z=Payload(0))
+
+
+def star_keys_subdict_before_keyword_reader():
+    star_dict_target(**shared_keys_subdict, z=Payload(0))
+
+
+def multi_star_reader():
+    star_dict_target(**{"z": Payload(0)}, **shared_dict)
 
 
 def readers_behind():
@@ -64,21 +121,31 @@ def readers_behind():
 
 
 def writer():
-    d = shared_dict
     i = 0
+    started = time.time()
 
     while i < WRITER_ITERATIONS or readers_behind():
-        d["a"] = Payload(i)
-        d["k%d" % (i % 40)] = Payload(i)
-        d.pop("k%d" % ((i + 20) % 40), None)
+        if time.time() - started > WRITER_TIMEOUT:
+            errors.append("writer timeout")
+            break
+
+        for shared_mapping in shared_mappings:
+            shared_mapping["a"] = Payload(i)
+            shared_mapping["k%d" % (i % 40)] = Payload(i)
+            shared_mapping.pop("k%d" % ((i + 20) % 40), None)
+
         i += 1
+
+        if i % 100 == 0:
+            # Let readers run on builds with a GIL.
+            time.sleep(0)
 
 
 def reading(function, index, start_event):
     def run():
-        start_event.wait()
-
         try:
+            start_event.wait()
+
             while writers_active:
                 function()
                 reader_iterations[index] += 1
@@ -93,9 +160,8 @@ def reading(function, index, start_event):
 
 def writing(function, start_event):
     def run():
-        start_event.wait()
-
         try:
+            start_event.wait()
             function()
         except BaseException as e:  # pylint: disable=broad-except
             errors.append("%s: %r" % (function.__name__, e))
@@ -108,13 +174,21 @@ def main():
 
     start_event = threading.Event()
 
-    reader_functions = (update_reader, unpack_reader, star_dict_reader) * 2
-
-    # With the GIL, compiled code merges the dictionary of a call that has
-    # keyword arguments too in a loop that other threads can interrupt, and
-    # can then raise where CPython does not.
-    if sysconfig.get_config_var("Py_GIL_DISABLED") == 1:
-        reader_functions += (star_dict_keyword_reader,) * 2
+    reader_functions = (
+        update_reader,
+        update_subdict_reader,
+        unpack_reader,
+        unpack_subdict_reader,
+        star_dict_reader,
+        star_subdict_reader,
+        star_keys_subdict_reader,
+        star_dict_keyword_reader,
+        star_subdict_keyword_reader,
+        star_keys_subdict_keyword_reader,
+        star_dict_before_keyword_reader,
+        star_keys_subdict_before_keyword_reader,
+        multi_star_reader,
+    ) * 2
 
     reader_iterations.extend([0] * len(reader_functions))
 
@@ -125,16 +199,21 @@ def main():
     writer_thread = threading.Thread(target=writing(writer, start_event))
 
     for thread in readers + [writer_thread]:
+        thread.daemon = True
         thread.start()
 
     start_event.set()
 
-    writer_thread.join()
+    writer_thread.join(JOIN_TIMEOUT)
+    if writer_thread.is_alive():
+        errors.append("writer join timeout")
 
     writers_active = False
 
     for thread in readers:
-        thread.join()
+        thread.join(JOIN_TIMEOUT)
+        if thread.is_alive():
+            errors.append("reader join timeout")
 
     print(errors[:3] or "OK")
 
