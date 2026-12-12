@@ -545,7 +545,7 @@ static nuitka_bool _Nuitka_FormatEqualsLong(PyObject *format, long expected) {
     return result;
 }
 
-int Nuitka_NormalizeForceCAnnotateFormat(PyThreadState *tstate, PyObject *format, bool allow_string) {
+int Nuitka_NormalizeForceCAnnotateFormat(PyThreadState *tstate, PyObject *format) {
     CHECK_OBJECT(format);
 
     nuitka_bool is_value = RICH_COMPARE_EQ_NBOOL_OBJECT_LONG(format, const_int_pos_1);
@@ -569,18 +569,16 @@ int Nuitka_NormalizeForceCAnnotateFormat(PyThreadState *tstate, PyObject *format
         return 1;
     }
 
-    if (allow_string) {
-        // annotationlib.call_evaluate_function falls back to annotations_to_string
-        // (which expects a dict) when VALUE_WITH_FAKE_GLOBALS raises NotImplementedError,
-        // so compiled evaluate_* functions must handle Format.STRING (4) directly.
-        nuitka_bool is_string = _Nuitka_FormatEqualsLong(format, 4);
-        if (unlikely(is_string == NUITKA_BOOL_EXCEPTION)) {
-            return -1;
-        }
+    // Compiled annotate/evaluate functions cannot be re-executed by annotationlib,
+    // so handle Format.STRING (4) directly; this also covers 3.14.0, which lacks
+    // the probe that would otherwise fall back to annotations_to_string.
+    nuitka_bool is_string = _Nuitka_FormatEqualsLong(format, 4);
+    if (unlikely(is_string == NUITKA_BOOL_EXCEPTION)) {
+        return -1;
+    }
 
-        if (is_string == NUITKA_BOOL_TRUE) {
-            return 4;
-        }
+    if (is_string == NUITKA_BOOL_TRUE) {
+        return 4;
     }
 
     SET_CURRENT_EXCEPTION_TYPE0(tstate, PyExc_NotImplementedError);
@@ -616,8 +614,9 @@ PyObject *Nuitka_FormatEvaluateStringResult(PyThreadState *tstate, PyObject *val
 }
 
 // CPython 3.14.0 'annotationlib' lacks the VALUE_WITH_FAKE_GLOBALS probe added
-// in 3.14.1, and would re-execute the dummy code object of compiled annotate
-// functions for 'Format.STRING'.
+// in 3.14.1, and would re-execute compiled annotate or materialized C functions
+// for 'Format.STRING'. Converting here also covers modules compiled on newer
+// 3.14 patch releases and loaded into a 3.14.0 runtime.
 PyObject *Nuitka_FormatAnnotateStringResult(PyThreadState *tstate, PyObject *annotations) {
     CHECK_OBJECT(annotations);
     assert(PyDict_Check(annotations));
@@ -651,11 +650,23 @@ static PyObject *Nuitka_Function_annotateFromMaterialized(PyObject *self, PyObje
 
     PyThreadState *tstate = PyThreadState_GET();
 
-    if (unlikely(Nuitka_NormalizeForceCAnnotateFormat(tstate, format, false) < 0)) {
+    // This C function has no re-executable '__code__', so 'Format.STRING' must
+    // be converted here instead of by 'annotationlib' re-executing it.
+    int normalized_format = Nuitka_NormalizeForceCAnnotateFormat(tstate, format);
+    if (unlikely(normalized_format < 0)) {
         return NULL;
     }
 
-    return Nuitka_Function_get_annotations(self, NULL);
+    PyObject *annotations = Nuitka_Function_get_annotations(self, NULL);
+    if (unlikely(annotations == NULL)) {
+        return NULL;
+    }
+
+    if (normalized_format == 4) {
+        return Nuitka_FormatAnnotateStringResult(tstate, annotations);
+    }
+
+    return annotations;
 }
 
 static PyMethodDef Nuitka_Function_annotate_from_materialized_method = {

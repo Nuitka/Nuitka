@@ -744,18 +744,17 @@ def getFunctionCode(
         raise
 
 
-def _shallForceCAnnotateSupportString(function_body):
-    """Check if a compiled annotate function must implement 'Format.STRING'.
+def _getForceCStringResultHelper(function_body):
+    """Get the C helper converting forced C results for 'Format.STRING'."""
+    if function_body.hasFlag("generic"):
+        return "Nuitka_FormatEvaluateStringResult"
 
-    Notes:
-        Python 3.14.0 'annotationlib' lacks the VALUE_WITH_FAKE_GLOBALS probe
-        added in 3.14.1, and re-executes the dummy code object of compiled
-        annotate functions for 'Format.STRING'.
-    """
-    return python_version == 0x3E0 and function_body.hasFlag("annotate")
+    assert function_body.hasFlag("annotate"), function_body
+
+    return "Nuitka_FormatAnnotateStringResult"
 
 
-def _emitForceCAnnotateFormatPrologue(function_body, parameters, emit, context):
+def _emitForceCAnnotateFormatPrologue(parameters, emit, context):
     assert python_version >= 0x3E0
     param_variables = parameters.getAllVariables()
     assert len(param_variables) == 1, param_variables
@@ -766,19 +765,11 @@ def _emitForceCAnnotateFormatPrologue(function_body, parameters, emit, context):
     )
     assert format_decl.getCType() is CTypePyObjectPtr, format_decl.getCType()
 
-    allow_string = (
-        "true"
-        if (
-            function_body.hasFlag("generic")
-            or _shallForceCAnnotateSupportString(function_body)
-        )
-        else "false"
-    )
     const_1 = context.getConstantCode(constant=1)
 
     emit(
         """\
-NUITKA_MAY_BE_UNUSED int force_c_format = Nuitka_NormalizeForceCAnnotateFormat(tstate, %(format_decl)s, %(allow_string)s);
+NUITKA_MAY_BE_UNUSED int force_c_format = Nuitka_NormalizeForceCAnnotateFormat(tstate, %(format_decl)s);
 if (unlikely(force_c_format < 0)) {
     Py_DECREF(%(format_decl)s);
     return NULL;
@@ -790,7 +781,6 @@ if (%(format_decl)s != %(const_1)s) {
 }"""
         % {
             "format_decl": format_decl,
-            "allow_string": allow_string,
             "const_1": const_1,
         }
     )
@@ -800,12 +790,7 @@ def _getForceCStringResultCleanup(function_body):
     if not function_body.hasFlag("force_c"):
         return []
 
-    if function_body.hasFlag("generic"):
-        string_result_helper = "Nuitka_FormatEvaluateStringResult"
-    elif _shallForceCAnnotateSupportString(function_body):
-        string_result_helper = "Nuitka_FormatAnnotateStringResult"
-    else:
-        return []
+    string_result_helper = _getForceCStringResultHelper(function_body)
 
     return ["""\
 if (unlikely(force_c_format == 4)) {
@@ -847,7 +832,6 @@ def _getFunctionCode(
 
     if function_body.hasFlag("force_c"):
         _emitForceCAnnotateFormatPrologue(
-            function_body=function_body,
             parameters=parameters,
             emit=function_codes,
             context=context,
