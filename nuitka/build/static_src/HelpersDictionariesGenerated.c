@@ -12,7 +12,7 @@
 #endif
 
 PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict_value) {
-#if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT
+#if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || defined(Py_GIL_DISABLED)
     CHECK_OBJECT(dict_value);
     assert(PyDict_CheckExact(dict_value));
 
