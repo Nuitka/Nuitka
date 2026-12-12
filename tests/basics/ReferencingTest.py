@@ -13,6 +13,7 @@ checking the reference count is how they are used.
 
 import os
 import sys
+import weakref
 
 # Find nuitka package relative to us.
 sys.path.insert(
@@ -1447,6 +1448,91 @@ def _collectCallArgs(first, second):
 
 def simpleFunction138():
     _collectCallArgs(_call_arg_value, _changeCallArgValue())
+
+
+# The callable must stay alive for the duration of the call, even when the
+# callee clears the only other reference to itself.
+_self_clearing_callback = None
+_self_clearing_callback_ref = None
+
+
+def _makeSelfClearingCallback():
+
+    def callback():
+        global _self_clearing_callback
+        _self_clearing_callback = None
+
+        return _self_clearing_callback_ref() is not None
+
+    return callback
+
+
+def simpleFunction139():
+    global _self_clearing_callback, _self_clearing_callback_ref
+
+    _self_clearing_callback = _makeSelfClearingCallback()
+    _self_clearing_callback_ref = weakref.ref(_self_clearing_callback)
+
+    if not _self_clearing_callback():
+        raise AssertionError("callback was released while executing")
+
+
+# Complex call helpers evaluate the callable before the "*" and "**" argument
+# expressions, so a filler function is used to reuse the freed callback storage.
+_direct_call_callback = None
+_direct_call_callback_ref = None
+_direct_call_filler = []
+
+
+def _makeDirectCallCallback():
+    def callback(*args, **kwargs):
+        return _direct_call_callback_ref() is not None
+
+    return callback
+
+
+def _makeDirectCallFiller():
+    def filler():
+        pass
+
+    return filler
+
+
+def _directCallGetArgs():
+    global _direct_call_callback
+
+    _direct_call_callback = None
+    _direct_call_filler.append(_makeDirectCallFiller())
+
+    return ()
+
+
+def _directCallGetKwargs():
+    global _direct_call_callback
+
+    _direct_call_callback = None
+    _direct_call_filler.append(_makeDirectCallFiller())
+
+    return {}
+
+
+def simpleFunction140():
+    global _direct_call_callback, _direct_call_callback_ref
+
+    _direct_call_callback = _makeDirectCallCallback()
+    _direct_call_callback_ref = weakref.ref(_direct_call_callback)
+
+    if _direct_call_callback(*_directCallGetArgs()) is not True:
+        raise AssertionError("callback was released while preparing a *args call")
+
+    _direct_call_callback = _makeDirectCallCallback()
+    _direct_call_callback_ref = weakref.ref(_direct_call_callback)
+
+    if _direct_call_callback(**_directCallGetKwargs()) is not True:
+        raise AssertionError("callback was released while preparing a **kwargs call")
+
+    _direct_call_callback_ref = None
+    del _direct_call_filler[:]
 
 
 ####################################

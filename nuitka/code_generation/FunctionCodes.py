@@ -20,6 +20,8 @@ from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateExpressionCode,
     generateStatementSequenceCode,
+    promoteBorrowedValue,
+    withBorrowedValueScope,
     withObjectCodeTemporaryAssignment,
 )
 from .CodeObjectCodes import getCodeObjectAccessCode
@@ -982,14 +984,23 @@ def generateFunctionCallCode(to_name, expression, emit, context):
     argument_values = expression.subnode_values
 
     arg_names = []
-    for count, arg_value in enumerate(argument_values, 1):
-        arg_name = context.allocateTempName("direct_call_arg%d" % count)
 
-        generateExpressionCode(
-            to_name=arg_name, expression=arg_value, emit=emit, context=context
-        )
+    with withBorrowedValueScope(context):
+        for count, arg_value in enumerate(argument_values):
+            arg_name = context.allocateTempName("direct_call_arg%d" % (count + 1))
 
-        arg_names.append(arg_name)
+            generateExpressionCode(
+                to_name=arg_name, expression=arg_value, emit=emit, context=context
+            )
+
+            promoteBorrowedValue(
+                value_name=arg_name,
+                later_expressions=argument_values[count + 1 :],
+                emit=emit,
+                context=context,
+            )
+
+            arg_names.append(arg_name)
 
     context.setCurrentSourceCodeReference(expression.getCompatibleSourceReference())
 

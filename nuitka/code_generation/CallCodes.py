@@ -16,6 +16,7 @@ from .CodeHelpers import (
     generateChildExpressionCode,
     generateExpressionCode,
     promoteBorrowedValue,
+    promoteBorrowedValueForControlFlowEscape,
     withBorrowedValueScope,
     withObjectCodeTemporaryAssignment,
 )
@@ -436,6 +437,12 @@ def _generateCallCode(to_name, expression, emit, context):
         ],
         emit=emit,
         context=context,
+    )
+
+    # The call itself executes arbitrary Python code, which can rebind the
+    # variable the callable or method source was borrowed from.
+    promoteBorrowedValueForControlFlowEscape(
+        value_name=called_name, emit=emit, context=context
     )
 
     with withObjectCodeTemporaryAssignment(
