@@ -396,7 +396,6 @@ NUITKA_MAY_BE_UNUSED static void NuitkaMem_Free(void *ptr) {
 }
 
 #else
-#define NuitkaMem_Calloc(elem, elsize) PyMem_Calloc(elem, elsize)
 #if defined(_WIN32)
 // On Windows, mixing different runtime DLLs can cause issues at
 // release, so we need to go through the API to get the proper
@@ -418,6 +417,26 @@ NUITKA_MAY_BE_UNUSED static void NuitkaMem_Free(void *ptr) {
 #define NuitkaMem_Realloc(ptr, new_size) PyMem_REALLOC(ptr, new_size)
 #endif
 #define NuitkaMem_Free(ptr) PyMem_FREE(ptr)
+#endif
+
+#if PYTHON_VERSION >= 0x350
+#define NuitkaMem_Calloc(nelem, elsize) PyMem_Calloc(nelem, elsize)
+#else
+// PyMem_Calloc was only added in Python 3.5.
+NUITKA_MAY_BE_UNUSED static void *NuitkaMem_Calloc(size_t nelem, size_t elsize) {
+    if (elsize != 0 && unlikely(nelem > ((size_t)-1) / elsize)) {
+        return NULL;
+    }
+
+    size_t total_size = nelem * elsize;
+    void *result = NuitkaMem_Malloc(total_size);
+
+    if (likely(result != NULL) && total_size > 0) {
+        memset(result, 0, total_size);
+    }
+
+    return result;
+}
 #endif
 #endif
 
