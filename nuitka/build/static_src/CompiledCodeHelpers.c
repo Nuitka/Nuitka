@@ -86,9 +86,13 @@ static PyObject *_BUILTIN_RANGE_INT3(long low, long high, long step) {
 
     PyObject *result = MAKE_LIST_EMPTY(tstate, size);
 
+    if (unlikely(result == NULL)) {
+        return NULL;
+    }
+
     long current = low;
 
-    for (int i = 0; i < size; i++) {
+    for (Py_ssize_t i = 0; i < size; i++) {
         PyList_SET_ITEM(result, i, Nuitka_PyInt_FromLong(current));
         current += step;
     }
@@ -101,7 +105,11 @@ static PyObject *_BUILTIN_RANGE_INT2(long low, long high) { return _BUILTIN_RANG
 static PyObject *_BUILTIN_RANGE_INT(long boundary) {
     PyObject *result = MAKE_LIST_EMPTY(tstate, boundary > 0 ? boundary : 0);
 
-    for (int i = 0; i < boundary; i++) {
+    if (unlikely(result == NULL)) {
+        return NULL;
+    }
+
+    for (long i = 0; i < boundary; i++) {
         PyList_SET_ITEM(result, i, Nuitka_PyInt_FromLong(i));
     }
 
