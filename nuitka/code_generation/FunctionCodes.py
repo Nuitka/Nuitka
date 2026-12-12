@@ -742,6 +742,17 @@ def getFunctionCode(
         raise
 
 
+def _shallForceCAnnotateSupportString(function_body):
+    """Check if a compiled annotate function must implement 'Format.STRING'.
+
+    Notes:
+        Python 3.14.0 'annotationlib' lacks the VALUE_WITH_FAKE_GLOBALS probe
+        added in 3.14.1, and re-executes the dummy code object of compiled
+        annotate functions for 'Format.STRING'.
+    """
+    return python_version == 0x3E0 and function_body.hasFlag("annotate")
+
+
 def _emitForceCAnnotateFormatPrologue(function_body, parameters, emit, context):
     assert python_version >= 0x3E0
     param_variables = parameters.getAllVariables()
@@ -753,7 +764,14 @@ def _emitForceCAnnotateFormatPrologue(function_body, parameters, emit, context):
     )
     assert format_decl.getCType() is CTypePyObjectPtr, format_decl.getCType()
 
-    allow_string = "true" if function_body.hasFlag("generic") else "false"
+    allow_string = (
+        "true"
+        if (
+            function_body.hasFlag("generic")
+            or _shallForceCAnnotateSupportString(function_body)
+        )
+        else "false"
+    )
     const_1 = context.getConstantCode(constant=1)
 
     emit(
@@ -774,6 +792,26 @@ if (%(format_decl)s != %(const_1)s) {
             "const_1": const_1,
         }
     )
+
+
+def _getForceCStringResultCleanup(function_body):
+    if not function_body.hasFlag("force_c"):
+        return []
+
+    if function_body.hasFlag("generic"):
+        string_result_helper = "Nuitka_FormatEvaluateStringResult"
+    elif _shallForceCAnnotateSupportString(function_body):
+        string_result_helper = "Nuitka_FormatAnnotateStringResult"
+    else:
+        return []
+
+    return ["""\
+if (unlikely(force_c_format == 4)) {
+    tmp_return_value = %(helper)s(tstate, tmp_return_value);
+    if (unlikely(tmp_return_value == NULL)) {
+        return NULL;
+    }
+}""" % {"helper": string_result_helper}]
 
 
 def _getFunctionCode(
@@ -873,15 +911,9 @@ def _getFunctionCode(
 
     if context.hasTempName("return_value"):
         if function_body.needsReturnExit():
-            return_cleanup = function_cleanup
-            if function_body.hasFlag("force_c") and function_body.hasFlag("generic"):
-                return_cleanup = return_cleanup + ["""\
-if (unlikely(force_c_format == 4)) {
-    tmp_return_value = Nuitka_FormatEvaluateStringResult(tstate, tmp_return_value);
-    if (unlikely(tmp_return_value == NULL)) {
-        return NULL;
-    }
-}"""]
+            return_cleanup = function_cleanup + _getForceCStringResultCleanup(
+                function_body
+            )
 
             function_exit += template_function_return_exit % {
                 "function_cleanup": indented(return_cleanup)

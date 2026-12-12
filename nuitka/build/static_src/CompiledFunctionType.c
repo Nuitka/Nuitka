@@ -615,6 +615,34 @@ PyObject *Nuitka_FormatEvaluateStringResult(PyThreadState *tstate, PyObject *val
     return result;
 }
 
+// CPython 3.14.0 'annotationlib' lacks the VALUE_WITH_FAKE_GLOBALS probe added
+// in 3.14.1, and would re-execute the dummy code object of compiled annotate
+// functions for 'Format.STRING'.
+PyObject *Nuitka_FormatAnnotateStringResult(PyThreadState *tstate, PyObject *annotations) {
+    CHECK_OBJECT(annotations);
+    assert(PyDict_Check(annotations));
+
+    PyObject *annotationlib_module = PyImport_ImportModule("annotationlib");
+    if (unlikely(annotationlib_module == NULL)) {
+        Py_DECREF(annotations);
+        return NULL;
+    }
+
+    PyObject *annotations_to_string = PyObject_GetAttrString(annotationlib_module, "annotations_to_string");
+    Py_DECREF(annotationlib_module);
+
+    if (unlikely(annotations_to_string == NULL)) {
+        Py_DECREF(annotations);
+        return NULL;
+    }
+
+    PyObject *result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, annotations_to_string, annotations);
+    Py_DECREF(annotations_to_string);
+    Py_DECREF(annotations);
+
+    return result;
+}
+
 static PyObject *Nuitka_Function_annotateFromMaterialized(PyObject *self, PyObject *format) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
