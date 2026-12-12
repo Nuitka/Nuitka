@@ -1357,12 +1357,15 @@ _strip_usage = (
 
 
 def _filterStripErrorOutput(stderr, filename):
-    # Need to tolerate complaints about strip on signed code on macOS
+    # Need to tolerate complaints about strip on signed code on macOS, and
+    # warnings for files that are already stripped, e.g. pre-stripped third
+    # party libraries.
     stderr = b"\n".join(
         line
         for line in stderr.splitlines()
         if line
         if b"invalidate the code signature" not in line
+        if b"input object file already stripped" not in line
     )
 
     # Older 'binutils' versions cannot strip files whose program headers in some cases
