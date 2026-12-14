@@ -49,6 +49,22 @@ def closure_frame_gc():
 print("closure-frame-gc", closure_frame_gc()())
 
 
+def testFrameCell():
+    value = [1]
+
+    def read():
+        return value
+
+    frame_locals = sys._getframe().f_locals
+    assert frame_locals["value"] is read()
+    frame_locals["value"] = [2]
+    assert read() == [2]
+    assert frame_locals.copy()["value"] is read()
+
+
+testFrameCell()
+
+
 def test_frame_locals_proxy_update():
     a = 1
     flp = sys._getframe().f_locals

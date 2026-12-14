@@ -45,9 +45,11 @@ def generateClassDictFromClassCode(to_name, expression, emit, context):
     with withObjectCodeTemporaryAssignment(
         to_name, "class_dict_value", expression, emit, context
     ) as value_name:
-        class_name = class_declaration.getCType().emitValueAccessCode(
+        class_name, owns_reference = class_declaration.getCType().emitValueAccessCode(
             value_name=class_declaration, emit=emit, context=context
         )
+        if owns_reference:
+            context.addCleanupTempName(class_name)
 
         emit("""\
 %(to_name)s = (PyObject *)(((PyTypeObject *)%(class_name)s)->tp_dict);

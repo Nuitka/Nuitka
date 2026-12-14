@@ -45,6 +45,16 @@ class CTypeBase(object):
         assert False, cls.c_type
 
     @classmethod
+    def emitValueAccessCode(cls, value_name, emit, context):
+        """Return the value declaration and whether a bound result owns a reference.
+
+        An unbound value has no reference to release. Register cleanup only
+        after testing the returned declaration for initialization.
+        """
+        # pylint: disable=unused-argument
+        assert False, cls.c_type
+
+    @classmethod
     def emitVariableAssignCode(
         cls, value_name, needs_release, tmp_name, ref_count, inplace, emit, context
     ):

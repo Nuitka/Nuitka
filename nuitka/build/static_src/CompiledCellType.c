@@ -66,7 +66,7 @@ static int Nuitka_Cell_tp_compare(PyObject *a, PyObject *b) {
 #else
 #define Nuitka_Cell_tp_compare (NULL)
 
-static PyObject *Nuitka_Cell_tp_richcompare(PyObject *a, PyObject *b, int op) {
+static PyObject *Nuitka_Cell_tp_richcompare(PyObject *a, PyObject *b, int comparator) {
     PyObject *result;
 
     CHECK_OBJECT(a);
@@ -76,15 +76,21 @@ static PyObject *Nuitka_Cell_tp_richcompare(PyObject *a, PyObject *b, int op) {
         return Py_NewRef_IMMORTAL(Py_NotImplemented);
     }
 
-    a = ((struct Nuitka_CellObject *)a)->ob_ref;
-    b = ((struct Nuitka_CellObject *)b)->ob_ref;
+    a = Nuitka_CellOrPyCell_GetRef(a);
+    b = Nuitka_CellOrPyCell_GetRef(b);
 
     if (a != NULL && b != NULL) {
-        return RICH_COMPARE_OBJECT_OBJECT_OBJECT(a, b, op);
+        result = RICH_COMPARE_OBJECT_OBJECT_OBJECT(a, b, comparator);
+        Py_DECREF(a);
+        Py_DECREF(b);
+        return result;
     }
 
     int res = (b == NULL) - (a == NULL);
-    switch (op) {
+    Py_XDECREF(a);
+    Py_XDECREF(b);
+
+    switch (comparator) {
     case Py_EQ:
         result = BOOL_FROM(res == 0);
         break;
@@ -113,14 +119,16 @@ static PyObject *Nuitka_Cell_tp_richcompare(PyObject *a, PyObject *b, int op) {
 #endif
 
 static PyObject *Nuitka_Cell_tp_repr(PyObject *self) {
-    struct Nuitka_CellObject *cell = (struct Nuitka_CellObject *)self;
+    PyObject *value = Nuitka_CellOrPyCell_GetRef(self);
 
-    if (cell->ob_ref == NULL) {
-        return Nuitka_String_FromFormat("<compiled_cell at %p: empty>", cell);
-    } else {
-        return Nuitka_String_FromFormat("<compiled_cell at %p: %s object at %p>", cell, cell->ob_ref->ob_type->tp_name,
-                                        cell->ob_ref);
+    if (value == NULL) {
+        return Nuitka_String_FromFormat("<compiled_cell at %p: empty>", self);
     }
+
+    PyObject *result =
+        Nuitka_String_FromFormat("<compiled_cell at %p: %s object at %p>", self, Py_TYPE(value)->tp_name, value);
+    Py_DECREF(value);
+    return result;
 }
 
 static int Nuitka_Cell_tp_traverse(PyObject *self, visitproc visit, void *arg) {
@@ -132,32 +140,30 @@ static int Nuitka_Cell_tp_traverse(PyObject *self, visitproc visit, void *arg) {
 }
 
 static int Nuitka_Cell_tp_clear(PyObject *self) {
-    struct Nuitka_CellObject *cell = (struct Nuitka_CellObject *)self;
-
-    Py_CLEAR(cell->ob_ref);
+    Nuitka_CellOrPyCell_SetTakeRef(self, NULL);
 
     return 0;
 }
 
 static PyObject *Nuitka_Cell_get_contents(PyObject *self, void *data) {
-    struct Nuitka_CellObject *cell = (struct Nuitka_CellObject *)self;
-    if (unlikely(cell->ob_ref == NULL)) {
+    PyObject *value = Nuitka_CellOrPyCell_GetRef(self);
+    if (unlikely(value == NULL)) {
         PyThreadState *tstate = PyThreadState_GET();
 
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "Cell is empty");
         return NULL;
     }
 
-    Py_INCREF(cell->ob_ref);
-    return cell->ob_ref;
+    return value;
 }
 
 #if PYTHON_VERSION >= 0x370
 static int Nuitka_Cell_set_contents(PyObject *self, PyObject *value, void *data) {
-    struct Nuitka_CellObject *cell = (struct Nuitka_CellObject *)self;
-    PyObject *old = cell->ob_ref;
+    if (value == NULL) {
+        if (Nuitka_CellOrPyCell_IsEmpty(self)) {
+            return 0;
+        }
 
-    if (old != NULL && value == NULL) {
         PyThreadState *tstate = PyThreadState_GET();
 
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
@@ -165,9 +171,7 @@ static int Nuitka_Cell_set_contents(PyObject *self, PyObject *value, void *data)
         return -1;
     }
 
-    cell->ob_ref = value;
-    Py_XINCREF(value);
-    Py_XDECREF(old);
+    Nuitka_CellOrPyCell_SetTakeRef(self, Py_NewRef(value));
 
     return 0;
 }

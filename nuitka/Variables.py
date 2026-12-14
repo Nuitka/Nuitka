@@ -35,6 +35,7 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         "owner",
         "version_number",
         "shared_users",
+        "cell_referenced",
         "traces",
         "writers",
     )
@@ -50,6 +51,7 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         self.version_number = 0
 
         self.shared_users = None
+        self.cell_referenced = False
 
         self.traces = {}
 
@@ -165,7 +167,13 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
                 self.shared_users = None
                 _variables_in_shared_scopes.discard(self)
 
+    def markAsCellReferenced(self):
+        self.cell_referenced = True
+
     def isSharedTechnically(self):
+        if self.cell_referenced:
+            return True
+
         if not self.shared_users:
             return False
 
@@ -197,6 +205,9 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
             Only variables from enclosing scopes become closures of such a
             function, variables local to it, including outlined code, do not.
         """
+        if self.cell_referenced or self.variable_name == "__class__":
+            return True
+
         owner_entry_point = self.getEntryPoint()
 
         for user in self.traces:

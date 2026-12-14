@@ -422,6 +422,19 @@ class TraceCollectionBase(object):
 
         return self.variable_traces[variable][self.variable_actives[variable]]
 
+    def getVariableTraceForRead(self, variable):
+        # Without the GIL, another thread can rebind or empty a closure
+        # between bytecodes even in the absence of a Python callback.
+        if (
+            variable.shared_users
+            and variable.isLocalVariable()
+            and not states.has_guaranteed_runtime_gil
+            and variable.hasAccessesOutsideOf(self.owner) is not False
+        ):
+            self.markClosureVariableAsUnknown(variable)
+
+        return self.getVariableCurrentTrace(variable)
+
     def hasVariableCurrentTrace(self, variable):
         return variable in self.variable_actives
 
@@ -704,7 +717,7 @@ class TraceCollectionBase(object):
 
         for variable in locals_scope.getLocalsRelevantVariables():
             if variable.isLocalVariable() and variable in self.variable_actives:
-                variable_trace = self.getVariableCurrentTrace(variable)
+                variable_trace = self.getVariableTraceForRead(variable)
 
                 variable_trace.addNameUsage()
                 result.append((variable, variable_trace))

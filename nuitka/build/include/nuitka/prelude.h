@@ -41,8 +41,6 @@
 
 #include "nuitka/cpython_api_compat.h"
 
-#include <stdint.h>
-
 #ifdef Py_GIL_DISABLED
 #include <pyatomic.h>
 #endif
@@ -218,6 +216,9 @@ NUITKA_MAY_BE_UNUSED static inline managed_static_type_state *Nuitka_PyStaticTyp
 
 #if PYTHON_VERSION >= 0x3d0
 #include <internal/pycore_call.h>
+#ifdef Py_GIL_DISABLED
+#include <internal/pycore_cell.h>
+#endif
 #include <internal/pycore_critical_section.h>
 #include <internal/pycore_freelist.h>
 #include <internal/pycore_intrinsics.h>

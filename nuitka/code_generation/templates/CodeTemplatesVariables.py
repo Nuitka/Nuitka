@@ -58,20 +58,11 @@ template_write_local_clear_ref1 = """\
 """
 
 template_write_shared_unclear_ref0 = """\
-{
-    PyObject *old = Nuitka_Cell_GET(%(identifier)s);
-    Nuitka_Cell_SET(%(identifier)s, %(tmp_name)s);
-    Py_XDECREF(old);
-}
+Nuitka_CellOrPyCell_SetTakeRef((PyObject *)%(identifier)s, %(tmp_name)s);
 """
 
 template_write_shared_unclear_ref1 = """\
-{
-    PyObject *old = Nuitka_Cell_GET(%(identifier)s);
-    Nuitka_Cell_SET(%(identifier)s, %(tmp_name)s);
-    Py_INCREF(%(tmp_name)s);
-    Py_XDECREF(old);
-}
+Nuitka_CellOrPyCell_SetTakeRef((PyObject *)%(identifier)s, Py_NewRef(%(tmp_name)s));
 """
 
 template_write_shared_clear_ref0 = """\
@@ -92,11 +83,7 @@ Py_XDECREF(%(identifier)s);
 """
 
 template_del_shared_tolerant = """\
-{
-    PyObject *old = Nuitka_Cell_GET(%(identifier)s);
-    Nuitka_Cell_SET(%(identifier)s, NULL);
-    Py_XDECREF(old);
-}
+Nuitka_CellOrPyCell_SetTakeRef((PyObject *)%(identifier)s, NULL);
 """
 
 template_del_local_intolerant = """\
@@ -109,11 +96,9 @@ if (likely(%(result)s)) {
 
 template_del_shared_intolerant = """\
 {
-    PyObject *old = Nuitka_Cell_GET(%(identifier)s);
-    Nuitka_Cell_SET(%(identifier)s, NULL);
-    Py_XDECREF(old);
-
+    PyObject *old = Nuitka_CellOrPyCell_SwapTakeRef((PyObject *)%(identifier)s, NULL);
     %(result)s = old != NULL;
+    Py_XDECREF(old);
 }
 """
 
@@ -125,8 +110,7 @@ Py_DECREF(%(identifier)s);
 
 template_del_shared_known = """\
 {
-    PyObject *old = Nuitka_Cell_GET(%(identifier)s);
-    Nuitka_Cell_SET(%(identifier)s, NULL);
+    PyObject *old = Nuitka_CellOrPyCell_SwapTakeRef((PyObject *)%(identifier)s, NULL);
 
     CHECK_OBJECT(old);
     Py_DECREF(old);
@@ -140,10 +124,6 @@ Py_XDECREF(%(identifier)s);"""
 template_release_object_clear = """\
 CHECK_OBJECT(%(identifier)s);
 Py_DECREF(%(identifier)s);"""
-
-template_read_shared_known = """\
-%(tmp_name)s = Nuitka_Cell_GET(%(identifier)s);
-"""
 
 template_read_locals_dict_with_fallback = """\
 %(to_name)s = %(dict_get_item)s(tstate, %(locals_dict)s, %(var_name)s);
@@ -393,51 +373,6 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
 
 template_write_py_cell_inplace = """\
 PyCell_SET((PyObject *)%(identifier)s, %(tmp_name)s);
-"""
-
-template_write_py_cell_unclear_ref0 = """\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(identifier)s);
-    PyCell_SET((PyObject *)%(identifier)s, %(tmp_name)s);
-    Py_XDECREF(old);
-}
-"""
-
-template_write_py_cell_unclear_ref1 = """\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(identifier)s);
-    PyCell_SET((PyObject *)%(identifier)s, %(tmp_name)s);
-    Py_INCREF(%(tmp_name)s);
-    Py_XDECREF(old);
-}
-"""
-
-template_del_py_cell_tolerant = """\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(identifier)s);
-    PyCell_SET((PyObject *)%(identifier)s, NULL);
-    Py_XDECREF(old);
-}
-"""
-
-template_del_py_cell_intolerant = """\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(identifier)s);
-    PyCell_SET((PyObject *)%(identifier)s, NULL);
-    Py_XDECREF(old);
-
-    %(result)s = old != NULL;
-}
-"""
-
-template_del_py_cell_known = """\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(identifier)s);
-    PyCell_SET((PyObject *)%(identifier)s, NULL);
-
-    CHECK_OBJECT(old);
-    Py_DECREF(old);
-}
 """
 
 from . import TemplateDebugWrapper  # isort:skip

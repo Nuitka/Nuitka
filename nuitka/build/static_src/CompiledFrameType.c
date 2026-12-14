@@ -220,10 +220,10 @@ static PyObject *_Nuitka_Frame_GetLocalsDict(struct Nuitka_FrameObject *nuitka_f
                 assert(Nuitka_CellOrPyCell_Check((PyObject *)value));
                 CHECK_OBJECT(value);
 
-                PyObject *cell_value = Nuitka_CellOrPyCell_GET((PyObject *)value);
+                PyObject *cell_value = Nuitka_CellOrPyCell_GetRef((PyObject *)value);
 
                 if (cell_value != NULL) {
-                    DICT_SET_ITEM_INFALLIBLE(tstate, result, *var_names, cell_value);
+                    DICT_SET_ITEM1_INFALLIBLE(tstate, result, *var_names, cell_value);
                 }
             }
 

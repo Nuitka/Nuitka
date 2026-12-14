@@ -66,6 +66,52 @@ class ExpressionVariableRefBase(ExpressionBase):
     def getVariableTrace(self):
         return self.variable_trace
 
+    def getDetails(self):
+        return {"variable": self.variable}
+
+    def getDetailsForDisplay(self):
+        return {
+            "variable_name": self.variable.getName(),
+            "owner": self.variable.getOwner().getCodeName(),
+        }
+
+    @classmethod
+    def fromXML(cls, provider, source_ref, **args):
+        assert cls in (ExpressionVariableRef, ExpressionVariableCellRef), cls
+
+        owner = getOwnerFromCodeName(args["owner"])
+        variable = owner.getProvidedVariable(args["variable_name"])
+
+        return cls(variable=variable, source_ref=source_ref)
+
+
+class ExpressionVariableCellRef(
+    ExpressionNoSideEffectsMixin, ExpressionVariableRefBase
+):
+    """Reference to the Python cell itself, including when it is empty."""
+
+    kind = "EXPRESSION_VARIABLE_CELL_REF"
+
+    __slots__ = ()
+
+    def computeExpressionRaw(self, trace_collection):
+        self.variable.markAsCellReferenced()
+        self.variable_trace = trace_collection.getVariableCurrentTrace(self.variable)
+        self.variable_trace.addNameUsage()
+
+        return self, None, None
+
+    def undoVariableTracingRaw(self, trace_collection):
+        self.variable_trace.removeNameUsage()
+
+    def collectVariableAccesses(self, emit_variable):
+        emit_variable(self.variable)
+
+
+class ExpressionVariableValueRefBase(ExpressionVariableRefBase):
+    # pylint: disable=abstract-method
+    __slots__ = ()
+
     def getTypeShape(self):
         if self.variable_trace is None:
             return tshape_unknown
@@ -390,7 +436,7 @@ _hard_names = (
 )
 
 
-class ExpressionVariableRef(ExpressionVariableRefBase):
+class ExpressionVariableRef(ExpressionVariableValueRefBase):
     kind = "EXPRESSION_VARIABLE_REF"
 
     __slots__ = ()
@@ -398,7 +444,7 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
     def __init__(self, variable, source_ref):
         assert variable is not None
 
-        ExpressionVariableRefBase.__init__(
+        ExpressionVariableValueRefBase.__init__(
             self, variable=variable, source_ref=source_ref
         )
 
@@ -410,31 +456,13 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
     def isExpressionVariableRefOrTempVariableRef():
         return True
 
-    def getDetails(self):
-        return {"variable": self.variable}
-
-    def getDetailsForDisplay(self):
-        return {
-            "variable_name": self.variable.getName(),
-            "owner": self.variable.getOwner().getCodeName(),
-        }
-
-    @classmethod
-    def fromXML(cls, provider, source_ref, **args):
-        assert cls is ExpressionVariableRef, cls
-
-        owner = getOwnerFromCodeName(args["owner"])
-        variable = owner.getProvidedVariable(args["variable_name"])
-
-        return cls(variable=variable, source_ref=source_ref)
-
     def computeExpressionRaw(self, trace_collection):
         # pylint: disable=too-many-branches,too-many-statements
 
         variable = self.variable
         assert variable is not None
 
-        self.variable_trace = trace_collection.getVariableCurrentTrace(
+        self.variable_trace = trace_collection.getVariableTraceForRead(
             variable=variable
         )
 
@@ -735,14 +763,14 @@ def makeExpressionVariableRef(variable, locals_scope, source_ref):
 # Note: Temporary variable references are to be guaranteed to not raise
 # therefore no side effects.
 class ExpressionTempVariableRef(
-    ExpressionNoSideEffectsMixin, ExpressionVariableRefBase
+    ExpressionNoSideEffectsMixin, ExpressionVariableValueRefBase
 ):
     kind = "EXPRESSION_TEMP_VARIABLE_REF"
 
     def __init__(self, variable, source_ref):
         assert variable.isTempVariable()
 
-        ExpressionVariableRefBase.__init__(
+        ExpressionVariableValueRefBase.__init__(
             self, variable=variable, source_ref=source_ref
         )
 
@@ -751,9 +779,6 @@ class ExpressionTempVariableRef(
             "temp_name": self.variable.getName(),
             "owner": self.variable.getOwner().getCodeName(),
         }
-
-    def getDetails(self):
-        return {"variable": self.variable}
 
     @staticmethod
     def isExpressionTempVariableRef():

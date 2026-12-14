@@ -23,6 +23,7 @@ from .CodeHelpers import (
     generateExpressionCode,
     isObjectReferenceValue,
     promoteBorrowedValuesForVariable,
+    withObjectCodeTemporaryAssignment,
 )
 from .DeferredReleaseCodes import checkDeferredReleaseUse
 from .ErrorCodes import (
@@ -157,37 +158,50 @@ def getModuleVariableReferenceCode(
 def getNonModuleVariableReferenceCode(
     to_name, variable, variable_trace, needs_check, conversion_check, emit, context
 ):
-    if variable.isModuleVariable():
-        assert False
+    assert not variable.isModuleVariable()
+    variable_declaration = getLocalVariableDeclaration(
+        context, variable, variable_trace
+    )
+
+    value_name, owns_reference = variable_declaration.getCType().emitValueAccessCode(
+        value_name=variable_declaration, emit=emit, context=context
+    )
+
+    if needs_check:
+        condition = value_name.getCType().getInitTestConditionCode(
+            value_name, inverted=True
+        )
+
+        getLocalVariableReferenceErrorCode(
+            variable=variable, condition=condition, emit=emit, context=context
+        )
     else:
-        variable_declaration = getLocalVariableDeclaration(
-            context, variable, variable_trace
-        )
+        value_name.getCType().emitValueAssertionCode(value_name=value_name, emit=emit)
 
-        value_name = variable_declaration.getCType().emitValueAccessCode(
-            value_name=variable_declaration, emit=emit, context=context
-        )
+    if owns_reference:
+        context.addCleanupTempName(value_name)
 
-        if needs_check:
-            condition = value_name.getCType().getInitTestConditionCode(
-                value_name, inverted=True
-            )
+    to_name.getCType().emitAssignConversionCode(
+        to_name=to_name,
+        value_name=value_name,
+        needs_check=conversion_check,
+        emit=emit,
+        context=context,
+    )
 
-            getLocalVariableReferenceErrorCode(
-                variable=variable, condition=condition, emit=emit, context=context
-            )
-        else:
-            value_name.getCType().emitValueAssertionCode(
-                value_name=value_name, emit=emit
-            )
 
-        to_name.getCType().emitAssignConversionCode(
-            to_name=to_name,
-            value_name=value_name,
-            needs_check=conversion_check,
-            emit=emit,
-            context=context,
-        )
+def generateVariableCellReferenceCode(to_name, expression, emit, context):
+    cell_name = getLocalVariableDeclaration(
+        context=context,
+        variable=expression.getVariable(),
+        variable_trace=expression.getVariableTrace(),
+    )
+    assert cell_name.c_type == "PyCellObject *"
+
+    with withObjectCodeTemporaryAssignment(
+        to_name, "cell_ref", expression, emit, context
+    ) as value_name:
+        emit("%s = (PyObject *)%s;" % (value_name, cell_name))
 
 
 def generateVariableReferenceCode(to_name, expression, emit, context):
@@ -261,9 +275,6 @@ def _getVariableCodeName(in_context, variable):
 if python_version >= 0x360:
 
     def _pickCellCType(variable):
-        if variable.getName() == "__class__":
-            return CTypePyCellObject
-
         if variable.needsPyCell():
             return CTypePyCellObject
 

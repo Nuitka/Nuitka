@@ -24,10 +24,7 @@ from .templates.CodeTemplatesVariables import (
     template_update_locals_dict_value,
     template_update_locals_mapping_value,
 )
-from .VariableCodes import (
-    getLocalVariableDeclaration,
-    getNonModuleVariableReferenceCode,
-)
+from .VariableCodes import getLocalVariableDeclaration
 from .VariableDeclarations import VariableDeclaration
 
 
@@ -137,26 +134,28 @@ def _getVariableDictUpdateCode(
         context, variable, variable_trace
     )
 
-    variable_c_type = variable_declaration.getCType()
-
-    test_code = variable_c_type.getInitTestConditionCode(
-        value_name=variable_declaration, inverted=False
+    value_name, owns_reference = variable_declaration.getCType().emitValueAccessCode(
+        value_name=variable_declaration, emit=emit, context=context
+    )
+    test_code = value_name.getCType().getInitTestConditionCode(
+        value_name=value_name, inverted=False
     )
 
     access_code = SourceCodeCollector()
-
-    getNonModuleVariableReferenceCode(
-        to_name=VariableDeclaration(
-            c_type="PyObject *",
-            code_name="value",
-            init_value=None,
-            heap_name=None,
-            struct_name=None,
-        ),
-        variable=variable,
-        variable_trace=variable_trace,
-        needs_check=False,
-        conversion_check=True,
+    value_name.getCType().emitValueAssertionCode(
+        value_name=value_name, emit=access_code
+    )
+    to_name = VariableDeclaration(
+        c_type="PyObject *",
+        code_name="value",
+        init_value=None,
+        heap_name=None,
+        struct_name=None,
+    )
+    to_name.getCType().emitAssignConversionCode(
+        to_name=to_name,
+        value_name=value_name,
+        needs_check=True,
         emit=access_code,
         context=context,
     )
@@ -195,6 +194,12 @@ def _getVariableDictUpdateCode(
             }
         )
 
+    if owns_reference:
+        value_name.getCType().getReleaseCode(
+            value_name=value_name, needs_check=True, emit=emit
+        )
+
+    if not is_dict:
         getErrorExitBoolCode(
             condition="%s == false" % res_name, emit=emit, context=context
         )

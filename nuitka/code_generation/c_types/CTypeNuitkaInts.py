@@ -83,8 +83,7 @@ class CTypeNuitkaIntOrLongStruct(CTypeBase):
 
     @classmethod
     def emitValueAccessCode(cls, value_name, emit, context):
-        # pylint: disable=unused-argument
-        return value_name
+        return value_name, False
 
     @classmethod
     def emitValueAssertionCode(cls, value_name, emit):

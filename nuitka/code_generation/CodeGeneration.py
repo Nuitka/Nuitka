@@ -405,6 +405,7 @@ from .TypeAliasCodes import (
 from .VariableCodes import (
     generateAssignmentVariableCode,
     generateDelVariableCode,
+    generateVariableCellReferenceCode,
     generateVariableReferenceCode,
     generateVariableReleaseCode,
 )
@@ -1003,6 +1004,7 @@ addExpressionDispatchDict(
         "EXPRESSION_SIDE_EFFECTS": generateSideEffectsCode,
         "EXPRESSION_SPECIAL_UNPACK": generateSpecialUnpackCode,
         "EXPRESSION_TEMP_VARIABLE_REF": generateVariableReferenceCode,
+        "EXPRESSION_VARIABLE_CELL_REF": generateVariableCellReferenceCode,
         "EXPRESSION_VARIABLE_REF": generateVariableReferenceCode,
         "EXPRESSION_VARIABLE_OR_BUILTIN_REF": generateVariableReferenceCode,
         "EXPRESSION_YIELD": generateYieldCode,

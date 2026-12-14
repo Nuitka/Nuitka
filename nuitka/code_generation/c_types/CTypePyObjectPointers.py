@@ -12,9 +12,6 @@ from nuitka.code_generation.templates.CodeTemplatesVariables import (
     template_del_local_intolerant,
     template_del_local_known,
     template_del_local_tolerant,
-    template_del_py_cell_intolerant,
-    template_del_py_cell_known,
-    template_del_py_cell_tolerant,
     template_del_shared_intolerant,
     template_del_shared_known,
     template_del_shared_tolerant,
@@ -28,8 +25,6 @@ from nuitka.code_generation.templates.CodeTemplatesVariables import (
     template_write_local_unclear_ref0,
     template_write_local_unclear_ref1,
     template_write_py_cell_inplace,
-    template_write_py_cell_unclear_ref0,
-    template_write_py_cell_unclear_ref1,
     template_write_shared_clear_ref0,
     template_write_shared_clear_ref1,
     template_write_shared_inplace,
@@ -37,6 +32,7 @@ from nuitka.code_generation.templates.CodeTemplatesVariables import (
     template_write_shared_unclear_ref1,
 )
 from nuitka.Constants import getConstantValueGuide, isMutable
+from nuitka.States import states
 
 from .CTypeBases import CTypeBase
 
@@ -48,10 +44,7 @@ make_list_constant_hinted_threshold = 13
 class CPythonPyObjectPtrBase(CTypeBase):
     @classmethod
     def getInitTestConditionCode(cls, value_name, inverted):
-        return "%s %s NULL" % (
-            cls.emitValueAccessCode(value_name=value_name, emit=None, context=None),
-            "==" if inverted else "!=",
-        )
+        return "%s %s NULL" % (value_name, "==" if inverted else "!=")
 
     @classmethod
     def emitVariableAssignCode(
@@ -392,8 +385,7 @@ class CTypePyObjectPtr(CPythonPyObjectPtrBase):
 
     @classmethod
     def emitValueAccessCode(cls, value_name, emit, context):
-        # pylint: disable=unused-argument
-        return value_name
+        return value_name, False
 
     @classmethod
     def emitValueAssertionCode(cls, value_name, emit):
@@ -470,16 +462,16 @@ class CTypePyObjectPtrPtr(CPythonPyObjectPtrBase):
 
     @classmethod
     def emitValueAccessCode(cls, value_name, emit, context):
-        # pylint: disable=unused-argument
         from ..VariableDeclarations import VariableDeclaration
 
-        return VariableDeclaration(
+        result = VariableDeclaration(
             c_type="PyObject *",
             code_name="*%s" % value_name,
             init_value=None,
             heap_name=None,
             struct_name=None,
         )
+        return result, False
 
     @classmethod
     def emitAssignmentCodeFromBoolCondition(cls, to_name, condition, emit):
@@ -491,10 +483,11 @@ class CTypePyObjectPtrPtr(CPythonPyObjectPtrBase):
 
 class CTypeCellObject(CTypeBase):
     c_type = "struct Nuitka_CellObject *"
+    borrowed_value_code = "Nuitka_Cell_GET(%s)"
+    write_inplace_template = template_write_shared_inplace
 
     @classmethod
     def holdsObjectReference(cls):
-        # Holds an owned reference to the cell object itself.
         return True
 
     @classmethod
@@ -511,10 +504,6 @@ class CTypeCellObject(CTypeBase):
             return "Nuitka_Cell_NewEmpty()"
 
     @classmethod
-    def getInitTestConditionCode(cls, value_name, inverted):
-        return "%s->ob_ref %s NULL" % (value_name, "==" if inverted else "!=")
-
-    @classmethod
     def getCellObjectAssignmentCode(cls, target_cell_code, variable_code_name, emit):
         emit("%s = %s;" % (target_cell_code, variable_code_name))
 
@@ -525,37 +514,50 @@ class CTypeCellObject(CTypeBase):
         cls, value_name, needs_release, tmp_name, ref_count, inplace, emit, context
     ):
         if inplace:
-            template = template_write_shared_inplace
-
+            assert states.has_guaranteed_runtime_gil
+            template = cls.write_inplace_template
+        elif (
+            needs_release is False
+            and cls is CTypeCellObject
+            and states.has_guaranteed_runtime_gil
+        ):
+            template = (
+                template_write_shared_clear_ref0
+                if ref_count
+                else template_write_shared_clear_ref1
+            )
         else:
-            if ref_count:
-                if needs_release is False:
-                    template = template_write_shared_clear_ref0
-                else:
-                    template = template_write_shared_unclear_ref0
+            template = (
+                template_write_shared_unclear_ref0
+                if ref_count
+                else template_write_shared_unclear_ref1
+            )
 
-                if ref_count:
-                    context.removeCleanupTempName(tmp_name)
-            else:
-                if needs_release is False:
-                    template = template_write_shared_clear_ref1
-                else:
-                    template = template_write_shared_unclear_ref1
+        if ref_count:
+            context.removeCleanupTempName(tmp_name)
 
         emit(template % {"identifier": value_name, "tmp_name": tmp_name})
 
     @classmethod
     def emitValueAccessCode(cls, value_name, emit, context):
-        # pylint: disable=unused-argument
         from ..VariableDeclarations import VariableDeclaration
 
-        return VariableDeclaration(
+        if not states.has_guaranteed_runtime_gil:
+            result = context.allocateTempName("cell_value")
+            emit(
+                "%s = Nuitka_CellOrPyCell_GetRef((PyObject *)%s);"
+                % (result, value_name)
+            )
+            return result, True
+
+        result = VariableDeclaration(
             c_type="PyObject *",
-            code_name="Nuitka_Cell_GET(%s)" % value_name,
+            code_name=cls.borrowed_value_code % value_name,
             init_value=None,
             heap_name=None,
             struct_name=None,
         )
+        return result, False
 
     @classmethod
     def getVariableArgDeclarationCode(cls, variable_code_name):
@@ -567,12 +569,10 @@ class CTypeCellObject(CTypeBase):
 
     @classmethod
     def emitAssignmentCodeFromBoolCondition(cls, to_name, condition, emit):
-        emit("""\
-{
-    PyObject *old = Nuitka_Cell_GET(%(to_name)s);
-    Nuitka_Cell_SET(%(to_name)s, Py_NewRef_IMMORTAL((%(condition)s) ? Py_True : Py_False));
-    Py_XDECREF(old);
-}""" % {"to_name": to_name, "condition": condition})
+        emit(
+            "Nuitka_CellOrPyCell_SetTakeRef((PyObject *)%s, Py_NewRef_IMMORTAL((%s) ? Py_True : Py_False));"
+            % (to_name, condition)
+        )
 
     @classmethod
     def getDeleteObjectCode(
@@ -602,16 +602,14 @@ class CTypeCellObject(CTypeBase):
         emit("%s = NULL;" % value_name)
 
     @classmethod
-    def emitValueAssertionCode(cls, value_name, emit):
-        emit("CHECK_OBJECT(%s->ob_ref);" % value_name)
-
-    @classmethod
     def emitReleaseAssertionCode(cls, value_name, emit):
         emit("CHECK_OBJECT(%s);" % value_name)
 
 
 class CTypePyCellObject(CTypeCellObject):
     c_type = "PyCellObject *"
+    borrowed_value_code = "PyCell_GET((PyObject *)%s)"
+    write_inplace_template = template_write_py_cell_inplace
 
     @classmethod
     def getStructStorageCType(cls):
@@ -628,13 +626,6 @@ class CTypePyCellObject(CTypeCellObject):
             return "(PyCellObject *)PyCell_New(NULL)"
 
     @classmethod
-    def getInitTestConditionCode(cls, value_name, inverted):
-        return "PyCell_GET((PyObject *)%s) %s NULL" % (
-            value_name,
-            "==" if inverted else "!=",
-        )
-
-    @classmethod
     def getCellObjectAssignmentCode(cls, target_cell_code, variable_code_name, emit):
         emit(
             "%s = (struct Nuitka_CellObject *)%s;"
@@ -642,61 +633,6 @@ class CTypePyCellObject(CTypeCellObject):
         )
 
         emit("Py_INCREF(%s);" % (target_cell_code))
-
-    @classmethod
-    def emitVariableAssignCode(
-        cls, value_name, needs_release, tmp_name, ref_count, inplace, emit, context
-    ):
-        if inplace:
-            template = template_write_py_cell_inplace
-
-        else:
-            if ref_count:
-                template = template_write_py_cell_unclear_ref0
-                context.removeCleanupTempName(tmp_name)
-            else:
-                template = template_write_py_cell_unclear_ref1
-
-        emit(template % {"identifier": value_name, "tmp_name": tmp_name})
-
-    @classmethod
-    def emitValueAccessCode(cls, value_name, emit, context):
-        from ..VariableDeclarations import VariableDeclaration
-
-        return VariableDeclaration(
-            c_type="PyObject *",
-            code_name="PyCell_GET((PyObject *)%s)" % value_name,
-            init_value=None,
-            heap_name=None,
-            struct_name=None,
-        )
-
-    @classmethod
-    def emitAssignmentCodeFromBoolCondition(cls, to_name, condition, emit):
-        emit("""\
-{
-    PyObject *old = PyCell_GET((PyObject *)%(to_name)s);
-    PyCell_SET((PyObject *)%(to_name)s, Py_NewRef_IMMORTAL((%(condition)s) ? Py_True : Py_False));
-    Py_XDECREF(old);
-}""" % {"to_name": to_name, "condition": condition})
-
-    @classmethod
-    def getDeleteObjectCode(
-        cls, to_name, value_name, needs_check, tolerant, emit, context
-    ):
-        if not needs_check:
-            emit(template_del_py_cell_known % {"identifier": value_name})
-        elif tolerant:
-            emit(template_del_py_cell_tolerant % {"identifier": value_name})
-        else:
-            emit(
-                template_del_py_cell_intolerant
-                % {"identifier": value_name, "result": to_name}
-            )
-
-    @classmethod
-    def emitValueAssertionCode(cls, value_name, emit):
-        emit("CHECK_OBJECT(PyCell_GET((PyObject *)%s));" % value_name)
 
     @classmethod
     def emitReleaseAssertionCode(cls, value_name, emit):

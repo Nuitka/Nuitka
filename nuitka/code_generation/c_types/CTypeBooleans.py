@@ -15,7 +15,6 @@ class CTypeBool(CTypeNotReferenceCountedMixin, CTypeBase):
 
     @classmethod
     def emitValueAccessCode(cls, value_name, emit, context):
-        # pylint: disable=unused-argument
         assert False
 
     @classmethod

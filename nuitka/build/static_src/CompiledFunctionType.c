@@ -1507,21 +1507,24 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     PyTuple_SET_ITEM_IMMORTAL(result, 6, Py_None);
 #endif
 
-    PyObject *closure = LOOKUP_ATTRIBUTE(tstate, (PyObject *)function, const_str_plain___closure__);
+    if (function->m_closure_given > 0) {
+        PyObject *closure = MAKE_TUPLE_EMPTY(tstate, function->m_closure_given);
+        PyTuple_SET_ITEM(result, 7, closure);
 
-    if (closure != Py_None) {
-        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(closure); i++) {
-            PyObject *cell = PyTuple_GET_ITEM(closure, i);
-            assert(Nuitka_CellOrPyCell_Check(cell));
+        for (Py_ssize_t i = 0; i < function->m_closure_given; i++) {
+            PyObject *cell_value = Nuitka_CellOrPyCell_GetRef((PyObject *)function->m_closure[i]);
 
-            PyObject *cell_value = Nuitka_CellOrPyCell_GET(cell);
-            CHECK_OBJECT(cell_value);
+            if (unlikely(cell_value == NULL)) {
+                Py_DECREF(result);
+                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "Cell is empty");
+                return NULL;
+            }
 
-            PyTuple_SET_ITEM0(closure, i, cell_value);
+            PyTuple_SET_ITEM(closure, i, cell_value);
         }
+    } else {
+        PyTuple_SET_ITEM_IMMORTAL(result, 7, Py_None);
     }
-
-    PyTuple_SET_ITEM(result, 7, closure);
 
 #if PYTHON_VERSION >= 0x300
     PyTuple_SET_ITEM0(result, 8,
