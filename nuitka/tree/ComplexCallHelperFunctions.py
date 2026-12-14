@@ -59,13 +59,13 @@ from nuitka.nodes.VariableRefNodes import (
     ExpressionTempVariableRef,
     ExpressionVariableRef,
 )
-from nuitka.options.Options import hasGuaranteedRuntimeGil
 from nuitka.PythonVersions import (
     getComplexCallMappingErrorTemplate,
     getComplexCallSequenceErrorTemplate,
     python_version,
 )
 from nuitka.specs.ParameterSpecs import ParameterSpec
+from nuitka.States import states
 
 from .InternalModule import (
     internal_source_ref,
@@ -671,7 +671,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         ),
     )
 
-    if hasGuaranteedRuntimeGil():
+    if states.has_guaranteed_runtime_gil:
         # An exact dictionary can be passed on unchanged. Subclasses with
         # overridden "keys" or iteration need to be converted to an exact
         # dictionary first, as CPython does for the dictionary fast path.

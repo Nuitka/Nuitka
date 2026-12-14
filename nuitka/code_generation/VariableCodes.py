@@ -7,7 +7,6 @@ from nuitka.nodes.shapes.BuiltinTypeShapes import (
     tshape_bool,
     tshape_int_or_long,
 )
-from nuitka.options.Options import hasGuaranteedRuntimeGil
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 from nuitka.utils.CStrings import encodePythonIdentifierToC
@@ -147,7 +146,7 @@ def getModuleVariableReferenceCode(
         arg_names=("tstate",),
         may_raise=needs_check,
         conversion_check=conversion_check,
-        ref_count=0 if hasGuaranteedRuntimeGil() else 1,
+        ref_count=0 if states.has_guaranteed_runtime_gil else 1,
         release_names=(),
         fetched_exception=True,
         emit=emit,

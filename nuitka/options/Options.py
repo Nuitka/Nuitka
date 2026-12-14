@@ -713,6 +713,8 @@ longer part of Winlibs and therefore no more available this way. Use only \
         else:
             assert False, options.compilation_mode
 
+    states.has_guaranteed_runtime_gil = hasGuaranteedRuntimeGil()
+
     # Onefile implies standalone build.
     if options.is_onefile:
         options.is_standalone = True

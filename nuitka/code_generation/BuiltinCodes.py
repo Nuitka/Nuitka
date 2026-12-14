@@ -8,7 +8,7 @@ bin, etc.
 """
 
 from nuitka.Builtins import builtin_anon_codes
-from nuitka.options.Options import hasGuaranteedRuntimeGil
+from nuitka.States import states
 
 from .CodeHelpers import (
     decideConversionCheckNeeded,
@@ -43,7 +43,7 @@ def generateBuiltinAbsCode(to_name, expression, emit, context):
 
 
 def generateBuiltinRefCode(to_name, expression, emit, context):
-    with_gil = hasGuaranteedRuntimeGil()
+    with_gil = states.has_guaranteed_runtime_gil
 
     generateCAPIObjectCodeCommon(
         to_name=to_name,
