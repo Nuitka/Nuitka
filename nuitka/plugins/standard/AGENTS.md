@@ -1,7 +1,7 @@
 # Standard Package Config Guidance
 
-Applies to `standard.nuitka-package.config.yml` in this directory. The general rules in
-`.agents/rules/coding-standards.md` still apply; this file holds the config-local detail.
+For `standard.nuitka-package.config.yml` in this directory, follow the
+[coding standards](../../../.agents/references/coding-standards.md).
 
 - **Checksum lines are auto-managed:** `# checksum:` markers belong to
   `bin/autoformat-nuitka-source`. Never edit or remove them by hand; run the autoformatter on this
@@ -11,4 +11,4 @@ Applies to `standard.nuitka-package.config.yml` in this directory. The general r
 - **Missing implicit imports:** Follow the `fix-module-not-found-error` skill, which includes
   running the autoformatter on this file and verifying with a standalone build.
 - **Verify package changes** with a standalone MRE that imports/runs correctly, per the "Package
-  config change" row of the verification matrix in `.agents/rules/verification.md`.
+  config change" row of the [verification matrix](../../../.agents/references/verification.md).

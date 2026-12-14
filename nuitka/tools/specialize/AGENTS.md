@@ -2,8 +2,8 @@
 
 Applies to `nuitka/tools/specialize/`, including `templates_python/*.py.j2` which generate the
 specialized Python node classes and mixins (e.g. `nuitka/nodes/*Generated.py`,
-`ChildrenHavingMixins.py`). The general rules in `.agents/rules/coding-standards.md` still apply;
-this file holds the template-local detail.
+`ChildrenHavingMixins.py`). Follow the
+[coding standards](../../../.agents/references/coding-standards.md).
 
 - **Never edit generated outputs directly.** Edit the `.py.j2` template here and regenerate with
   `./bin/generate-specialized-python-code` (`.cmd` on Windows), then inspect the `git diff` of the

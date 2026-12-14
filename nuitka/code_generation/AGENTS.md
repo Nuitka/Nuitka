@@ -1,8 +1,8 @@
 # Code Generation Guidance
 
-Applies to `nuitka/code_generation/`, including `templates_c/*.c.j2` and `templates/*.py`. The
-general rules in `.agents/rules/coding-standards.md` and `.agents/rules/compiler-invariants.md`
-still apply; this file holds the codegen-local detail.
+For `nuitka/code_generation/`, including `templates_c/*.c.j2` and `templates/*.py`, follow the
+[coding standards](../../.agents/references/coding-standards.md) and
+[compiler contracts](../../.agents/references/compiler-invariants.md).
 
 - **Never edit generated outputs directly.** Many specialized C helpers are generated from Jinja2
   templates in `templates_c/*.c.j2`: edit the `.j2` template and regenerate with
@@ -23,6 +23,6 @@ still apply; this file holds the codegen-local detail.
   overrides.
 - **Exception and lifetime alignment:** Keep optimization, `mayRaiseException*()` methods, and C
   code generation in exact agreement, and protect borrowed temporaries with
-  `withBorrowedValueScope(context)` / `promoteBorrowedValue(...)`, per
-  `.agents/rules/compiler-invariants.md`. Releases belong in `getReleaseCode` /
-  `DeferredReleaseCodes`, never as ad-hoc `Py_DECREF` after error checks.
+  `withBorrowedValueScope(context)` / `promoteBorrowedValue(...)`, per the compiler contracts.
+  Releases belong in `getReleaseCode` / `DeferredReleaseCodes`, never as ad-hoc `Py_DECREF` after
+  error checks.

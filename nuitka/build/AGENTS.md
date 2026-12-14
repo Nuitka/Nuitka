@@ -1,8 +1,8 @@
 # Build & C Runtime Guidance
 
-Applies to `nuitka/build/` (SCons scripts, `include/`, and `static_src/` C runtime). The general
-rules in `.agents/rules/coding-standards.md` and `.agents/rules/compiler-invariants.md` still apply;
-this file holds the build-local detail.
+For SCons scripts, headers and the C runtime in `nuitka/build/`, follow the
+[coding standards](../../.agents/references/coding-standards.md) and
+[compiler contracts](../../.agents/references/compiler-invariants.md).
 
 - **Loader entries stay `const`:** Never store mutable runtime load state inside
   `Nuitka_MetaPathBasedLoaderEntry`; keep mutable module state in separate variables.
@@ -19,15 +19,15 @@ this file holds the build-local detail.
 - **No OOM handling for small or bounded allocations:** Do not add
   `if (ptr == NULL) { PyErr_NoMemory(); ... }` or OOM `NULL`-return rollback branches for small,
   fixed-size, or bounded C allocations; assume they succeed and check only with
-  `assert(ptr != NULL)` or `CHECK_OBJECT(...)` (see "Out-of-Memory (`MemoryError`) Handling" in
-  `.agents/rules/compiler-invariants.md`).
+  `assert(ptr != NULL)` or `CHECK_OBJECT(...)` (see "Out-of-Memory (`MemoryError`) Handling" in the
+  compiler contracts).
 - **Debug-only checks stay out of release builds:** Sanity magic markers, extra payload-name checks,
   and heap-preservation capacity checks belong under `#ifdef _NUITKA_DEBUG` inside a single shared
   function body (never duplicated debug/release function bodies).
 - **Replacement-hook comments:** Never delete, reword, or reformat `// NUITKA_...` markers or stage
   marker comments in `static_src/*.c` without first searching `nuitka/plugins/` and `nuitka/tools/`
   for literal string-replacement matches; see the "Preserve Plugin Replacement-Hook Comments" rule
-  in `.agents/rules/coding-standards.md`.
+  in the coding standards.
 - **SCons changes:** Verify with `bin/nuitka --version` plus `tests/basics/AssertsTest.py` in the
-  relevant compilation modes, per the "SCons change" row of the verification matrix in
-  `.agents/rules/verification.md`.
+  relevant compilation modes, per the "SCons change" row of the
+  [verification matrix](../../.agents/references/verification.md).

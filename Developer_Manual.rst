@@ -211,8 +211,8 @@ It's not library code and it's optimized for readability, and avoids all
 performance optimization for itself.
 
 The authoritative, up-to-date coding rules are maintained in
-``.agents/rules/coding-standards.md`` in the repository
-(https://github.com/Nuitka/Nuitka/blob/develop/.agents/rules/coding-standards.md),
+``.agents/references/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/references/coding-standards.md),
 which is the single source of truth for naming, docstring, and comment
 rules. Where this manual summarizes them, that file prevails.
 
@@ -381,8 +381,8 @@ Comments and Docstrings
 
 Comment and docstring rules are defined in one place only: the "Comments
 (Python, C, and Templates)" section of
-``.agents/rules/coding-standards.md`` in the repository
-(https://github.com/Nuitka/Nuitka/blob/develop/.agents/rules/coding-standards.md).
+``.agents/references/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/references/coding-standards.md).
 This manual intentionally does not restate them, so the rules cannot
 drift between copies; follow that file.
 

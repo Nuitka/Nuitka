@@ -5,8 +5,9 @@ and maintain the Nuitka compiler.
 
 Core rules live in `.agents/rules/` (auto-loaded via `opencode.json` and Antigravity frontmatter).
 If your harness has not already injected them into context, read every file in `.agents/rules/`
-before editing code or running verification. The public list (update it when adding or removing a
-public rule file):
+before editing code, diagnosing a failure or running verification. Follow the links in the
+applicable rules for task-specific detail. For reviews, read the relevant rules and subtree guidance
+without running the editing gate. Keep this list in sync with the public rules.
 
 - [`.agents/rules/python-compatibility.md`](./.agents/rules/python-compatibility.md): Python 2.6/2.7
   strict syntax and stdlib constraints.
@@ -15,8 +16,8 @@ public rule file):
 - [`.agents/rules/compiler-invariants.md`](./.agents/rules/compiler-invariants.md):
   OOM/`MemoryError` modeling, `mayRaiseExceptionOperation()` alignment, borrowed-value protection,
   and concrete type checks.
-- [`.agents/rules/verification.md`](./.agents/rules/verification.md): fast inner-loop checks, final
-  auto-format/pylint/codespell gate, verification matrix, and Windows execution.
+- [`.agents/rules/verification.md`](./.agents/rules/verification.md) covers verification scope and
+  independent review before completing a change or diagnosis.
 
 ## External Content
 
@@ -41,9 +42,11 @@ public rule file):
 - `nuitka/plugins/standard/standard.nuitka-package.config.yml`: declarative package rules (implicit
   imports, data files, DLLs, anti-bloat), validated and formatted via
   `bin/autoformat-nuitka-source`.
-- Nested `AGENTS.md` files in subtrees (`nuitka/build/`, `nuitka/code_generation/`,
-  `nuitka/tools/specialize/`, `nuitka/plugins/standard/`) carry the local detail for those areas and
-  are loaded on demand; they reference these rules instead of repeating them.
+- Before working in a subtree, read its local instructions if the harness has not loaded them. These
+  cover [C runtime and SCons](./nuitka/build/AGENTS.md),
+  [code generation](./nuitka/code_generation/AGENTS.md),
+  [specialization](./nuitka/tools/specialize/AGENTS.md) and
+  [package configuration](./nuitka/plugins/standard/AGENTS.md).
 
 ## Planning & Workspace Hygiene
 
@@ -51,10 +54,10 @@ public rule file):
   `Review`, `Frozen`, `Execution` in `.planning/README.md`). Never begin code implementation for a
   planning document unless its state is `Execution` or the user explicitly authorizes
   implementation.
-- **Checkout hygiene:** Put all temporary reproducers, logs, and `--report=...` XML files in
-  `tests/scratch/`. Treat any checkout-root `Mini*.py` scripts as local reproducers and any
-  checkout-root `*-todo.md` / `*-TODO.md` files as non-authoritative notes unless explicitly asked
-  about them.
+- **Checkout hygiene:** Put all temporary reproducers, logs, and `--report=...` XML files in a
+  separate `tests/scratch/<task>/` directory per investigation. Treat any checkout-root `Mini*.py`
+  scripts as local reproducers and any checkout-root `*-todo.md` / `*-TODO.md` files as
+  non-authoritative notes unless explicitly asked about them.
 
 ## Skills
 
@@ -67,7 +70,8 @@ your task; do not maintain a manual list here. When skills refer to each other, 
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md): contributor guidance for AI-assisted issues and pull
   requests.
 - [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md): AI-generated code policy
-  checklist; preserve prompts, manual verification notes, and test evidence when preparing PR text.
+  checklist. Preserve prompts and test evidence. Leave the issue-first and human verification boxes
+  unchecked until the contributor confirms them.
 - **Do not auto-close issues in PRs:** PRs target `develop`, while issues are closed only once fixes
   reach `main`. Never use `Fixes #N`, `Closes #N`, or `Resolves #N` in PR bodies; use plain `- #N`
   references instead.
