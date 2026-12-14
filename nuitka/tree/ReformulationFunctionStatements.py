@@ -414,11 +414,7 @@ def _makeFunctionCreationWithTypeParams(
         return function_provider
 
 
-def buildFunctionNode(provider, node, source_ref):
-    # pylint: disable=too-many-locals
-
-    assert getKind(node) == "FunctionDef"
-
+def _prepareFunctionCompilation(provider, node, source_ref):
     decorators = buildNodeList(
         provider=provider, nodes=reversed(node.decorator_list), source_ref=source_ref
     )
@@ -430,14 +426,98 @@ def buildFunctionNode(provider, node, source_ref):
     onFunctionBodyParsing(provider=provider, function_name=node.name, body=node.body)
 
     if compilation_mode != "compiled":
-        return buildBytecodeOrSourceFunction(
-            provider=provider,
-            node=node,
-            function_name=mangleName(node.name, provider),
-            compilation_mode=compilation_mode,
-            source_ref=source_ref,
-            logger=compilation_logger,
+        return (
+            decorators,
+            buildBytecodeOrSourceFunction(
+                provider=provider,
+                node=node,
+                function_name=mangleName(node.name, provider),
+                compilation_mode=compilation_mode,
+                source_ref=source_ref,
+                logger=compilation_logger,
+            ),
         )
+
+    return decorators, None
+
+
+def _buildDecoratedFunctionAssignment(
+    provider,
+    function_provider,
+    type_variables,
+    node,
+    creator_function_body,
+    code_body,
+    defaults,
+    kw_defaults,
+    annotations,
+    decorators,
+    source_ref,
+):
+    decorated_function = _makeFunctionCreationWithTypeParams(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        function_body=creator_function_body,
+        defaults=defaults,
+        kw_defaults=kw_defaults,
+        annotations=annotations,
+        source_ref=source_ref,
+    )
+
+    # Add the "staticmethod" decorator to __new__ methods if not provided.
+    # CPython does this implicitly only for its own function type when
+    # creating a class. We add it earlier so our optimization sees it and
+    # compiled functions get the same treatment. Before Python 3.10,
+    # 'staticmethod' objects are not callable, and 'enum' calls '__new__' from
+    # the class namespace directly, so pre-wrapping would break enum classes
+    # there.
+    if (
+        node.name == "__new__"
+        and provider.isExpressionClassBodyBase()
+        and (python_version < 0x300 or python_version >= 0x3A0)
+    ):
+        _injectDecorator(
+            decorators, "staticmethod", ("staticmethod", "classmethod"), source_ref
+        )
+
+    for decorator in decorators:
+        decorated_function = makeCallNode(
+            decorator, decorated_function, decorator.getSourceReference()
+        )
+
+    decorated_function = _maybeWrapClassMethod(
+        provider=provider,
+        node=node,
+        decorators=decorators,
+        decorated_function=decorated_function,
+        source_ref=source_ref,
+    )
+
+    result = StatementAssignmentVariableName(
+        provider=provider,
+        variable_name=mangleName(node.name, provider),
+        source=decorated_function,
+        source_ref=source_ref,
+    )
+
+    if python_version >= 0x300:
+        creator_function_body.qualname_setup = result.getVariableName()
+        code_body.qualname_setup = result.getVariableName()
+
+    return result
+
+
+def buildFunctionNode(provider, node, source_ref):
+    # pylint: disable=too-many-locals
+
+    assert getKind(node) == "FunctionDef"
+
+    decorators, non_compiled_result = _prepareFunctionCompilation(
+        provider=provider, node=node, source_ref=source_ref
+    )
+    if non_compiled_result is not None:
+        return non_compiled_result
 
     function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
@@ -539,84 +619,30 @@ def buildFunctionNode(provider, node, source_ref):
 
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
-    function_creation = _makeFunctionCreationWithTypeParams(
+    return _buildDecoratedFunctionAssignment(
         provider=provider,
         function_provider=function_provider,
         type_variables=type_variables,
-        function_body=function_body,
+        node=node,
+        creator_function_body=function_body,
+        code_body=code_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        source_ref=source_ref,
-    )
-
-    # Add the "staticmethod" decorator to __new__ methods if not provided.
-    # CPython does this implicitly only for its own function type when
-    # creating a class. We add it earlier so our optimization sees it and
-    # compiled functions get the same treatment. Before Python 3.10,
-    # 'staticmethod' objects are not callable, and 'enum' calls '__new__' from
-    # the class namespace directly, so pre-wrapping would break enum classes
-    # there.
-    if (
-        node.name == "__new__"
-        and provider.isExpressionClassBodyBase()
-        and (python_version < 0x300 or python_version >= 0x3A0)
-    ):
-        _injectDecorator(
-            decorators, "staticmethod", ("staticmethod", "classmethod"), source_ref
-        )
-
-    decorated_function = function_creation
-    for decorator in decorators:
-        decorated_function = makeCallNode(
-            decorator, decorated_function, decorator.getSourceReference()
-        )
-
-    decorated_function = _maybeWrapClassMethod(
-        provider=provider,
-        node=node,
         decorators=decorators,
-        decorated_function=decorated_function,
         source_ref=source_ref,
     )
-
-    result = StatementAssignmentVariableName(
-        provider=provider,
-        variable_name=mangleName(node.name, provider),
-        source=decorated_function,
-        source_ref=source_ref,
-    )
-
-    if python_version >= 0x300:
-        function_body.qualname_setup = result.getVariableName()
-        code_body.qualname_setup = result.getVariableName()
-
-    return result
 
 
 def buildAsyncFunctionNode(provider, node, source_ref):
     # pylint: disable=too-many-locals
     assert getKind(node) == "AsyncFunctionDef"
 
-    decorators = buildNodeList(
-        provider=provider, nodes=reversed(node.decorator_list), source_ref=source_ref
+    decorators, non_compiled_result = _prepareFunctionCompilation(
+        provider=provider, node=node, source_ref=source_ref
     )
-
-    compilation_mode, compilation_logger = decideFunctionCompilationMode(
-        provider, node, decorators
-    )
-
-    onFunctionBodyParsing(provider=provider, function_name=node.name, body=node.body)
-
-    if compilation_mode != "compiled":
-        return buildBytecodeOrSourceFunction(
-            provider=provider,
-            node=node,
-            function_name=mangleName(node.name, provider),
-            compilation_mode=compilation_mode,
-            source_ref=source_ref,
-            logger=compilation_logger,
-        )
+    if non_compiled_result is not None:
+        return non_compiled_result
 
     function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
@@ -715,40 +741,19 @@ def buildAsyncFunctionNode(provider, node, source_ref):
         )
     )
 
-    function_creation = _makeFunctionCreationWithTypeParams(
+    result = _buildDecoratedFunctionAssignment(
         provider=provider,
         function_provider=function_provider,
         type_variables=type_variables,
-        function_body=creator_function_body,
+        node=node,
+        creator_function_body=creator_function_body,
+        code_body=function_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        source_ref=source_ref,
-    )
-
-    decorated_function = function_creation
-    for decorator in decorators:
-        decorated_function = makeCallNode(
-            decorator, decorated_function, decorator.getSourceReference()
-        )
-
-    decorated_function = _maybeWrapClassMethod(
-        provider=provider,
-        node=node,
         decorators=decorators,
-        decorated_function=decorated_function,
         source_ref=source_ref,
     )
-
-    result = StatementAssignmentVariableName(
-        provider=provider,
-        variable_name=mangleName(node.name, provider),
-        source=decorated_function,
-        source_ref=source_ref,
-    )
-
-    creator_function_body.qualname_setup = result.getVariableName()
-    function_body.qualname_setup = result.getVariableName()
 
     # TODO: This may also apply to generators.
     creator_function_body.non_local_declarations = function_body.non_local_declarations
