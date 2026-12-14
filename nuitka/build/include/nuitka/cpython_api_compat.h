@@ -25,6 +25,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef Py_GIL_DISABLED
+typedef uintptr_t Nuitka_ObjectCounter_t;
+#else
+typedef long Nuitka_ObjectCounter_t;
+#endif
+
 #endif
 
 //     Part of "Nuitka", an optimizing Python compiler that is compatible and

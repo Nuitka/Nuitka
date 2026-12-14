@@ -69,8 +69,7 @@ struct Nuitka_FunctionObject {
 
     PyObject *m_constant_return_value;
 
-    // Unique per-instance identifier used in comparisons.
-    long m_counter;
+    Nuitka_ObjectCounter_t m_counter;
 
     Py_ssize_t m_closure_given;
     struct Nuitka_CellObject *m_closure[1];

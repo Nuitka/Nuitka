@@ -25,6 +25,17 @@ struct Nuitka_CoroutineObject;
 struct Nuitka_AsyncgenObject;
 struct Nuitka_AsyncgenAsendObject;
 
+// Python reserves a hash of -1 for errors.
+static inline Nuitka_ObjectCounter_t Nuitka_NextObjectCounter(Nuitka_ObjectCounter_t *counter) {
+#ifdef Py_GIL_DISABLED
+    return _Py_atomic_add_uintptr(counter, 1) & PY_SSIZE_T_MAX;
+#else
+    Nuitka_ObjectCounter_t value = *counter;
+    *counter = value == LONG_MAX ? 0 : value + 1;
+    return value;
+#endif
+}
+
 // Need to integrate with garbage collector to undo finalization.
 #if PYTHON_VERSION >= 0x300
 

@@ -2078,8 +2078,8 @@ PyObject *Nuitka_Generator_New(generator_code code, PyObject *module, PyObject *
     result->m_exc_state = Nuitka_ExceptionStackItem_Empty;
 #endif
 
-    static long Nuitka_Generator_counter = 0;
-    result->m_counter = Nuitka_Generator_counter++;
+    static Nuitka_ObjectCounter_t Nuitka_Generator_counter = 0;
+    result->m_counter = Nuitka_NextObjectCounter(&Nuitka_Generator_counter);
 
     Nuitka_GC_Track(result);
     return (PyObject *)result;

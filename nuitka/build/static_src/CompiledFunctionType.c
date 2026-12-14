@@ -1827,8 +1827,8 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
     result->m_dict = NULL;
     result->m_weakrefs = NULL;
 
-    static long Nuitka_Function_counter = 0;
-    result->m_counter = Nuitka_Function_counter++;
+    static Nuitka_ObjectCounter_t Nuitka_Function_counter = 0;
+    result->m_counter = Nuitka_NextObjectCounter(&Nuitka_Function_counter);
 
 #if PYTHON_VERSION >= 0x380 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_VECTORCALL_SLOT)
     result->m_vectorcall = (vectorcallfunc)Nuitka_Function_tp_vectorcall;

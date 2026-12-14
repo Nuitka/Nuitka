@@ -57,8 +57,7 @@ struct Nuitka_AsyncgenObject {
     bool m_hooks_init_done;
     bool m_closed;
 
-    // Unique per-instance identifier used in comparisons.
-    long m_counter;
+    Nuitka_ObjectCounter_t m_counter;
 
     void *m_heap_storage;
 

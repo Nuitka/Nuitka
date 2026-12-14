@@ -1616,8 +1616,8 @@ PyObject *Nuitka_Coroutine_New(PyThreadState *tstate, coroutine_code code, PyObj
     result->m_exc_state = Nuitka_ExceptionStackItem_Empty;
 #endif
 
-    static long Nuitka_Coroutine_counter = 0;
-    result->m_counter = Nuitka_Coroutine_counter++;
+    static Nuitka_ObjectCounter_t Nuitka_Coroutine_counter = 0;
+    result->m_counter = Nuitka_NextObjectCounter(&Nuitka_Coroutine_counter);
 
     Nuitka_GC_Track(result);
     return (PyObject *)result;

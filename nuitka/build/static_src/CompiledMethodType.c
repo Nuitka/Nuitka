@@ -454,7 +454,7 @@ static PyObject *Nuitka_Method_tp_richcompare(PyObject *object_a, PyObject *obje
         return Py_NewRef_IMMORTAL(Py_NotImplemented);
     }
 
-    bool b_res = a->m_function->m_counter == b->m_function->m_counter;
+    bool b_res = a->m_function == b->m_function;
 
     if (b_res) {
 #if PYTHON_VERSION < 0x380

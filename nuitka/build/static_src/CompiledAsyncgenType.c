@@ -1292,8 +1292,8 @@ PyObject *Nuitka_Asyncgen_New(asyncgen_code code, PyObject *module, PyObject *na
     result->m_exc_state = Nuitka_ExceptionStackItem_Empty;
 #endif
 
-    static long Nuitka_Asyncgen_counter = 0;
-    result->m_counter = Nuitka_Asyncgen_counter++;
+    static Nuitka_ObjectCounter_t Nuitka_Asyncgen_counter = 0;
+    result->m_counter = Nuitka_NextObjectCounter(&Nuitka_Asyncgen_counter);
 
     Nuitka_GC_Track(result);
     return (PyObject *)result;

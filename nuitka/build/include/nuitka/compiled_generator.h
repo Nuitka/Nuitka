@@ -77,8 +77,7 @@ struct Nuitka_GeneratorObject {
     PyObject *m_returned;
 #endif
 
-    // Unique per-instance identifier used in comparisons.
-    long m_counter;
+    Nuitka_ObjectCounter_t m_counter;
 
     void *m_heap_storage;
 
