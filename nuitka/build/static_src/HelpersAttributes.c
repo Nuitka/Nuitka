@@ -44,8 +44,24 @@ static PyObject *LOOKUP_INSTANCE(PyThreadState *tstate, PyObject *source, PyObje
 
     PyInstanceObject *source_instance = (PyInstanceObject *)source;
 
-    assert(attr_name != const_str_plain___dict__);
-    assert(attr_name != const_str_plain___class__);
+    // Python2 classic instances provide these attributes outside of both the
+    // instance and class dictionaries, and CPython handles them before those
+    // lookups in 'instance_getattr1'.
+    char const *attr_name_str = Nuitka_String_AsString_Unchecked(attr_name);
+
+    if (attr_name_str[0] == '_' && attr_name_str[1] == '_') {
+        if (strcmp(attr_name_str, "__class__") == 0) {
+            PyObject *result = (PyObject *)source_instance->in_class;
+
+            Py_INCREF(result);
+            return result;
+        } else if (strcmp(attr_name_str, "__dict__") == 0) {
+            PyObject *result = source_instance->in_dict;
+
+            Py_INCREF(result);
+            return result;
+        }
+    }
 
     PyObject *result = GET_STRING_DICT_VALUE((PyDictObject *)source_instance->in_dict, (PyStringObject *)attr_name);
 

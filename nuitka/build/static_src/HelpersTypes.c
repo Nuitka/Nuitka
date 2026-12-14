@@ -11,7 +11,7 @@
 // for error messages that use the module qualified type name since Python 3.14
 PyObject *Nuitka_PyType_GetFullyQualifiedName(PyTypeObject *type) {
     if (!(type->tp_flags & Py_TPFLAGS_HEAPTYPE)) {
-        return PyUnicode_FromString(type->tp_name);
+        return Nuitka_String_FromString(type->tp_name);
     }
 
     PyThreadState *tstate = PyThreadState_GET();
@@ -20,6 +20,11 @@ PyObject *Nuitka_PyType_GetFullyQualifiedName(PyTypeObject *type) {
 
     if (unlikely(qualname == NULL)) {
         return NULL;
+    }
+
+    if (unlikely(!PyUnicode_Check(qualname))) {
+        Py_DECREF(qualname);
+        return Nuitka_String_FromString(type->tp_name);
     }
 
     PyObject *module = LOOKUP_ATTRIBUTE(tstate, (PyObject *)type, const_str_plain___module__);
@@ -34,7 +39,7 @@ PyObject *Nuitka_PyType_GetFullyQualifiedName(PyTypeObject *type) {
 
     if (PyUnicode_Check(module) && Nuitka_Unicode_CompareWithASCIIString(module, "builtins") != 0 &&
         Nuitka_Unicode_CompareWithASCIIString(module, "__main__") != 0) {
-        result = PyUnicode_FromFormat("%U.%U", module, qualname);
+        result = Nuitka_String_FromFormat("%U.%U", module, qualname);
     } else {
         result = qualname;
         Py_INCREF(result);
@@ -103,7 +108,6 @@ static PyObject *_Nuitka_abstract_get_bases(PyThreadState *tstate, PyObject *cls
     return bases;
 }
 
-#if PYTHON_VERSION >= 0x390
 static int _Nuitka_abstract_issubclass(PyThreadState *tstate, PyObject *derived, PyObject *cls) {
     PyObject *bases = NULL;
     int r = 0;
@@ -139,71 +143,30 @@ static int _Nuitka_abstract_issubclass(PyThreadState *tstate, PyObject *derived,
             continue;
         }
 
+#if PYTHON_VERSION >= 0x3a0
+        // CPython 3.10+ enforces recursion depth on branching abstract __bases__.
         if (unlikely(Py_EnterRecursiveCall((char *)" in __issubclass__"))) {
             Py_DECREF(bases);
             return -1;
         }
-
-        for (Py_ssize_t i = 0; i < n; i++) {
-            r = _Nuitka_abstract_issubclass(tstate, PyTuple_GET_ITEM(bases, i), cls);
-
-            if (r != 0) {
-                break;
-            }
-        }
-
-        Py_LeaveRecursiveCall();
-        Py_DECREF(bases);
-
-        return r;
-    }
-}
-#else
-static int _Nuitka_abstract_issubclass(PyThreadState *tstate, PyObject *derived, PyObject *cls) {
-    while (1) {
-        if (derived == cls) {
-            return 1;
-        }
-
-        PyObject *bases = _Nuitka_abstract_get_bases(tstate, derived);
-
-        if (bases == NULL) {
-            if (HAS_ERROR_OCCURRED(tstate)) {
-                return -1;
-            }
-
-            return 0;
-        }
-
-        Py_ssize_t n = PyTuple_GET_SIZE(bases);
-
-        if (n == 0) {
-            Py_DECREF(bases);
-            return 0;
-        }
-
-        if (n == 1) {
-            derived = PyTuple_GET_ITEM(bases, 0);
-            Py_DECREF(bases);
-            continue;
-        }
-
-        int r = 0;
-
-        for (Py_ssize_t i = 0; i < n; i++) {
-            r = _Nuitka_abstract_issubclass(tstate, PyTuple_GET_ITEM(bases, i), cls);
-
-            if (r != 0) {
-                break;
-            }
-        }
-
-        Py_DECREF(bases);
-
-        return r;
-    }
-}
 #endif
+
+        for (Py_ssize_t i = 0; i < n; i++) {
+            r = _Nuitka_abstract_issubclass(tstate, PyTuple_GET_ITEM(bases, i), cls);
+
+            if (r != 0) {
+                break;
+            }
+        }
+
+#if PYTHON_VERSION >= 0x3a0
+        Py_LeaveRecursiveCall();
+#endif
+        Py_DECREF(bases);
+
+        return r;
+    }
+}
 
 static bool _Nuitka_check_class(PyThreadState *tstate, PyObject *cls, char const *error) {
     PyObject *bases = _Nuitka_abstract_get_bases(tstate, cls);
@@ -609,6 +572,8 @@ int Nuitka_Object_IsInstance(PyThreadState *tstate, PyObject *instance, PyObject
 
         if (unlikely(!PyTuple_Check(args))) {
             Py_DECREF(args);
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
+                                            "isinstance() arg 2 must be a type, a tuple of types, or a union");
             return -1;
         }
 
@@ -757,6 +722,8 @@ int Nuitka_Object_IsSubclass(PyThreadState *tstate, PyObject *derived, PyObject 
 
         if (unlikely(!PyTuple_Check(args))) {
             Py_DECREF(args);
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
+                                            "issubclass() arg 2 must be a class, a tuple of classes, or a union");
             return -1;
         }
 

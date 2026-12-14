@@ -152,7 +152,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *Nuitka_GetFilenameObject(PyThreadState *ts
 
     if (unlikely(filename == NULL)) {
         CLEAR_ERROR_OCCURRED(tstate);
-        filename = PyUnicode_FromString("unknown location");
+        filename = Nuitka_String_FromString("unknown location");
     }
 
     return filename;

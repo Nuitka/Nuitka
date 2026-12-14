@@ -177,10 +177,15 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
             startswith_value = UNICODE_STARTSWITH2(tstate, item, const_str_underscore);
 #endif
 
-            CHECK_OBJECT(startswith_value);
+            if (unlikely(startswith_value == NULL)) {
+                Py_DECREF(item);
+                break;
+            }
+
+            bool is_private_name = (startswith_value == Py_True);
             Py_DECREF(startswith_value);
 
-            if (startswith_value == Py_True) {
+            if (is_private_name) {
                 Py_DECREF(item);
                 continue;
             }
@@ -194,15 +199,19 @@ bool IMPORT_MODULE_STAR(PyThreadState *tstate, PyObject *target, bool is_module,
             break;
         }
 
-        // TODO: Check if the reference is handled correctly
+        bool res;
         if (is_module) {
-            SET_ATTRIBUTE(tstate, target, item, value);
+            res = SET_ATTRIBUTE(tstate, target, item, value);
         } else {
-            SET_SUBSCRIPT(tstate, target, item, value);
+            res = SET_SUBSCRIPT(tstate, target, item, value);
         }
 
         Py_DECREF(value);
         Py_DECREF(item);
+
+        if (unlikely(res == false)) {
+            break;
+        }
     }
 
     Py_DECREF(iter);
@@ -401,10 +410,18 @@ PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObj
             if (error_name != module_name) {
                 Py_DECREF(error_name);
             }
-#elif PYTHON_VERSION >= 0x300 || !defined(_NUITKA_FULL_COMPAT)
-            RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name '%s'", Nuitka_String_AsString(import_name));
+#elif PYTHON_VERSION >= 0x300
+            RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name '%U'", import_name);
+#elif !defined(_NUITKA_FULL_COMPAT)
+            char const *import_name_str = Nuitka_String_AsString(import_name);
+            if (likely(import_name_str != NULL)) {
+                RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name '%s'", import_name_str);
+            }
 #else
-            RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name %s", Nuitka_String_AsString(import_name));
+            char const *import_name_str = Nuitka_String_AsString(import_name);
+            if (likely(import_name_str != NULL)) {
+                RAISE_IMPORT_ERROR_FORMAT(tstate, "cannot import name %s", import_name_str);
+            }
 #endif
             Py_XDECREF(module_name);
         }
@@ -416,14 +433,26 @@ PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObj
 }
 
 PyObject *makeParentModuleName(PyObject *module_name) {
-    char const *name = Nuitka_String_AsString(module_name);
-    char const *last_dot = strrchr(name, '.');
+#if PYTHON_VERSION < 0x300
+    if (PyString_Check(module_name)) {
+        char const *name = PyString_AS_STRING(module_name);
+        char const *last_dot = strrchr(name, '.');
 
-    if (last_dot == NULL) {
+        if (last_dot == NULL) {
+            return NULL;
+        }
+
+        return Nuitka_String_FromStringAndSize(name, last_dot - name);
+    }
+#endif
+    Py_ssize_t dot_index = Nuitka_Unicode_FindChar(module_name, '.', 0, PY_SSIZE_T_MAX, -1);
+    assert(dot_index != -2);
+
+    if (dot_index < 0) {
         return NULL;
     }
 
-    return Nuitka_String_FromStringAndSize(name, last_dot - name);
+    return Nuitka_Unicode_Substring(module_name, 0, dot_index);
 }
 
 PyObject *IMPORT_MODULE_FIXED(PyThreadState *tstate, PyObject *module_name, PyObject *value_name) {

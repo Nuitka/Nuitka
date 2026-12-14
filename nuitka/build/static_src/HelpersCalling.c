@@ -242,21 +242,43 @@ PyObject *CALL_METHOD_WITH_POS_ARGS(PyThreadState *tstate, PyObject *source, PyO
     }
 }
 
+static char const *_getStringAsCstrOrFallback(PyObject *name_obj, char const *fallback) {
+    if (likely(name_obj != NULL)) {
+        PyThreadState *tstate = PyThreadState_GET();
+
+        struct Nuitka_ExceptionPreservationItem saved_exception_state;
+        FETCH_ERROR_OCCURRED_STATE(tstate, &saved_exception_state);
+
+        char const *result = Nuitka_String_AsString(name_obj);
+
+        if (unlikely(result == NULL)) {
+            CLEAR_ERROR_OCCURRED(tstate);
+            result = fallback;
+        }
+
+        RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception_state);
+
+        return result;
+    }
+
+    return fallback;
+}
+
 char const *GET_CALLABLE_NAME(PyObject *obj) {
     if (Nuitka_Function_Check(obj)) {
-        return Nuitka_String_AsString(Nuitka_Function_GetName(obj));
+        return _getStringAsCstrOrFallback(Nuitka_Function_GetName(obj), Py_TYPE(obj)->tp_name);
     } else if (Nuitka_Generator_Check(obj)) {
-        return Nuitka_String_AsString(Nuitka_Generator_GetName(obj));
+        return _getStringAsCstrOrFallback(Nuitka_Generator_GetName(obj), Py_TYPE(obj)->tp_name);
     } else if (PyMethod_Check(obj)) {
-        return PyEval_GetFuncName(PyMethod_GET_FUNCTION(obj));
+        return GET_CALLABLE_NAME(PyMethod_GET_FUNCTION(obj));
     } else if (PyFunction_Check(obj)) {
-        return Nuitka_String_AsString(((PyFunctionObject *)obj)->func_name);
+        return _getStringAsCstrOrFallback(((PyFunctionObject *)obj)->func_name, Py_TYPE(obj)->tp_name);
     }
 #if PYTHON_VERSION < 0x300
     else if (PyInstance_Check(obj)) {
-        return Nuitka_String_AsString(((PyInstanceObject *)obj)->in_class->cl_name);
+        return _getStringAsCstrOrFallback(((PyInstanceObject *)obj)->in_class->cl_name, Py_TYPE(obj)->tp_name);
     } else if (PyClass_Check(obj)) {
-        return Nuitka_String_AsString(((PyClassObject *)obj)->cl_name);
+        return _getStringAsCstrOrFallback(((PyClassObject *)obj)->cl_name, Py_TYPE(obj)->tp_name);
     }
 #endif
     else if (PyCFunction_Check(obj)) {
@@ -289,7 +311,7 @@ char const *GET_CLASS_NAME(PyObject *class_object) {
     } else {
 #if PYTHON_VERSION < 0x300
         if (PyClass_Check(class_object)) {
-            return Nuitka_String_AsString(((PyClassObject *)class_object)->cl_name);
+            return _getStringAsCstrOrFallback(((PyClassObject *)class_object)->cl_name, "?");
         }
 #endif
 
@@ -302,10 +324,8 @@ char const *GET_CLASS_NAME(PyObject *class_object) {
 }
 
 char const *GET_INSTANCE_CLASS_NAME(PyThreadState *tstate, PyObject *instance) {
-    // TODO: Why not use our own attribute lookup here.
-    PyObject *class_object = PyObject_GetAttr(instance, const_str_plain___class__);
+    PyObject *class_object = LOOKUP_ATTRIBUTE(tstate, instance, const_str_plain___class__);
 
-    // Fallback to type as this cannot fail.
     if (class_object == NULL) {
         CLEAR_ERROR_OCCURRED(tstate);
 
