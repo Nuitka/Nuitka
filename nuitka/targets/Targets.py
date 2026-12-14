@@ -144,6 +144,10 @@ class TargetBase(object):
         # pylint: disable=unused-argument
         return None, None
 
+    def getModuleLinkerLibs(self):  # pylint: disable=no-self-use
+        """Return extra static link libraries needed by the target Python."""
+        return []
+
     def translateHostPathToTarget(self, host_path):  # pylint: disable=no-self-use
         """Translate a host path to a path usable by the target Python."""
         return host_path
@@ -276,6 +280,11 @@ def getTargetCouldUseStaticLibPython(python_debug, dll_mode):
         python_debug=python_debug,
         dll_mode=dll_mode,
     )
+
+
+def getTargetModuleLinkerLibs():
+    """Return extra static link libraries needed by the target Python."""
+    return _target_specification.getModuleLinkerLibs()
 
 
 def checkTargetPreconditions():

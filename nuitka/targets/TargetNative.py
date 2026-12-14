@@ -7,6 +7,9 @@ import ctypes
 import sys
 
 from nuitka.PythonVersions import getImportlibSubPackages
+from nuitka.PythonVersions import (
+    getModuleLinkerLibs as getNativeModuleLinkerLibs,
+)
 from nuitka.utils.StaticLibraries import (
     couldUseStaticLibPython as couldUseNativeStaticLibPython,
 )
@@ -86,6 +89,10 @@ class TargetNative(TargetBase):
             python_debug=python_debug,
             dll_mode=dll_mode,
         )
+
+    def getModuleLinkerLibs(self):
+        """Return extra static link libraries needed by the host Python."""
+        return getNativeModuleLinkerLibs()
 
     def evaluateCompileTimeExpression(self, expression, setup_code):
         """Evaluate an expression with the running Python."""

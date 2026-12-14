@@ -4,6 +4,7 @@
 """DLL dependency scan methods for POSIX (Linux, *BSD, MSYS2)."""
 
 import os
+import re
 import sys
 
 from nuitka.containers.OrderedSets import OrderedSet
@@ -32,6 +33,12 @@ _posix_windows_system_root = None
 
 # Cached ldd results.
 ldd_result_cache = {}
+
+# musl 'ldd' relocates binaries and reports unresolved symbols from the host
+# executable or other runtime-loaded modules, which it cannot know about.
+_musl_symbol_not_found_re = re.compile(
+    b"^Error relocating .+: [^: ]+: symbol not found$"
+)
 
 
 def _getPosixWindowsSystemRoot():
@@ -67,6 +74,36 @@ def _resolveOriginValue(rpath, origin):
     return rpath
 
 
+def _filterLddStderr(stderr):
+    """Filter 'ldd' stderr for known harmless messages.
+
+    Args:
+        stderr: Raw stderr output of the 'ldd' process.
+
+    Returns:
+        Tuple of the remaining stderr output and a flag indicating whether
+        unresolved symbol errors were filtered.
+    """
+    remaining_lines = []
+    had_symbol_not_found_errors = False
+
+    for line in stderr.splitlines():
+        if not line.strip():
+            continue
+
+        # This warning is harmless, the DLL is still analyzed.
+        if line.startswith(b"ldd: warning: you do not have execution permission for"):
+            continue
+
+        if _musl_symbol_not_found_re.match(line):
+            had_symbol_not_found_errors = True
+            continue
+
+        remaining_lines.append(line)
+
+    return b"\n".join(remaining_lines), had_symbol_not_found_errors
+
+
 def _runLddCommand(dll_filename, package_name, python_rpaths, original_dir):
     """Run 'ldd' with the package specific library path and check for failures.
 
@@ -97,16 +134,18 @@ def _runLddCommand(dll_filename, package_name, python_rpaths, original_dir):
         env=env,
     )
 
-    # This warning is harmless, the DLL is still analyzed.
-    stderr = b"\n".join(
-        line
-        for line in process_result.stderr.splitlines()
-        if not line.startswith(
-            b"ldd: warning: you do not have execution permission for"
-        )
+    stderr, had_symbol_not_found_errors = _filterLddStderr(process_result.stderr)
+
+    # musl's 'ldd' exits with 127 after printing the dependencies when
+    # relocations failed.
+    is_musl_symbol_not_found_failure = (
+        process_result.exit_code == 127
+        and had_symbol_not_found_errors
+        and not stderr
+        and process_result.stdout.strip() != b""
     )
 
-    if process_result.exit_code != 0:
+    if process_result.exit_code != 0 and not is_musl_symbol_not_found_failure:
         error_output = stderr or process_result.stdout
 
         if str is not bytes:

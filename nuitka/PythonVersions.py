@@ -529,6 +529,11 @@ def getModuleLinkerLibs():
                 if entry not in result:
                     result.append(entry)
 
+        # On musl (and some BSDs), gettext is provided by an external libintl
+        # rather than libc, so static libpython's _locale module needs '-lintl'.
+        if "-lintl" in (sysconfig.get_config_var("LIBS") or "").split():
+            result.append("intl")
+
         return result
 
 

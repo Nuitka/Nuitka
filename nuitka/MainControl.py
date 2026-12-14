@@ -155,7 +155,6 @@ from nuitka.PythonFlavors import (
 )
 from nuitka.PythonVersions import (
     freezeGc,
-    getModuleLinkerLibs,
     getPythonABI,
     getSupportedPythonVersions,
     isFreeThreadedPython,
@@ -166,6 +165,7 @@ from nuitka.PythonVersions import (
 )
 from nuitka.Serialization import ConstantAccessor
 from nuitka.targets.Targets import (
+    getTargetModuleLinkerLibs,
     getTargetPythonSconsOptions,
     getTargetSpecification,
     getTargetSystemStaticLibPythonPath,
@@ -906,7 +906,7 @@ def runSconsBackend():
     if abiflags:
         scons_options["abiflags"] = abiflags
 
-    link_module_libs = getModuleLinkerLibs()
+    link_module_libs = getTargetModuleLinkerLibs()
     if link_module_libs:
         scons_options["link_module_libs"] = ",".join(link_module_libs)
 
