@@ -527,8 +527,9 @@ static int _NuitkaUnicode_resize(PyObject **p_unicode, Py_ssize_t length) {
     }
 
     if (length == 0) {
-        Py_DECREF(*p_unicode);
-        *p_unicode = const_str_empty;
+        CHECK_OBJECT(const_str_empty);
+        Py_INCREF_IMMORTAL(const_str_empty);
+        Py_SETREF(*p_unicode, const_str_empty);
         return 0;
     }
 
@@ -684,6 +685,8 @@ static int _NuitkaUnicode_resize(PyObject **p_unicode, Py_ssize_t length) {
     }
 
     if (length == 0) {
+        CHECK_OBJECT(const_str_empty);
+        Py_INCREF_IMMORTAL(const_str_empty);
         Py_SETREF(*p_unicode, const_str_empty);
         return 0;
     }
@@ -729,6 +732,16 @@ PyObject *UNICODE_CONCAT(PyThreadState *tstate, PyObject *left, PyObject *right)
 
     Py_ssize_t left_len = PyUnicode_GET_LENGTH(left);
     Py_ssize_t right_len = PyUnicode_GET_LENGTH(right);
+
+    if (unlikely(left_len == 0)) {
+        Py_INCREF(right);
+        return right;
+    }
+    if (unlikely(right_len == 0)) {
+        Py_INCREF(left);
+        return left;
+    }
+
     if (left_len > PY_SSIZE_T_MAX - right_len) {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_OverflowError, "strings are too large to concat");
         return NULL;
@@ -762,8 +775,9 @@ bool UNICODE_APPEND(PyThreadState *tstate, PyObject **p_left, PyObject *right) {
         return true;
     }
 
-    if (right == const_str_empty)
+    if (right == const_str_empty) {
         return true;
+    }
 
     if (PyUnicode_READY(left) == -1 || PyUnicode_READY(right) == -1) {
         return false;
@@ -771,6 +785,15 @@ bool UNICODE_APPEND(PyThreadState *tstate, PyObject **p_left, PyObject *right) {
 
     Py_ssize_t left_len = PyUnicode_GET_LENGTH(left);
     Py_ssize_t right_len = PyUnicode_GET_LENGTH(right);
+
+    if (unlikely(right_len == 0)) {
+        return true;
+    }
+    if (unlikely(left_len == 0)) {
+        Py_INCREF(right);
+        Py_SETREF(*p_left, right);
+        return true;
+    }
 
     if (left_len > PY_SSIZE_T_MAX - right_len) {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_OverflowError, "strings are too large to concat");
@@ -1166,15 +1189,43 @@ PyObject *BUILTIN_UNICODE3(PyObject *value, PyObject *encoding, PyObject *errors
 
     if (encoding == NULL) {
         encoding_str = NULL;
-    } else if (Nuitka_String_Check(encoding)) {
-        encoding_str = Nuitka_String_AsString_Unchecked(encoding);
     }
 #if PYTHON_VERSION < 0x300
-    else if (PyUnicode_Check(encoding)) {
+    else if (Nuitka_String_Check(encoding)) {
+        encoding_str = Nuitka_String_AsString_Unchecked(encoding);
+
+        if (unlikely(strlen(encoding_str) != (size_t)PyString_GET_SIZE(encoding))) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("unicode() argument 2 must be string without null bytes, not %s",
+                                                 encoding);
+            return NULL;
+        }
+    } else if (PyUnicode_Check(encoding)) {
         PyObject *uarg2 = _PyUnicode_AsDefaultEncodedString(encoding, NULL);
-        CHECK_OBJECT(uarg2);
+        if (unlikely(uarg2 == NULL)) {
+            return NULL;
+        }
 
         encoding_str = Nuitka_String_AsString_Unchecked(uarg2);
+
+        if (unlikely(strlen(encoding_str) != (size_t)PyString_GET_SIZE(uarg2))) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("unicode() argument 2 must be string without null bytes, not %s",
+                                                 encoding);
+            return NULL;
+        }
+    }
+#else
+    else if (PyUnicode_Check(encoding)) {
+        Py_ssize_t encoding_size;
+        encoding_str = PyUnicode_AsUTF8AndSize(encoding, &encoding_size);
+
+        if (unlikely(encoding_str == NULL)) {
+            return NULL;
+        }
+
+        if (unlikely(strlen(encoding_str) != (size_t)encoding_size)) {
+            SET_CURRENT_EXCEPTION_TYPE0_STR(PyThreadState_GET(), PyExc_ValueError, "embedded null character");
+            return NULL;
+        }
     }
 #endif
     else {
@@ -1186,15 +1237,43 @@ PyObject *BUILTIN_UNICODE3(PyObject *value, PyObject *encoding, PyObject *errors
 
     if (errors == NULL) {
         errors_str = NULL;
-    } else if (Nuitka_String_Check(errors)) {
-        errors_str = Nuitka_String_AsString_Unchecked(errors);
     }
 #if PYTHON_VERSION < 0x300
-    else if (PyUnicode_Check(errors)) {
+    else if (Nuitka_String_Check(errors)) {
+        errors_str = Nuitka_String_AsString_Unchecked(errors);
+
+        if (unlikely(strlen(errors_str) != (size_t)PyString_GET_SIZE(errors))) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("unicode() argument 3 must be string without null bytes, not %s",
+                                                 errors);
+            return NULL;
+        }
+    } else if (PyUnicode_Check(errors)) {
         PyObject *uarg3 = _PyUnicode_AsDefaultEncodedString(errors, NULL);
-        CHECK_OBJECT(uarg3);
+        if (unlikely(uarg3 == NULL)) {
+            return NULL;
+        }
 
         errors_str = Nuitka_String_AsString_Unchecked(uarg3);
+
+        if (unlikely(strlen(errors_str) != (size_t)PyString_GET_SIZE(uarg3))) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT("unicode() argument 3 must be string without null bytes, not %s",
+                                                 errors);
+            return NULL;
+        }
+    }
+#else
+    else if (PyUnicode_Check(errors)) {
+        Py_ssize_t errors_size;
+        errors_str = PyUnicode_AsUTF8AndSize(errors, &errors_size);
+
+        if (unlikely(errors_str == NULL)) {
+            return NULL;
+        }
+
+        if (unlikely(strlen(errors_str) != (size_t)errors_size)) {
+            SET_CURRENT_EXCEPTION_TYPE0_STR(PyThreadState_GET(), PyExc_ValueError, "embedded null character");
+            return NULL;
+        }
     }
 #endif
     else {
