@@ -620,14 +620,12 @@ def addToPATH(env, dirname, prefix):
 
 
 def linkSystemLibrary(env, library_name):
-    """Link a system library, preferring the static variant if supported.
+    """Prefer static archives for executables to keep onefile bootstraps self-contained.
 
-    Notes:
-        The static variant is selected with the literal syntax of GNU linkers,
-        which keeps bootstrap binaries free from a runtime dependency on the
-        library.
+    System archives may contain code that is not position-independent and
+    cannot be linked into a shared object.
     """
-    if env.get("LIBLITERALPREFIX") == ":":
+    if env.exe_target and env.get("LIBLITERALPREFIX") == ":":
         env.Append(LIBS=[":lib%s.a" % library_name])
     else:
         env.Append(LIBS=[library_name])
