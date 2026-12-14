@@ -238,6 +238,30 @@ typeAliasInClassInFunction()
 print("Type alias in class using class namespace")
 
 
+class SkippedTypeAlias:
+    value = 42
+
+    if False:
+        type Alias = int
+
+
+assert SkippedTypeAlias.value == 42
+assert "Alias" not in vars(SkippedTypeAlias)
+assert "__classdictcell__" not in vars(SkippedTypeAlias)
+
+
+class SkippedAliasNamespace(metaclass=lambda name, bases, namespace: namespace):
+    if False:
+        type Alias = int
+
+
+assert "Alias" not in SkippedAliasNamespace
+assert (
+    SkippedAliasNamespace["__classdictcell__"].cell_contents["__qualname__"]
+    == "SkippedAliasNamespace"
+)
+
+
 class TypeAliasClassNamespace:
     type TA1 = dict[Shadowed]
 

@@ -2604,7 +2604,7 @@ ExpressionClassMappingVariableRefOrFallbackBase = (
 )
 
 
-class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
+class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassDictCellOptionalClassVariableMixin(
     ExpressionBase
 ):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
@@ -2617,6 +2617,7 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         bases,
         dict_arg,
         class_decl_dict,
+        class_dict_cell,
         class_variable,
         source_ref,
     ):
@@ -2640,6 +2641,11 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
 
         self.subnode_class_decl_dict = class_decl_dict
 
+        if class_dict_cell is not None:
+            class_dict_cell.parent = self
+
+        self.subnode_class_dict_cell = class_dict_cell
+
         self.class_variable = class_variable
 
         ExpressionBase.__init__(self, source_ref)
@@ -2650,12 +2656,22 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         }
 
     def getVisitableNodes(self):
+        if self.subnode_class_dict_cell is None:
+            return (
+                self.subnode_metaclass,
+                self.subnode_name,
+                self.subnode_bases,
+                self.subnode_dict_arg,
+                self.subnode_class_decl_dict,
+            )
+
         return (
             self.subnode_metaclass,
             self.subnode_name,
             self.subnode_bases,
             self.subnode_dict_arg,
             self.subnode_class_decl_dict,
+            self.subnode_class_dict_cell,
         )
 
     def getVisitableNodesNamed(self):
@@ -2665,6 +2681,7 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
             ("bases", self.subnode_bases),
             ("dict_arg", self.subnode_dict_arg),
             ("class_decl_dict", self.subnode_class_decl_dict),
+            ("class_dict_cell", self.subnode_class_dict_cell),
         )
 
     def replaceChild(self, old_node, new_node):
@@ -2708,6 +2725,15 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
 
             return
 
+        value = self.subnode_class_dict_cell
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_class_dict_cell = new_node
+
+            return
+
         raise AssertionError("Didn't find child", old_node, "in", self)
 
     def getCloneArgs(self):
@@ -2717,6 +2743,11 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
             "bases": self.subnode_bases.makeClone(),
             "dict_arg": self.subnode_dict_arg.makeClone(),
             "class_decl_dict": self.subnode_class_decl_dict.makeClone(),
+            "class_dict_cell": (
+                self.subnode_class_dict_cell.makeClone()
+                if self.subnode_class_dict_cell is not None
+                else None
+            ),
         }
 
         values.update(self.getDetails())
@@ -2736,6 +2767,9 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         del self.subnode_dict_arg
         self.subnode_class_decl_dict.finalize()
         del self.subnode_class_decl_dict
+        if self.subnode_class_dict_cell is not None:
+            self.subnode_class_dict_cell.finalize()
+        del self.subnode_class_dict_cell
 
     def computeExpressionRaw(self, trace_collection):
         for count, sub_expression in enumerate(self.getVisitableNodes()):
@@ -2779,11 +2813,13 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         self.subnode_bases.collectVariableAccesses(emit_variable)
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
         self.subnode_class_decl_dict.collectVariableAccesses(emit_variable)
+        subnode_class_dict_cell = self.subnode_class_dict_cell
+
+        if subnode_class_dict_cell is not None:
+            self.subnode_class_dict_cell.collectVariableAccesses(emit_variable)
 
 
-ExpressionCallMetaclassBase = (
-    _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin
-)
+ExpressionCallMetaclassBase = _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassDictCellOptionalClassVariableMixin
 
 
 class _ChildrenHavingNameReprValueAutoNoneOperationMixin(ExpressionBase):

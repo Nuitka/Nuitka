@@ -122,9 +122,61 @@ class ClassNamespaceAnnotation:
     annotation: ModuleLevel
 
 
+def testExposedClassCell():
+    cells = []
+
+    class Meta(type):
+        def __new__(mcls, name, bases, namespace):
+            assert namespace["__classdictcell__"].cell_contents is namespace
+            keys = list(namespace)
+            assert keys.index("__classdictcell__") < keys.index("__classcell__")
+            cells.append(namespace["__classcell__"])
+            return type.__new__(mcls, name, bases, namespace)
+
+    class Annotated(metaclass=Meta):
+        Alias = int
+        item: Alias
+
+        def getClass(self):
+            return __class__
+
+    assert cells[0].cell_contents is Annotated
+    cells[0].cell_contents = None
+    assert Annotated().getClass() is None
+    Annotated.Alias = str
+    assert Annotated.__annotations__ == {"item": str}
+
+
+testExposedClassCell()
+
+
+class MetaReturningBuiltin(type):
+    def __new__(mcls, name, bases, namespace):
+        mcls.annotate = staticmethod(namespace["__annotate_func__"])
+        return int
+
+
+class BuiltinClassAnnotation(metaclass=MetaReturningBuiltin):
+    Alias = int
+    item: Alias
+
+
+assert BuiltinClassAnnotation is int
+assert annotationlib.call_annotate_function(
+    MetaReturningBuiltin.annotate, annotationlib.Format.VALUE
+) == {"item": int}
+
+
 class MetaReturningNamespace(type):
     def __new__(mcls, name, bases, namespace):
         return namespace
+
+
+class ConstantAnnotation(metaclass=MetaReturningNamespace):
+    item: 42
+
+
+assert ConstantAnnotation["__classdictcell__"].cell_contents is ConstantAnnotation
 
 
 class NonTypeClassAnnotation(metaclass=MetaReturningNamespace):

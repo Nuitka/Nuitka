@@ -10,7 +10,6 @@ from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateChildExpressionsCode,
     generateExpressionCode,
-    withObjectCodeTemporaryAssignment,
 )
 from .LocalsDictCodes import assignDictOrMappingItem
 from .PgoCodes import checkPGOValueShape
@@ -37,26 +36,6 @@ def generateSelectMetaclassCode(to_name, expression, emit, context):
         emit=emit,
         context=context,
     )
-
-
-def generateClassDictFromClassCode(to_name, expression, emit, context):
-    class_declaration = getLocalVariableDeclaration(context, expression.variable, None)
-
-    with withObjectCodeTemporaryAssignment(
-        to_name, "class_dict_value", expression, emit, context
-    ) as value_name:
-        class_name, owns_reference = class_declaration.getCType().emitValueAccessCode(
-            value_name=class_declaration, emit=emit, context=context
-        )
-        if owns_reference:
-            context.addCleanupTempName(class_name)
-
-        emit("""\
-%(to_name)s = (PyObject *)(((PyTypeObject *)%(class_name)s)->tp_dict);
-CHECK_OBJECT(%(to_name)s);
-Py_INCREF(%(to_name)s);""" % {"to_name": value_name, "class_name": class_name})
-
-        context.addCleanupTempName(value_name)
 
 
 def generateBuiltinSuper1Code(to_name, expression, emit, context):
@@ -130,6 +109,39 @@ def generateTypeOperationPrepareCode(to_name, expression, emit, context):
     )
 
 
+def _generateClassCellAssignments(
+    expression, dict_name, class_dict_cell_name, emit, context
+):
+    if python_version >= 0x360 and expression.class_variable.isSharedTechnically():
+        class_cell = getLocalVariableDeclaration(
+            context, expression.class_variable, None
+        )
+        assert class_cell.c_type == "PyCellObject *"
+        class_cell_name = "(PyObject *)%s" % class_cell
+    else:
+        class_cell_name = None
+
+    # A custom namespace can observe the order of the two cell assignments.
+    for key, cell_name in (
+        ("__classdictcell__", class_dict_cell_name),
+        ("__classcell__", class_cell_name),
+    ):
+        if cell_name is None:
+            continue
+
+        assignDictOrMappingItem(
+            target_name=dict_name,
+            key_name=context.getConstantCode(constant=key),
+            value_name=cell_name,
+            is_dict_shape=expression.subnode_dict_arg.hasShapeDictionaryExact(),
+            may_raise=expression.mayRaiseExceptionOperation(),
+            emit=emit,
+            context=context,
+        )
+
+    return class_cell_name
+
+
 def generateCallMetaclassCode(to_name, expression, emit, context):
     (
         metaclass_name,
@@ -137,26 +149,16 @@ def generateCallMetaclassCode(to_name, expression, emit, context):
         bases_name,
         dict_name,
         class_decl_dict_name,
+        class_dict_cell_name,
     ) = generateChildExpressionsCode(expression=expression, emit=emit, context=context)
 
-    class_var_name = getLocalVariableDeclaration(
-        context, expression.class_variable, None
+    class_cell_name = _generateClassCellAssignments(
+        expression=expression,
+        dict_name=dict_name,
+        class_dict_cell_name=class_dict_cell_name,
+        emit=emit,
+        context=context,
     )
-
-    if python_version >= 0x360 and expression.class_variable.isSharedTechnically():
-        # In Python 3.6+, type.__new__ requires "__classcell__" to be populated in the class dictionary
-        # if there are methods capturing it. The class namespace can be a custom mapping from the
-        # "__prepare__" of the metaclass though, and then it has to be set via the mapping interface,
-        # just like the class body does it.
-        assignDictOrMappingItem(
-            target_name=dict_name,
-            key_name=context.getConstantCode(constant="__classcell__"),
-            value_name="(PyObject *)%s" % class_var_name,
-            is_dict_shape=expression.subnode_dict_arg.hasShapeDictionaryExact(),
-            may_raise=True,
-            emit=emit,
-            context=context,
-        )
 
     args_name = context.allocateTempName("metaclass_args")
     emit(
@@ -165,15 +167,22 @@ def generateCallMetaclassCode(to_name, expression, emit, context):
     )
     context.addCleanupTempName(args_name)
 
+    arg_names = (
+        "tstate",
+        metaclass_name,
+        args_name,
+        "NULL" if class_decl_dict_name is None else class_decl_dict_name,
+    )
+    if class_cell_name is None:
+        capi = "CALL_FUNCTION"
+    else:
+        capi = "CALL_METACLASS_WITH_CLASS_CELL"
+        arg_names += (class_cell_name,)
+
     getCAPIObjectCode(
         to_name=to_name,
-        capi="CALL_FUNCTION",
-        arg_names=(
-            "tstate",
-            metaclass_name,
-            args_name,
-            "NULL" if class_decl_dict_name is None else class_decl_dict_name,
-        ),
+        capi=capi,
+        arg_names=arg_names,
         may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         ref_count=1,

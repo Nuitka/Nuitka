@@ -124,6 +124,83 @@ assert DeadComprehensionClass.d2 == 0
 assert makeDeadComprehensionClass().x == 0
 
 
+def makeClassWithCell(meta):
+    class WithCell(metaclass=meta):
+        def who(self):
+            return __class__
+
+    return WithCell
+
+
+namespace = makeClassWithCell(lambda name, bases, ns: ns)
+try:
+    namespace["who"](None)
+except NameError:
+    pass
+else:
+    raise AssertionError("A namespace result must leave the class cell empty")
+
+
+def wrapClass(name, bases, ns):
+    return (type(name, bases, ns),)
+
+
+(wrapped_class,) = makeClassWithCell(wrapClass)
+assert wrapped_class().who() is wrapped_class
+
+
+def replaceClass(name, bases, ns):
+    type(name, bases, ns)
+    return int
+
+
+try:
+    raise KeyError("original")
+except KeyError as original:
+    try:
+        makeClassWithCell(replaceClass)
+    except TypeError as e:
+        assert "__class__ set to" in str(e)
+        assert e.__context__ is original
+    else:
+        raise AssertionError("Accepted a different class from the one in the cell")
+
+
+class BrokenClassRepr(type):
+    def __repr__(cls):
+        raise LookupError("class repr failed")
+
+
+def replaceClassWithBrokenRepr(name, bases, ns):
+    BrokenClassRepr(name, bases, ns)
+    return int
+
+
+try:
+    makeClassWithCell(replaceClassWithBrokenRepr)
+except (TypeError, LookupError) as e:
+    print("Class cell repr error:", type(e).__name__, e.args)
+else:
+    raise AssertionError("Accepted a different class with a broken repr")
+
+
+def dropCell(name, bases, ns):
+    del ns["__classcell__"]
+    return type(name, bases, ns)
+
+
+if sys.version_info < (3, 8):
+    fallback_class = makeClassWithCell(dropCell)
+    assert fallback_class().who() is fallback_class
+else:
+    try:
+        makeClassWithCell(dropCell)
+    except RuntimeError as e:
+        assert "__class__ not set" in str(e)
+    else:
+        raise AssertionError("Accepted a class without its class cell")
+
+
 def identityDecorator(func):
     func.marked = True
     return func

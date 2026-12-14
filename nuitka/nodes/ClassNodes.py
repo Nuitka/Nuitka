@@ -349,43 +349,6 @@ class ExpressionClassDictBody(  # pylint: disable=too-many-ancestors
         self._copyClassBodyQualnameSetup(result=result)
 
 
-class ExpressionClassDictFromClass(ExpressionBase):
-    """The dictionary of a created class for annotation scopes.
-
-    This is only for the case of the created object being a class, the rare
-    case of a metaclass returning something that is not a class, is handled
-    by using the prepared class namespace instead.
-    """
-
-    kind = "EXPRESSION_CLASS_DICT_FROM_CLASS"
-
-    __slots__ = ("variable",)
-
-    def __init__(self, variable, source_ref):
-        ExpressionBase.__init__(self, source_ref)
-
-        self.variable = variable
-
-    def finalize(self):
-        del self.parent
-        del self.variable
-
-    def getDetails(self):
-        return {
-            "variable": self.variable,
-        }
-
-    def setVariable(self, variable):
-        self.variable = variable
-
-    def computeExpressionRaw(self, trace_collection):
-        return self, None, None
-
-    @staticmethod
-    def mayRaiseException(exception_type):
-        return False
-
-
 class ExpressionSelectMetaclass(ChildrenExpressionSelectMetaclassMixin, ExpressionBase):
     kind = "EXPRESSION_SELECT_METACLASS"
 
@@ -489,7 +452,14 @@ class ExpressionBuiltinType3(ChildrenExpressionBuiltinType3Mixin, ExpressionBase
 class ExpressionCallMetaclass(ExpressionCallMetaclassBase):
     kind = "EXPRESSION_CALL_METACLASS"
 
-    named_children = ("metaclass", "name", "bases", "dict_arg", "class_decl_dict")
+    named_children = (
+        "metaclass",
+        "name",
+        "bases",
+        "dict_arg",
+        "class_decl_dict",
+        "class_dict_cell|optional",
+    )
     node_attributes = ("class_variable",)
 
     def getClassVariable(self):
@@ -499,10 +469,23 @@ class ExpressionCallMetaclass(ExpressionCallMetaclassBase):
         # pylint: disable=I0021,attribute-defined-outside-init
         self.class_variable = variable
 
-    def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
+    if python_version >= 0x360:
 
-        return self, None, None
+        def computeExpression(self, trace_collection):
+            if self.class_variable.shared_users:
+                # The metaclass may populate the cell even if it later raises.
+                trace_collection.markClosureVariableAsUnknown(self.class_variable)
+
+            trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
+    else:
+
+        def computeExpression(self, trace_collection):
+            trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
 
     @staticmethod
     def mayRaiseExceptionOperation():

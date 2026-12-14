@@ -78,7 +78,6 @@ from .ClassCodes import (
     generateBuiltinSuperCode,
     generateCallClassPrepareCode,
     generateCallMetaclassCode,
-    generateClassDictFromClassCode,
     generateSelectMetaclassCode,
     generateTypeOperationPrepareCode,
 )
@@ -1015,7 +1014,6 @@ addExpressionDispatchDict(
         "EXPRESSION_ASYNC_WAIT_EXIT": generateAsyncWaitCode,
         "EXPRESSION_ASYNC_ITER": generateAsyncIterCode,
         "EXPRESSION_ASYNC_NEXT": generateAsyncNextCode,
-        "EXPRESSION_CLASS_DICT_FROM_CLASS": generateClassDictFromClassCode,
         "EXPRESSION_SELECT_METACLASS": generateSelectMetaclassCode,
         "EXPRESSION_STRING_CONCATENATION": generateStringConcatenationCode,
         "EXPRESSION_BUILTIN_FORMAT": generateBuiltinFormatCode,

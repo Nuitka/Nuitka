@@ -369,6 +369,11 @@ extern python_init_proc default_tp_init_wrapper;
 extern PyObject *SELECT_METACLASS(PyThreadState *tstate, PyObject *metaclass, PyObject *bases);
 #endif
 
+#if PYTHON_VERSION >= 0x360
+extern PyObject *CALL_METACLASS_WITH_CLASS_CELL(PyThreadState *tstate, PyObject *metaclass, PyObject *args,
+                                                PyObject *kw, PyObject *cell);
+#endif
+
 #if PYTHON_VERSION >= 0x3a0
 extern PyObject *MATCH_CLASS_ARGS(PyThreadState *tstate, PyObject *matched, PyObject *matched_type,
                                   Py_ssize_t positional_count, PyObject **keywords, Py_ssize_t keywords_count);

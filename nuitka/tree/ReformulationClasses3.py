@@ -22,7 +22,6 @@ from nuitka.nodes.ClassNodes import (
     ExpressionCallClassPrepareKnownStartValueDictException,
     ExpressionCallClassPrepareKnownStartValueDictIgnored,
     ExpressionCallMetaclass,
-    ExpressionClassDictFromClass,
     ExpressionClassMappingBody,
     ExpressionSelectMetaclass,
 )
@@ -96,6 +95,7 @@ from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableNameNodes import StatementAssignmentVariableName
 from nuitka.nodes.VariableRefNodes import (
     ExpressionTempVariableRef,
+    ExpressionVariableCellRef,
     ExpressionVariableRef,
 )
 from nuitka.options.Experimental import isExperimental
@@ -326,10 +326,6 @@ def buildClassNode3(provider, node, source_ref):
 
     class_locals_scope.registerProvidedVariable(class_variable)
 
-    class_variable_ref = ExpressionVariableRef(
-        variable=class_variable, source_ref=source_ref
-    )
-
     # Conditional annotations, mirroring CPython, where annotations in
     # conditional blocks (e.g. under "if TYPE_CHECKING:") register an index at
     # runtime, and the annotation function only includes them if it was
@@ -551,12 +547,13 @@ def buildClassNode3(provider, node, source_ref):
             )
         )
 
-    if class_dict_creation_function.deferred_class_dict is not None:
+    class_dict_variable = class_dict_creation_function.deferred_class_dict
+    if class_dict_variable is not None:
         # Annotation scopes in the class body resolve names against the class
         # namespace, so capture it before code in the class body runs.
         statements.append(
             makeStatementAssignmentVariable(
-                variable=class_dict_creation_function.deferred_class_dict,
+                variable=class_dict_variable,
                 source=ExpressionClassDictRef(
                     locals_scope=locals_scope, source_ref=source_ref
                 ),
@@ -648,66 +645,48 @@ def buildClassNode3(provider, node, source_ref):
             )
         )
 
-    statements.append(
-        makeStatementAssignmentVariable(
-            variable=class_variable,
-            source=ExpressionCallMetaclass(
-                metaclass=ExpressionTempVariableRef(
-                    variable=tmp_metaclass, source_ref=source_ref
-                ),
-                name=makeConstantRefNode(
-                    constant=node.name,
-                    source_ref=source_ref,
-                    user_provided=True,
-                ),
-                bases=makeBasesRef(),
-                dict_arg=ExpressionLocalsDictRef(
-                    locals_scope=locals_scope, source_ref=source_ref
-                ),
-                class_decl_dict=ExpressionTempVariableRef(
-                    variable=tmp_class_decl_dict, source_ref=source_ref
-                ),
-                class_variable=class_variable,
-                source_ref=source_ref,
-            ),
-            source_ref=source_ref,
+    if class_dict_variable is not None:
+        # A separate operand keeps the namespace eligible for constant folding.
+        class_dict_cell = ExpressionVariableCellRef(
+            variable=class_dict_variable, source_ref=source_ref
         )
+    else:
+        class_dict_cell = None
+
+    class_result = ExpressionCallMetaclass(
+        metaclass=ExpressionTempVariableRef(
+            variable=tmp_metaclass, source_ref=source_ref
+        ),
+        name=makeConstantRefNode(
+            constant=node.name,
+            source_ref=source_ref,
+            user_provided=True,
+        ),
+        bases=makeBasesRef(),
+        dict_arg=ExpressionLocalsDictRef(
+            locals_scope=locals_scope, source_ref=source_ref
+        ),
+        class_decl_dict=ExpressionTempVariableRef(
+            variable=tmp_class_decl_dict, source_ref=source_ref
+        ),
+        class_dict_cell=class_dict_cell,
+        class_variable=class_variable,
+        source_ref=source_ref,
     )
 
-    if class_dict_creation_function.deferred_class_dict is not None:
-        # Deferred scopes are to resolve against the class dictionary, not
-        # the prepared namespace, once the class exists, but the metaclass
-        # may return something that is not a class, in which case the class
-        # namespace remains in use.
+    # Since Python 3.6 type.__new__ fills __classcell__. A metaclass can
+    # return an unrelated object without ever calling type.__new__.
+    if python_version < 0x360:
         statements.append(
-            makeStatementConditional(
-                condition=ExpressionTypeCheck(
-                    cls=ExpressionVariableRef(
-                        variable=class_variable, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                yes_branch=makeStatementAssignmentVariable(
-                    variable=class_dict_creation_function.deferred_class_dict,
-                    source=ExpressionClassDictFromClass(
-                        variable=class_variable, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                no_branch=makeStatementAssignmentVariable(
-                    variable=class_dict_creation_function.deferred_class_dict,
-                    source=ExpressionClassDictRef(
-                        locals_scope=locals_scope, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                source_ref=source_ref,
+            makeStatementAssignmentVariable(
+                variable=class_variable, source=class_result, source_ref=source_ref
             )
         )
+        class_result = ExpressionVariableRef(
+            variable=class_variable, source_ref=source_ref
+        )
 
-    statements.append(
-        StatementReturn(expression=class_variable_ref, source_ref=source_ref)
-    )
+    statements.append(StatementReturn(expression=class_result, source_ref=source_ref))
 
     body = makeStatementsSequenceFromStatement(
         statement=makeTryFinallyStatement(
