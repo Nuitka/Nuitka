@@ -37,13 +37,12 @@ Pick the closest existing option and follow it through all layers before writing
 ## 3. Verify
 
 - `bin/nuitka --help` shows the option with accurate text (check negated flags twice).
-- The option takes effect: compile a minimal program in `tests/scratch/` with and without it and
-  confirm the observable difference.
+- Compile a minimal program in `tests/scratch/<task>/` with and without the option. Use separate
+  output directories inside that folder and confirm the observable difference.
 - Add or extend a test under `tests/` (`NUITKA_EXTRA_OPTIONS` can vary flags for an existing case
   instead of duplicating it).
-- Run the autoformatter on touched files and the targeted checks from
-  `.agents/rules/verification.md`; option getters in `Options.py` are linted like other public
-  surfaces, so keep docstring types exact.
+- Follow the [verification procedure](../../references/verification.md) for formatting and targeted
+  checks. Keep option getter docstrings in `Options.py` accurate about return types.
 
 ## Pitfalls
 

@@ -38,8 +38,8 @@ modules).
    ```yaml
    - module-name: 'importer.module.name'
      implicit-imports:
-       depends:
-         - 'missing.module.name'
+       - depends:
+           - 'missing.module.name'
    ```
 
 2. **Format the config**: Run the autoformatter on the YAML file, which validates the schema and

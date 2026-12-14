@@ -69,12 +69,15 @@ git branch --set-upstream-to=<owner>/<branch> pr-<N>
 
 ## 5. Push back (updates the PR)
 
+Stop after local setup unless the user authorized a push. Confirm the current branch and the fork's
+head before updating the remote.
+
 ```bash
 git push <owner> HEAD:<branch>
 ```
 
-Use `git push --force <owner> HEAD:<branch>` only after a rebase. GitHub applies these commits to
-the open PR automatically.
+After a rebase, obtain explicit authorization for rewriting history and use a lease tied to the
+reviewed remote commit.
 
 ## 6. Reviewing: PRs must not auto-close issues
 
@@ -91,12 +94,8 @@ Reject/flag closing keywords such as:
 - the same with a colon (`Fixes: #N`), and any alternative spelling GitHub recognizes.
 
 Prefer a plain reference in the "Why was it initiated?" list, e.g. `- #N`, which links the issue
-without closing it. If the PR already uses a closing keyword, ask the contributor to change it, or
-edit the body yourself:
-
-```bash
-gh api -X PATCH repos/Nuitka/Nuitka/pulls/<N> -f body="$(cat fixed-body.md)"
-```
+without closing it. Report closing keywords and obtain authorization before editing a PR in
+`Nuitka/Nuitka`.
 
 ## Notes / pitfalls
 

@@ -1,6 +1,6 @@
 ---
 name: change-compiler-node
-description: Change a Nuitka compiler node, optimization value trace, or C code-generation helper. Use when modifying nuitka/nodes/, nuitka/optimizations/, nuitka/code_generation/, nuitka/c_types/, or their Jinja templates, or when fixing a miscompilation or crash in compiled code.
+description: Change a Nuitka compiler node, optimization value trace, or C code-generation helper. Use when modifying nuitka/nodes/, nuitka/optimizations/, nuitka/code_generation/, nuitka/c_types/, or their Jinja templates, or when implementing a compiler fix after diagnosis.
 ---
 
 # Change a Compiler Node or Code-Generation Helper
@@ -10,8 +10,8 @@ Most compiler changes span three layers that must agree exactly: the node and it
 (plus the C helper or Jinja template it calls). Work through them deliberately instead of editing
 one layer and hoping the others follow.
 
-The binding details live in `.agents/rules/compiler-invariants.md` (OOM modeling, exception
-alignment, borrowed-value protection, node design) and in the nested guidance of
+Read the [compiler contracts](../../references/compiler-invariants.md) for OOM modeling, exception
+alignment, borrowed-value protection and node design. Consult the local guidance in
 `nuitka/code_generation/AGENTS.md`, `nuitka/tools/specialize/AGENTS.md`, and
 `nuitka/build/AGENTS.md`. This skill is the sequence; those files are the contracts.
 
@@ -30,8 +30,8 @@ Before editing, locate every layer of the feature or bug by searching for the no
 
 ## 2. Classify exception behavior first
 
-Decide explicitly, per the OOM rule in `compiler-invariants.md`, whether the operation's failures
-are ignored (fixed-size/bounded allocation only) or modeled (runtime-sized allocation,
+Use the OOM rule in the compiler contracts to decide whether the operation's failures are ignored
+(fixed-size/bounded allocation only) or modeled (runtime-sized allocation,
 `MemoryError`/`OverflowError` possible). Then keep all three sides in exact bidirectional agreement:
 
 - Optimization annotates the exception exit if and only if the operation can raise the modeled
@@ -63,13 +63,14 @@ error branches.
 ## 5. Reproduce, then verify
 
 - For a bug: build an MRE first with the `create-mre` skill (oracle defined, scratch copy in
-  `tests/scratch/`, `--report=tests/scratch/compilation-report.xml`).
+  `tests/scratch/<task>/`, separate baseline and reduced outputs).
 - Find the nearest existing test (`tests/basics/`, `tests/programs/`, `tests/optimizations/`,
   `tests/syntax/`) and extend it, or add one alongside the change. Vary flags through
   `NUITKA_EXTRA_OPTIONS` instead of duplicating test files.
 - Run the affected test through `bin/nuitka`; for C-runtime or template changes, also compile/run a
   representative program and use `./bin/check-nuitka-with-clangd` on touched C files.
-- Finish with the targeted checks and final gate from `.agents/rules/verification.md`.
+- Finish with the targeted checks and final gate in the
+  [verification procedure](../../references/verification.md).
 
 ## Common pitfalls
 

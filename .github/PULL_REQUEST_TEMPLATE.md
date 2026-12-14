@@ -36,6 +36,9 @@ https://github.com/Nuitka/Nuitka/blob/develop/CONTRIBUTING.md
 
 ## 🤖 AI Generated Code Policy
 
+<!-- Leave Issue First and Verification unchecked until the submitter confirms each claim.
+Record automated results separately. Redact sensitive details from prompts and logs. -->
+
 - [ ] **Detection**: This PR contains AI generated code.
   - **Model/Provider**: \<model name and provider, e.g. V4pro / DeepSeek>
   - [ ] **Issue First**: I have created an issue explaining the problem *before* using AI to
