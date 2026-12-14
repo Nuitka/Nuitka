@@ -2222,7 +2222,7 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
     if isFedoraBasedLinux():
         env.Append(CCFLAGS=["-fPIC"])
 
-    # We use zlib for crc32 functionality
+    # Downstream packages (e.g. Debian) may omit the bundled zlib sources.
     zlib_inline_copy_dir = getInlineCopyFolderIfExists("zlib")
     if zlib_inline_copy_dir is not None:
         env.Append(
@@ -2231,8 +2231,6 @@ def setupCCompiler(env, pgo_mode, exe_target, onefile_compile):
             ],
         )
     else:
-        # Should only happen for official Debian packages, where the system
-        # zlib is linked statically instead.
         env.Append(CPPDEFINES=["_NUITKA_USE_SYSTEM_CRC32"])
 
         linkSystemLibrary(env=env, library_name="z")

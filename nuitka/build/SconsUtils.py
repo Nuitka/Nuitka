@@ -518,6 +518,7 @@ def createEnvironment(
     env.forced_stdout_path = getArgumentDefaulted("forced_stdout_path", None)
     env.forced_stderr_path = getArgumentDefaulted("forced_stderr_path", None)
     env.link_libraries = getArgumentList("link_libraries", "")
+    env.link_module_libs = getArgumentList("link_module_libs", "")
     env.full_names = getArgumentBool("full_names", False)
 
     env.build_definitions = {}

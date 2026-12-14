@@ -28,13 +28,7 @@ from nuitka.utils.FileOperations import (
     getNormalizedPathJoin,
     putTextFileContents,
 )
-from nuitka.utils.Json import loadJsonFromFilename
-from nuitka.utils.Utils import (
-    isAIX,
-    isDebianBasedLinux,
-    isFedoraBasedLinux,
-    isWin32OrPosixWindows,
-)
+from nuitka.utils.Utils import isAIX, isWin32OrPosixWindows
 
 from .SconsCompilerSettings import (
     createNuitkaSconsEnvironment,
@@ -42,23 +36,18 @@ from .SconsCompilerSettings import (
     setupCCompiler,
 )
 from .SconsControl import executeSconsBuild
-from .SconsPythonBuild import (
-    addPythonHaclLib,
-    addWin32PythonLib,
-    applyPythonBuildSettings,
-)
+from .SconsPythonBuild import applyPythonBuildSettings, getPythonLibPath
 from .SconsSourceIndex import getSourceFilenamesFromIndex
 from .SconsUtils import (
     createDefinitionsFile,
     getArgumentBool,
     getArgumentDefaulted,
     getArgumentInt,
-    getArgumentList,
     getArgumentRequired,
     makeResultPathFileSystemEncodable,
 )
 
-# spell-checker: ignore cflags,cppdefines,cpppath,libflags,libpath,linkflags
+# spell-checker: ignore cppdefines,cpppath,libflags,libpath,linkflags
 
 env = createNuitkaSconsEnvironment()
 
@@ -94,7 +83,6 @@ python_sysflag_isolated = getArgumentBool("python_sysflag_isolated", False)
 python_sysflag_gil = getArgumentInt("python_sysflag_gil", -1)
 
 file_reference_mode = getArgumentRequired("file_reference_mode")
-link_module_libs = getArgumentList("link_module_libs", "")
 
 reportCCompiler(env, "Backend", scons_logger.info)
 
@@ -117,130 +105,13 @@ if profile_mode:
 if env.trace_mode:
     env.Append(CPPDEFINES=["_NUITKA_TRACE"])
 
-applyPythonBuildSettings(env)
+applyPythonBuildSettings(env, link_dynamic_libpython=True)
 
 # TODO: This ought to be decided outside of scons and per flavor maybe.
 if env.static_libpython and (
     (os.name != "nt" and env.target_os != "Darwin") or env.monolithpy
 ):
     env.Append(CPPDEFINES=["_NUITKA_USE_UNEXPOSED_API"])
-
-link_module_libs = addPythonHaclLib(env, link_module_libs=link_module_libs)
-
-if env.target_os == "Win32":
-    if env.monolithpy:
-        link_data = loadJsonFromFilename(
-            os.path.join(env.python_prefix_external, "link.json")
-        )
-        env.Append(LIBS=link_data["libraries"])
-        env.Append(LIBPATH=link_data["library_dirs"])
-        for define, value in link_data["macros"]:
-            if value:
-                env.Append(CPPDEFINES=[define + "=" + value])
-            else:
-                env.Append(CPPDEFINES=[define])
-
-        if "link_flags" in link_data:
-            env.Append(LINKFLAGS=link_data["link_flags"])
-        if "compile_flags" in link_data:
-            env.Append(CFLAGS=link_data["compile_flags"])
-    elif env.gcc_mode and env.static_libpython:
-        env.Append(LIBS=[env.File(env.static_libpython)])
-    else:
-        addWin32PythonLib(env)
-elif env.exe_mode or env.dll_mode:
-    if env.self_compiled_python_uninstalled:
-        python_lib_path = env.python_prefix_external
-    else:
-        python_lib_path = os.path.join(env.python_prefix_external, "lib")
-
-    env.Append(LIBPATH=[python_lib_path])
-    env.Append(_LIBFLAGS=["-l" + lib_desc for lib_desc in link_module_libs])
-
-    if env.monolithpy:
-        link_data = loadJsonFromFilename(
-            os.path.join(env.python_prefix_external, "link.json")
-        )
-        assert link_data is not None
-
-        for lib in link_data["libraries"]:
-            # Need to prevent Scons from stripping .a from the passed in libs.
-            if lib.startswith(":") and lib.endswith(".a"):
-                env.Append(_LIBFLAGS=["-l" + lib])
-            elif os.path.isfile(lib):
-                env.Append(_LIBFLAGS=[lib])
-            else:
-                env.Append(LIBS=[lib])
-        env.Append(LIBPATH=link_data["library_dirs"])
-        for define, value in link_data["macros"]:
-            if value:
-                env.Append(CPPDEFINES=[define + "=" + value])
-            else:
-                env.Append(CPPDEFINES=[define])
-
-        if "link_flags" in link_data:
-            env.Append(LINKFLAGS=link_data["link_flags"])
-        if "compile_flags" in link_data:
-            env.Append(CFLAGS=link_data["compile_flags"])
-    elif env.static_libpython:
-        env.Append(LIBS=[env.File(env.static_libpython)])
-
-        # WASI Python keeps these as separate archives that must follow libpython.
-        if env.target_os == "WASI":
-            for wasi_lib_name in ("libmpdec.a", "libexpat.a"):
-                wasi_lib_path = getNormalizedPathJoin(
-                    env.python_prefix_external, "lib", wasi_lib_name
-                )
-
-                if os.path.exists(wasi_lib_path):
-                    env.Append(LIBS=[env.File(wasi_lib_path)])
-
-        # The linker won't succeed in searching for those for system Python of Debian
-        # compiled Pythons. Help that. spell-checker: ignore Xlinker,pthread,rdynamic
-        if env.python_prefix_external == "/usr" and isDebianBasedLinux():
-            env.Append(LIBS=["z", "m", "util", "pthread"])
-
-            if env.python_version >= (3,):
-                env.Append(LIBS=["expat"])
-
-            env.Append(LINKFLAGS=["-Xlinker", "-export-dynamic", "-rdynamic"])
-
-        if env.arch_python:
-            env.Append(LINKFLAGS=["-rdynamic"])
-    else:
-        # Fedora, Debian and Ubuntu distinguish the system libraries like this.
-        if (
-            env.python_debug
-            and env.python_prefix_external == "/usr"
-            and env.python_version < (3,)
-            and (isDebianBasedLinux() or isFedoraBasedLinux())
-        ):
-            env.Append(LIBS=["python" + env.python_abi_version + "_d"])
-        else:
-            env.Append(LIBS=["python" + env.python_abi_version])
-
-    if env.python_prefix_external != "/usr" and env.target_os == "Linux":
-        env.Append(LIBS=["dl", "pthread", "util", "rt", "m"])
-
-        if env.gcc_mode:
-            if env.clang_mode:
-                env.Append(LINKFLAGS=["-Wl,--export-dynamic"])
-            else:
-                env.Append(LINKFLAGS=["-export-dynamic"])
-
-    if env.onefile_mode and (env.target_os == "Linux" or "BSD" in env.target_os):
-        env.Append(LIBS=["pthread"])
-
-    # For NetBSD the rpath is required, on FreeBSD it's warned as unused, macOS
-    # and AIX don't have it, but some Python flavors like Standalone Python
-    # won't find it unless provided like this, so lets try to add this by
-    # default and remove OSes that give errors one by one.
-    if (
-        env.rpath_using_platform
-        and env.binary_format == "elf"
-        and env.target_os != "FreeBSD"
-    ):
-        env.Append(LINKFLAGS=["-Wl,-rpath=" + python_lib_path])
 
 if env.target_os == "Darwin":
     if env.module_mode or env.dll_mode:
@@ -288,13 +159,14 @@ if (
     and os.name != "nt"
     and (env.exe_mode or env.dll_mode)
 ):
-    # TODO: It would appear that this should be merged with above code that does
+    # TODO: It would appear that this should be merged with
+    # SconsPythonBuild._addPosixPythonLinkLibraries, which already does
     # env.Append(LINKFLAGS=["-Wl,-rpath=" + python_lib_path]) relatively
-    # unconditionally already.
+    # unconditionally.
     if env.standalone_mode:
         rpath = "$$ORIGIN"
     else:
-        rpath = python_lib_path
+        rpath = getPythonLibPath(env)
 
     env.Append(LINKFLAGS=["-Wl,-R,'%s'" % rpath])
 
