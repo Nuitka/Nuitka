@@ -130,6 +130,12 @@ def uncomp_delegator(it):
         yield from it
     except Exception as e:
         yield ("caught", type(e).__name__, e.args)
+
+def uncomp_suspended(error):
+    try:
+        raise error
+    except LookupError:
+        yield
 """,
     _uncomp_ns,
 )
@@ -149,6 +155,52 @@ try:
     g.throw(ValueError("boom"))
 except RuntimeError as e:
     print("Uncompiled yf bad attr throw:", type(e).__name__, e.args)
+
+
+def testCyclicContext():
+    def suspended(error):
+        try:
+            raise error
+        except LookupError:
+            yield
+
+    def delegating(error):
+        yield from _uncomp_ns["uncomp_suspended"](error)
+
+    for generate in (None, suspended, delegating):
+        for length in (1, 2, 6, 7):
+            handled = LookupError()
+            chain = [handled] + [RuntimeError() for _ in range(length - 1)]
+            for index in range(length - 1):
+                chain[index].__context__ = chain[index + 1]
+
+            for closes_cycle in (False, True):
+                raised = ValueError()
+                if generate is not None:
+                    generator = generate(handled)
+                    next(generator)
+
+                target = raised if closes_cycle else chain[length // 2]
+                chain[-1].__context__ = target
+                try:
+                    if generate is None:
+                        try:
+                            raise handled
+                        except LookupError:
+                            raise raised
+                    else:
+                        generator.throw(raised)
+                except ValueError as caught:
+                    assert caught is raised
+                    assert caught.__context__ is handled
+                    assert chain[-1].__context__ is (None if closes_cycle else target)
+                else:
+                    raise AssertionError("Exception lost")
+
+
+# Older CPython versions can loop forever on a pre-existing context cycle.
+if sys.version_info >= (3, 11):
+    testCyclicContext()
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

@@ -96,6 +96,61 @@ void SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_NICE(char const *format, PyObject *mis
     SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_TypeError, format, TYPE_NAME_DESC(mistyped));
 }
 
+#if PYTHON_VERSION >= 0x300
+static PyObject *Nuitka_Exception_NextContext(PyObject *current, PyObject *exception) {
+    PyBaseExceptionObject *base = _Nuitka_PyBaseExceptionObject_cast(current);
+    PyObject *next;
+
+    Py_BEGIN_CRITICAL_SECTION(current);
+    next = base->context;
+    if (next == exception) {
+        base->context = NULL;
+    } else {
+        Py_XINCREF(next);
+    }
+    Py_END_CRITICAL_SECTION();
+
+    if (next == exception) {
+        Py_DECREF(next);
+        return NULL;
+    }
+
+    return next;
+}
+
+void Nuitka_Exception_ChainContext(PyObject *exception, PyObject *handled) {
+    if (exception == handled) {
+        return;
+    }
+
+    // User-assigned __context__ links can already form a cycle. Brent's
+    // algorithm visits every link without allocating a set of exceptions.
+    PyObject *current = Nuitka_Exception_NextContext(handled, exception);
+    if (current != NULL) {
+        PyObject *checkpoint = Py_NewRef(handled);
+        size_t span = 1;
+        size_t remaining = 1;
+
+        while (current != NULL && current != checkpoint) {
+            if (--remaining == 0) {
+                Py_SETREF(checkpoint, Py_NewRef(current));
+                span *= 2;
+                remaining = span;
+            }
+
+            PyObject *next = Nuitka_Exception_NextContext(current, exception);
+            Py_DECREF(current);
+            current = next;
+        }
+
+        Py_XDECREF(current);
+        Py_DECREF(checkpoint);
+    }
+
+    Nuitka_Exception_SetContext(exception, handled);
+}
+#endif
+
 static PyObject *_Nuitka_Err_CreateException(PyThreadState *tstate, PyObject *exception_type, PyObject *value) {
     PyObject *exc;
 
