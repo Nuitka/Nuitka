@@ -34,9 +34,10 @@ without running the editing gate. Keep this list in sync with the public rules.
   (`NodeBase`, `ExpressionBase`, `StatementBase`). Specialized Python nodes/mixins come from
   `nuitka/tools/specialize/templates_python/*.py.j2` via `bin/generate-specialized-python-code`.
 - `nuitka/optimizations/`: fixed-point value-trace and type-shape optimization passes.
-- `nuitka/code_generation/` and `nuitka/c_types/`: lowering node trees into C code. Specialized C
-  helpers come from Jinja2 templates in `nuitka/code_generation/templates_c/*.c.j2` - never edit
-  generated C or Python files without updating the `.j2` template and running the generator.
+- `nuitka/code_generation/` and `nuitka/code_generation/c_types/`: lowering node trees into C code.
+  Specialized C helpers come from Jinja2 templates in `nuitka/code_generation/templates_c/*.c.j2` -
+  never edit generated C or Python files without updating the `.j2` template and running the
+  generator.
 - `nuitka/build/`: SCons build scripts (`Backend.scons`, `Onefile.scons`), `include/`, and
   `static_src/` C runtime.
 - `nuitka/plugins/standard/standard.nuitka-package.config.yml`: declarative package rules (implicit

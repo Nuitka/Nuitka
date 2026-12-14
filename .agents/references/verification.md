@@ -78,10 +78,12 @@ files by explicit path as part of the same step.
 ### Change-Type Verification Matrix
 
 Exercise the changed behavior and compare results with the baseline.
+[Audit new CPython API calls](#c-api-audit) even when the change is entirely in a Python code
+generator.
 
 | Change type                  | Additional verification                                                                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Python implementation change | Run the affected test, reproducer, or nearest repository test through `bin/nuitka`.                                                                           |
+| Python implementation change | [Compare with CPython](#comparing-with-cpython) for output parity. Use `bin/nuitka` directly for compiler-specific checks.                                    |
 | Developer tool               | Run the tool and a focused regression check for the changed behavior.                                                                                         |
 | C change                     | Run `check-nuitka-with-clangd --un-pushed --assume-yes-for-downloads` and compile/run a representative program exercising the changed helper or runtime path. |
 | Package config change        | Build a standalone MRE for the affected package and confirm the compiled binary imports/runs correctly.                                                       |
@@ -95,6 +97,34 @@ Exercise the changed behavior and compare results with the baseline.
   - All temporary test scripts, reproduction scripts, and their artifacts created during
     verification MUST be placed in `tests/scratch/<task>/`.
   - This directory is git-ignored and ensures the repository remains clean.
+
+### Comparing with CPython
+
+Prefer the existing suite runner or `bin/compare_with_cpython` for regression tests that compare
+compiled and interpreted behavior. It normalizes output and suppresses warnings by default. Avoid
+adding local warning filters or custom output cleanup to match those defaults. Use direct runs when
+the warning itself or the exact raw output is under test.
+
+For example, run a single success case with the target interpreter from the repository root. The two
+log options prevent the runner from writing logs beside the test.
+
+```sh
+python bin/compare_with_cpython tests/basics/ClassesTest36.py expect_success no_verbose_log no_inclusion_log --output-dir=tests/scratch/class-cell
+```
+
+### C API audit
+
+Before finishing, inspect added lines in C sources, headers, templates and C emitted from Python.
+Use `git diff -U0 <base> -- nuitka/` with the commit preceding the task as the base. Include any
+staged hunks and untracked files missing from that diff. Check each new CPython API call against the
+replacement table in `Developer_Manual.rst` and use the applicable Nuitka helper.
+
+When changing exception construction, raise the error inside an active `except` block and compare
+`__context__` with CPython. When replacing `PyErr_Format`, remember that the numbered
+`SET_CURRENT_EXCEPTION_TYPE0_FORMAT*` helpers take C strings. For Python 3 formats such as `%R` or
+`%S`, use `Nuitka_String_FromFormat` and handle callback failure before passing the message to an
+exception helper. Test with a raising `__repr__` or `__str__`. On Python 2 the helper maps to
+`PyString_FromFormat`, which does not support these object conversions.
 
 ## Independent review
 
@@ -127,9 +157,6 @@ unless the user asks for an edit. Omit proposals without supporting evidence.
 
 - **Bugs & Implementation:**
 
-  - When fixing bugs in C code, analyze the specific Nuitka internal C-API usage. Often Python C-API
-    has safer or more optimized replacements in Nuitka.
-  - Calls to Python C-API are slow and generally avoided in Nuitka where we can.
   - For file operations, prefer functions in `nuitka.utils.FileOperations` and add them if missing.
 
 - **Tests:**
@@ -146,8 +173,8 @@ unless the user asks for an edit. Omit proposals without supporting evidence.
 
 - **Execution:**
 
-  - Pass `--output-dir=tests/scratch/<task>/` and keep reports and logs there too. Use `bin/nuitka`
-    to execute Nuitka, avoiding the need to manually set `PYTHONPATH`.
+  - Pass `--output-dir=tests/scratch/<task>/` and keep reports and logs there too. For direct
+    compiler runs use `bin/nuitka` to avoid setting `PYTHONPATH` manually.
   - On Windows (`cmd` or PowerShell), `bin/nuitka` has no file extension and cannot be executed
     bare; always invoke `<python> bin\nuitka ...` (using `python` or the interpreter path in
     `.vscode\.python_alias_path`).

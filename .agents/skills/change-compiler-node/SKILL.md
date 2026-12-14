@@ -1,6 +1,6 @@
 ---
 name: change-compiler-node
-description: Change a Nuitka compiler node, optimization value trace, or C code-generation helper. Use when modifying nuitka/nodes/, nuitka/optimizations/, nuitka/code_generation/, nuitka/c_types/, or their Jinja templates, or when implementing a compiler fix after diagnosis.
+description: Change a Nuitka compiler node, optimization value trace, or C code-generation helper. Use when modifying nuitka/nodes/, nuitka/optimizations/, nuitka/code_generation/ (including c_types/), or their Jinja templates, or when implementing a compiler fix after diagnosis.
 ---
 
 # Change a Compiler Node or Code-Generation Helper
@@ -23,10 +23,21 @@ Before editing, locate every layer of the feature or bug by searching for the no
   `nuitka/specs/` when the operation is spec-driven).
 - Optimization handling: `computeExpression` overrides, `auto_compute_handling`, and
   `trace_collection.onExceptionRaiseExit(...)` calls in `nuitka/optimizations/`.
-- Code generation: the `get*Code` function in `nuitka/code_generation/` (and `c_types/` when the C
-  type descriptor changes).
+- Code generation: the `get*Code` function in `nuitka/code_generation/` and the relevant type
+  descriptor in `nuitka/code_generation/c_types/`.
 - C helper: `nuitka/build/static_src/` handwritten code, or a `templates_c/*.c.j2` template when the
   helper is generated.
+
+Before adding a branch to a caller, check whether you can extend an existing method on the node,
+variable or C type. For example, `emitValueAccessCode()` returns the value declaration and whether
+the bound result owns a reference. If an operation needs the cell itself, express that use in the
+node tree and trace it through `isSharedTechnically()` and `needsPyCell()`. Avoid inferring usage
+from a synthetic variable name.
+
+Resolve decisions that stay fixed during compilation once, outside frequently called optimizer and
+code generation methods. When only the Python version selects an implementation, prefer defining the
+method conditionally in the class body. For settings fixed by option parsing, reuse initialized
+compiler state such as `states.has_guaranteed_runtime_gil`.
 
 ## 2. Classify exception behavior first
 
@@ -50,6 +61,9 @@ after each earlier value. Variable writes/deletes/releases invalidate borrowed r
 releases belong in `getReleaseCode` / `DeferredReleaseCodes`, never as ad-hoc `Py_DECREF` after
 error branches.
 
+For shared mutable values, apply the
+[NoGIL checks](../../references/compiler-invariants.md#free-threaded-python-nogil).
+
 ## 4. Edit templates, not generated files
 
 - Generated C/Python helpers: edit the `.j2` template, then regenerate with
@@ -67,8 +81,10 @@ error branches.
 - Find the nearest existing test (`tests/basics/`, `tests/programs/`, `tests/optimizations/`,
   `tests/syntax/`) and extend it, or add one alongside the change. Vary flags through
   `NUITKA_EXTRA_OPTIONS` instead of duplicating test files.
-- Run the affected test through `bin/nuitka`; for C-runtime or template changes, also compile/run a
-  representative program and use `./bin/check-nuitka-with-clangd` on touched C files.
+- For output parity,
+  [compare with CPython](../../references/verification.md#comparing-with-cpython).
+- [Audit new CPython API calls](../../references/verification.md#c-api-audit) even when only the
+  Python generator changed. Exercise the generated path and run clangd on affected C files.
 - Finish with the targeted checks and final gate in the
   [verification procedure](../../references/verification.md).
 

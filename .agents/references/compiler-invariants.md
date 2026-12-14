@@ -66,6 +66,22 @@ overflow or exhaust memory:
 - Custom or deferred temporary releases belong inside `getReleaseCode` / `DeferredReleaseCodes`,
   never as ad-hoc `Py_DECREF` followed by extra cleanup or placed after error checks and branches.
 
+## Free-threaded Python (NoGIL)
+
+- Trace all readers and writers of a shared field, including inspection and error paths. Another
+  thread can replace or clear the value even without a Python callback. A borrowed pointer or an
+  atomic load alone does not keep the referent alive.
+- Use an existing strong-reference getter or acquire the reference under the same lock that protects
+  updates. Swap owned references under the lock and release displaced values after unlocking. A
+  finalizer can reenter the object.
+- Check the lifetime of a closure cell separately from its contents. An empty cell still needs
+  release on normal and exceptional exits. When changing cleanup, test a closure that escapes before
+  assignment. Put a weakly referenced marker in the cell, drop the closure and cell, collect garbage
+  and check that the marker is gone.
+- Exercise concurrent access and the ordinary GIL path. For a NoGIL run, verify that
+  `sys._is_gil_enabled()` is false in the process running the test after imports, including the
+  compiled program. A free-threaded build can run with the GIL enabled.
+
 ## C Runtime, Loader & Debug Contracts
 
 Follow `nuitka/build/AGENTS.md` for the C runtime, loader, hard-import, and debug-build contracts

@@ -23,6 +23,10 @@ avoidable detours. Keep proposals separate from defects and do not apply them au
 
 ## Report
 
+Name each independent reviewer and the model it used, even when the review found no issues. Use the
+agent or task name and the model name reported for that run. If the model name is unavailable, say
+so without guessing. If no independent review took place, explain why.
+
 Present a numbered list grouped by area. Give the location, impact, whether each finding is
 confirmed or suspected, and the smallest useful next step. Say when no issues were found. Wait for
 the user's selection before fixing anything. Treat selected fixes as a new editing task under the
