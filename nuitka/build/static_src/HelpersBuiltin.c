@@ -945,6 +945,12 @@ PyObject *BUILTIN_DELATTR(PyObject *obj, PyObject *attribute) {
 
 PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 #if PYTHON_VERSION < 0x300
+#if PYTHON_VERSION >= 0x270
+    if (unlikely(PyFloat_Check(base))) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "integer argument expected, got float");
+        return NULL;
+    }
+#endif
     long base_int = PyInt_AsLong(base);
 #else
     Py_ssize_t base_int = Nuitka_Number_AsSsize_t(base, NULL);
@@ -990,22 +996,35 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 #endif
 
 #if PYTHON_VERSION < 0x300
-    if (unlikely(!Nuitka_String_Check(value) && !PyUnicode_Check(value))) {
+#if LONG_MAX > INT_MAX
+    if (unlikely(base_int < INT_MIN || base_int > INT_MAX)) {
+        PyObject *base_obj = Nuitka_PyLong_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyInt_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    }
+#endif
+
+    if (PyString_Check(value)) {
+        char const *value_str = PyString_AS_STRING(value);
+        Py_ssize_t size = PyString_GET_SIZE(value);
+
+        if (size != 0 && strlen(value_str) == (size_t)size) {
+            return PyInt_FromString((char *)value_str, NULL, (int)base_int);
+        }
+
+        PyObject *base_obj = Nuitka_PyInt_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyInt_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    } else if (PyUnicode_Check(value)) {
+        return PyInt_FromUnicode(PyUnicode_AS_UNICODE(value), PyUnicode_GET_LENGTH(value), (int)base_int);
+    } else {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "int() can't convert non-string with explicit base");
         return NULL;
     }
-
-    char *value_str = Nuitka_String_AsString(value);
-    if (unlikely(value_str == NULL)) {
-        return NULL;
-    }
-
-    PyObject *result = PyInt_FromString(value_str, NULL, base_int);
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
-    return result;
 #else
     if (PyUnicode_Check(value)) {
         return PyLong_FromUnicodeObject(value, (int)base_int);
@@ -1045,6 +1064,12 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 
 #if PYTHON_VERSION < 0x300
 PyObject *BUILTIN_LONG2(PyThreadState *tstate, PyObject *value, PyObject *base) {
+#if PYTHON_VERSION >= 0x270
+    if (unlikely(PyFloat_Check(base))) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "integer argument expected, got float");
+        return NULL;
+    }
+#endif
     long base_int = PyInt_AsLong(base);
 
     if (unlikely(base_int == -1)) {
@@ -1053,22 +1078,35 @@ PyObject *BUILTIN_LONG2(PyThreadState *tstate, PyObject *value, PyObject *base) 
         }
     }
 
-    if (unlikely(!Nuitka_String_Check(value) && !PyUnicode_Check(value))) {
+#if LONG_MAX > INT_MAX
+    if (unlikely(base_int < INT_MIN || base_int > INT_MAX)) {
+        PyObject *base_obj = Nuitka_PyLong_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    }
+#endif
+
+    if (PyString_Check(value)) {
+        char const *value_str = PyString_AS_STRING(value);
+        Py_ssize_t size = PyString_GET_SIZE(value);
+
+        if (size != 0 && strlen(value_str) == (size_t)size) {
+            return PyLong_FromString((char *)value_str, NULL, (int)base_int);
+        }
+
+        PyObject *base_obj = Nuitka_PyInt_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    } else if (PyUnicode_Check(value)) {
+        return PyLong_FromUnicode(PyUnicode_AS_UNICODE(value), PyUnicode_GET_LENGTH(value), (int)base_int);
+    } else {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "long() can't convert non-string with explicit base");
         return NULL;
     }
-
-    char *value_str = Nuitka_String_AsString(value);
-    if (unlikely(value_str == NULL)) {
-        return NULL;
-    }
-
-    PyObject *result = PyLong_FromString(value_str, NULL, base_int);
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
-    return result;
 }
 #endif
 
