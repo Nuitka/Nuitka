@@ -70,6 +70,37 @@ print("Call simple class normal method:", SimpleClass(11).normal_method(1, 2))
 print("Call simple class static method:", SimpleClass(11).static_method())
 
 
+class ClassicClass:
+    pass
+
+
+instance = ClassicClass()
+
+print(instance.__class__.__name__)
+print(getattr(instance, "__class__").__name__)
+print(getattr(instance, "__" + "class__").__name__)
+print(hasattr(instance, "__class__"))
+print(hasattr(instance, "__dict__"))
+print(getattr(instance, "__dict__"))
+
+
+class Base(ClassicClass):
+    def method(self):
+        print("Base.method")
+
+
+# Python 2 checks the receiver of an unbound method even for classic classes.
+class Derived(ClassicClass):
+    def method(self):
+        Base.method(self)
+
+
+try:
+    Derived().method()
+except TypeError as exception:
+    print(exception)
+
+
 class MetaClass(type):
     def __init__(cls, name, bases, dictionary):
         print("MetaClass is called.")
