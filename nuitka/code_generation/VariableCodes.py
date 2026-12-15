@@ -222,14 +222,10 @@ def generateVariableReferenceCode(to_name, expression, emit, context):
                 user = user.provider
                 context = context.parent
 
-            if user.isCompiledPythonModule():
-                use_caching = False
-
-                if not context.isModuleVariableAccessorCaching(variable_name):
-                    if expression.getContainingLoopNode() is not None:
-                        use_caching = True
-            else:
-                use_caching = True
+            use_caching = not user.isCompiledPythonModule() or (
+                not context.isModuleVariableAccessorCaching(variable_name)
+                and expression.getContainingLoopNode() is not None
+            )
 
         getModuleVariableReferenceCode(
             to_name=to_name,
