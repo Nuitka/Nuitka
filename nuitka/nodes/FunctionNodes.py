@@ -298,7 +298,8 @@ class ExpressionFunctionBodyBase(
         self.taken.remove(variable)
         variable.removeVariableUser(self)
 
-        self.code_object.removeFreeVarname(variable.getName())
+        if not self.isExpressionOutlineFunctionBase():
+            self.code_object.removeFreeVarname(variable.getName())
 
     def removeModuleVariable(self, variable):
         assert variable.isModuleVariable()
@@ -443,11 +444,8 @@ class ExpressionFunctionBodyBase(
         # pylint: disable=no-self-use,unused-argument
         return None
 
-    def optimizeUnusedClosureVariables(self):
+    def optimizeUnusedClosureVariables(self, trace_collection):
         """Gets called once module is complete, to consider giving up on closure variables."""
-
-        # TODO: Use "self" in the future avoiding this uncertainty
-        assert self.trace_collection.owner is self
 
         for closure_variable in self.getClosureVariables():
             # Need to take closure of those either way
@@ -457,8 +455,8 @@ class ExpressionFunctionBodyBase(
             ):
                 continue
 
-            if closure_variable.hasEmptyTracesFor(self.trace_collection.owner):
-                self.trace_collection.signalChange(
+            if closure_variable.hasEmptyTracesFor(trace_collection.owner):
+                trace_collection.signalChange(
                     "var_usage",
                     self.source_ref,
                     message="Remove unused closure variable '%s'."

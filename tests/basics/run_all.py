@@ -95,7 +95,11 @@ def main():
             # class-scope inlined comprehensions that reference `__class__`,
             # see gh-114828, fixed in 3.12.3.
             if (3, 12, 0) <= python_version < (3, 12, 3):
-                if filename == "BuiltinSuperTest_3.py":
+                if filename in (
+                    "BuiltinSuperTest_3.py",
+                    "ClassesDeadComprehensionTest312.py",
+                    "ClassesTest36.py",
+                ):
                     reportSkip(
                         "CPython 3.12.0 through 3.12.2 cannot compile this, see gh-114828",
                         ".",

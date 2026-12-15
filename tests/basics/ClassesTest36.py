@@ -33,6 +33,97 @@ class ClassWithInitSubclassSuperChild(
         super().__init__()
 
 
+class ExplicitSuperParent:
+    def getValue(self):
+        return 42
+
+
+class ExplicitSuperChild(ExplicitSuperParent):
+    def getValue(self):
+        return super(ExplicitSuperChild, self).getValue()
+
+
+assert ExplicitSuperChild().getValue() == 42
+
+
+class MixedSuperChild(ExplicitSuperParent):
+    def getExplicitValue(self):
+        return super(MixedSuperChild, self).getValue()
+
+    def getZeroArgValue(self):
+        return super().getValue()
+
+
+assert MixedSuperChild().getExplicitValue() == 42
+assert MixedSuperChild().getZeroArgValue() == 42
+
+
+class DeadUserParent(object):
+    pass
+
+
+class DeadUserClass(DeadUserParent):
+    if False:
+
+        class Nested:
+            value = __class__
+
+    if False:
+
+        def deadSuper(self):
+            super()
+
+    if False:
+
+        def deadExplicitSuper(self):
+            super(DeadUserClass, self)
+
+
+class LiveNestedDeadUserClass(DeadUserParent):
+    class Nested:
+        if False:
+
+            value = __class__
+
+
+class LiveNestedClassCell(DeadUserParent):
+    class Nested:
+        if False:
+
+            value = __class__
+
+        def getClass(self):
+            return __class__
+
+
+assert LiveNestedClassCell.Nested().getClass() is LiveNestedClassCell.Nested
+
+
+class DeadComprehensionClass:
+    x = 0 and [__class__ for _ in (1,)]
+    y = 1 or [__class__ for _ in (1,)]
+    z = [__class__ for _ in (1,)] if False else 0
+    w = [__class__ for _ in (1,) if False]
+    d1 = 0 and {i: __class__ for i in (1,)}
+    d2 = 0 and {__class__ for i in (1,)}
+
+
+def makeDeadComprehensionClass():
+    class Inner:
+        x = 0 and [__class__ for _ in (1,)]
+
+    return Inner
+
+
+assert DeadComprehensionClass.x == 0
+assert DeadComprehensionClass.y == 1
+assert DeadComprehensionClass.z == 0
+assert DeadComprehensionClass.w == []
+assert DeadComprehensionClass.d1 == 0
+assert DeadComprehensionClass.d2 == 0
+assert makeDeadComprehensionClass().x == 0
+
+
 def identityDecorator(func):
     func.marked = True
     return func

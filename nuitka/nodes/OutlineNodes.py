@@ -435,13 +435,16 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
                 trace_collection.initVariableLate(variable)
                 need_removal.add(variable)
 
-        trace_collection.addOutlineFunction(self)
-
-        return self._computeOutlineBody(
+        result = self._computeOutlineBody(
             trace_collection=trace_collection,
             need_removal=need_removal,
             outline_description="Outline function",
         )
+
+        if result[0] is self:
+            trace_collection.addOutlineFunction(self)
+
+        return result
 
     def collectVariableAccesses(self, emit_variable):
         local_variable_values = self.getLocalsScope().local_variables.values()

@@ -635,6 +635,11 @@ class CompiledPythonModule(
                 for outline_body in outline_bodies:
                     markAsComplete(outline_body, body.trace_collection)
 
+                    if not scopes_were_incomplete:
+                        outline_body.optimizeUnusedClosureVariables(
+                            body.trace_collection
+                        )
+
             body.optimizeUnusedTempVariables()
 
         markEntryPointAsComplete(self)
@@ -650,7 +655,9 @@ class CompiledPythonModule(
             # Only remove closure variables when module variables were already
             # complete during this pass, otherwise usages may not be visible yet.
             if not scopes_were_incomplete:
-                function_body.optimizeUnusedClosureVariables()
+                function_body.optimizeUnusedClosureVariables(
+                    function_body.trace_collection
+                )
 
             function_body.optimizeVariableReleases()
 
