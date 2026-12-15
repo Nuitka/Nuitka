@@ -79,14 +79,18 @@ static void _createGlobalConstants(PyThreadState *tstate) {
 #endif
 
 #if _NUITKA_EXE_MODE || _NUITKA_DLL_MODE
+#if _NUITKA_STANDALONE_MODE
+    {
+        PyObject *sys_executable = getStandaloneSysExecutablePath(%(sys_executable)s);
+        Nuitka_SysSetObject("executable", sys_executable);
+        Py_DECREF(sys_executable);
+    }
+#else
     Nuitka_SysSetObject(
         "executable",
-#if !_NUITKA_STANDALONE_MODE
         %(sys_executable)s
-#else
-        getStandaloneSysExecutablePath(%(sys_executable)s)
-#endif
     );
+#endif
 
 #if !_NUITKA_STANDALONE_MODE
     Nuitka_SysSetObject(
@@ -160,12 +164,12 @@ static void _createGlobalConstants(PyThreadState *tstate) {
     PyObject *containing_directory = getContainingDirectoryObject(false);
 #if _NUITKA_STANDALONE_MODE
 #if !_NUITKA_ONEFILE_MODE
-    containing_directory = STRIP_DIRNAME(containing_directory);
+    Py_SETREF(containing_directory, STRIP_DIRNAME(containing_directory));
 #endif
 
 #if _NUITKA_MACOS_BUNDLE_MODE
-    containing_directory = STRIP_DIRNAME(containing_directory);
-    containing_directory = STRIP_DIRNAME(containing_directory);
+    Py_SETREF(containing_directory, STRIP_DIRNAME(containing_directory));
+    Py_SETREF(containing_directory, STRIP_DIRNAME(containing_directory));
 #endif
 #endif
 

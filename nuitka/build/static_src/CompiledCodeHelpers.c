@@ -1912,6 +1912,7 @@ PyObject *getBinaryFilenameObject(bool resolve_symlinks) {
 
     if (*binary_object_target != NULL) {
         CHECK_OBJECT(*binary_object_target);
+        Py_INCREF(*binary_object_target);
 
         return *binary_object_target;
     }
@@ -1954,6 +1955,7 @@ PyObject *getBinaryDirectoryObject(bool resolve_symlinks) {
 
     if (*binary_object_target != NULL) {
         CHECK_OBJECT(*binary_object_target);
+        Py_INCREF(*binary_object_target);
 
         return *binary_object_target;
     }
@@ -2067,7 +2069,10 @@ PyObject *getPythonProgramDirectoryObject(bool resolve_symlinks) {
 #if _NUITKA_EXE_MODE
     return getBinaryDirectoryObject(resolve_symlinks);
 #else
-    return getDllDirectoryObject();
+    PyObject *result = getDllDirectoryObject();
+    Py_INCREF(result);
+
+    return result;
 #endif
 }
 
@@ -2086,12 +2091,9 @@ PyObject *getContainingDirectoryObject(bool resolve_symlinks) {
 
 #if _NUITKA_STANDALONE_MODE
 PyObject *getStandaloneSysExecutablePath(PyObject *basename) {
-#if _NUITKA_EXE_MODE
-    PyObject *dir_name = getBinaryDirectoryObject(false);
-#else
-    PyObject *dir_name = getDllDirectoryObject();
-#endif
+    PyObject *dir_name = getPythonProgramDirectoryObject(false);
     PyObject *sys_executable = JOIN_PATH2(dir_name, basename);
+    Py_DECREF(dir_name);
 
     return sys_executable;
 }
@@ -2133,26 +2135,23 @@ void _initBuiltinModule(PyThreadState *tstate) {
     // Nuitka internals in "builtins" is undesirable, the proper API for this is
     // "__compiled__" instead.
     {
-#if _NUITKA_EXE_MODE
-        PyObject *nuitka_binary_dir = getBinaryDirectoryObject(true);
-#else
-        PyObject *nuitka_binary_dir = getDllDirectoryObject();
-#endif
+        PyObject *nuitka_binary_dir = getPythonProgramDirectoryObject(true);
         NUITKA_MAY_BE_UNUSED bool res =
             DICT_SET_ITEM_STRING(tstate, (PyObject *)dict_builtin, "__nuitka_binary_dir", nuitka_binary_dir);
         assert(res != false);
+        Py_DECREF(nuitka_binary_dir);
 
 #if _NUITKA_EXE_MODE || _NUITKA_ONEFILE_DLL_MODE
 #if _NUITKA_ONEFILE_DLL_MODE
         // In onefile DLL mode, the outer EXE is the one to use for child
         // process spawning, not the loaded DLL.
-        res = DICT_SET_ITEM_STRING(tstate, (PyObject *)dict_builtin, "__nuitka_binary_exe",
-                                   Nuitka_String_FromFilename(getBinaryPath()));
+        PyObject *nuitka_binary_exe = Nuitka_String_FromFilename(getBinaryPath());
 #else
-        res = DICT_SET_ITEM_STRING(tstate, (PyObject *)dict_builtin, "__nuitka_binary_exe",
-                                   getBinaryFilenameObject(true));
+        PyObject *nuitka_binary_exe = getBinaryFilenameObject(true);
 #endif
+        res = DICT_SET_ITEM_STRING(tstate, (PyObject *)dict_builtin, "__nuitka_binary_exe", nuitka_binary_exe);
         assert(res != false);
+        Py_DECREF(nuitka_binary_exe);
 #endif
     }
 #endif
