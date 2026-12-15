@@ -189,7 +189,7 @@ parser.add_option(
 
 parser.add_option(
     "--python-flag",
-    action="append",
+    action="append_comma",
     dest="python_flags",
     metavar="FLAG",
     default=[],
@@ -376,7 +376,7 @@ include_group = parser.add_option_group(
 
 include_group.add_option(
     "--include-package",
-    action="append",
+    action="append_shell_pattern",
     dest="include_packages",
     metavar="PACKAGE",
     default=[],
@@ -390,7 +390,7 @@ this "--nofollow-import-to=*.tests". Default empty.""",
 
 include_group.add_option(
     "--include-module",
-    action="append",
+    action="append_shell_pattern",
     dest="include_modules",
     metavar="MODULE",
     default=[],
@@ -402,7 +402,7 @@ it creates, and make it available for import by the code. Default empty.""",
 
 include_group.add_option(
     "--include-plugin-directory",
-    action="append",
+    action="append_shell_pattern",
     dest="include_extra",
     metavar="DIRECTORY",
     default=[],
@@ -417,7 +417,7 @@ be given multiple times. Default empty.""",
 
 include_group.add_option(
     "--include-plugin-files",
-    action="append",
+    action="append_shell_pattern",
     dest="include_extra_files",
     metavar="PATTERN",
     default=[],
@@ -471,7 +471,7 @@ Descend into all imported modules. Defaults to on in standalone mode, otherwise 
 
 follow_group.add_option(
     "--follow-import-to",
-    action="append",
+    action="append_shell_pattern",
     dest="follow_modules",
     metavar="MODULE_PATTERN",
     default=[],
@@ -482,7 +482,7 @@ multiple times. Default empty.""",
 
 follow_group.add_option(
     "--nofollow-import-to",
-    action="append",
+    action="append_shell_pattern",
     dest="follow_not_modules",
     metavar="MODULE_PATTERN",
     default=[],
@@ -608,7 +608,7 @@ data_group = parser.add_option_group("Data files")
 
 data_group.add_option(
     "--include-package-data",
-    action="append",
+    action="append_shell_pattern",
     dest="package_data",
     metavar="PACKAGE",
     default=[],
@@ -715,7 +715,7 @@ metadata_group = parser.add_option_group("Metadata support")
 
 metadata_group.add_option(
     "--include-distribution-metadata",
-    action="append",
+    action="append_shell_pattern",
     dest="include_distribution_metadata",
     metavar="DISTRIBUTION",
     default=[],
@@ -846,7 +846,7 @@ controlled with the environment variable 'NUITKA_UPDATE_CHECK'.""",
 
 warnings_group.add_option(
     "--nowarn-mnemonic",
-    action="append",
+    action="append_shell_pattern",
     dest="nowarn_mnemonics",
     metavar="MNEMONIC",
     default=[],
@@ -1192,7 +1192,7 @@ Defaults to off.""",
 
 output_group.add_option(
     "--dll-header-language",
-    action="append",
+    action="append_comma",
     dest="dll_header_languages",
     metavar="LANGUAGE_LIST",
     default=[],
@@ -2691,7 +2691,7 @@ plugin_group = parser.add_option_group("Plugin control")
 plugin_group.add_option(
     "--enable-plugins",
     "--plugin-enable",
-    action="append",
+    action="append_comma",
     dest="plugins_enabled",
     metavar="PLUGIN_NAME",
     default=[],
@@ -2703,7 +2703,7 @@ full list and exit. Default empty.""",
 plugin_group.add_option(
     "--disable-plugins",
     "--plugin-disable",
-    action="append",
+    action="append_comma",
     dest="plugins_disabled",
     metavar="PLUGIN_NAME",
     default=[],

@@ -105,6 +105,7 @@ from nuitka.utils.Utils import (
 from nuitka.Version import getCommercialVersion, getNuitkaVersion
 from nuitka.VersionCheck import getNuitkaUpdateStatusValue
 
+from .CommandLineOptionsTools import splitShellPattern
 from .Experimental import isExperimental
 from .OptionParsing import parseOptions, runSpecialCommandsFromOptions
 from .PathSpecs import checkPathSpec
@@ -296,23 +297,22 @@ def _normalizeDllHeaderLanguages(raw_values):
     result = OrderedSet()
 
     for raw_entry in raw_values:
-        for item in raw_entry.split(","):
-            normalized = item.strip().lower()
-            if not normalized:
-                continue
+        normalized = raw_entry.strip().lower()
+        if not normalized:
+            continue
 
-            if normalized == "none":
-                result.clear()
-            elif normalized in DLL_HEADER_LANGUAGES:
-                result.add(normalized)
-            else:
-                options_logger.sysexit(
-                    "Error, unsupported '--dll-header-language' value '%s', choose from %s, or 'none'."
-                    % (
-                        item.strip(),
-                        ", ".join("'%s'" % lang for lang in DLL_HEADER_LANGUAGES),
-                    )
+        if normalized == "none":
+            result.clear()
+        elif normalized in DLL_HEADER_LANGUAGES:
+            result.add(normalized)
+        else:
+            return options_logger.sysexit(
+                "Error, unsupported '--dll-header-language' value '%s', choose from %s, or 'none'."
+                % (
+                    raw_entry.strip(),
+                    ", ".join("'%s'" % lang for lang in DLL_HEADER_LANGUAGES),
                 )
+            )
 
     return tuple(result)
 
@@ -1859,16 +1859,12 @@ def shallFollowAllImports():
     return options.is_standalone or options.follow_all is True
 
 
-def _splitShellPattern(value):
-    return value.split(",") if "{" not in value else [value]
-
-
 def _getDataFileSrcPatterns(data_file_desc):
     if data_file_desc.count("=") == 1:
         src, dst = data_file_desc.split("=", 1)
 
         src_patterns = [
-            getUserInputNormalizedPath(pattern) for pattern in _splitShellPattern(src)
+            getUserInputNormalizedPath(pattern) for pattern in splitShellPattern(src)
         ]
     else:
         src, dst, pattern = data_file_desc.split("=", 2)
@@ -1876,72 +1872,45 @@ def _getDataFileSrcPatterns(data_file_desc):
 
         src_patterns = [
             getNormalizedPathJoin(src, getUserInputNormalizedPath(p))
-            for p in _splitShellPattern(pattern)
+            for p in splitShellPattern(pattern)
         ]
 
     return src, dst, src_patterns
 
 
-def splitShellPatterns(values):
-    result = []
-    for value in values:
-        result += _splitShellPattern(value)
-    return tuple(result)
-
-
 def getShallFollowInNoCase():
     """*list*, items of ``--nofollow-import-to=``"""
-    return sum([_splitShellPattern(x) for x in options.follow_not_modules], [])
+    return options.follow_not_modules
 
 
 def getShallFollowModules():
     """*list*, items of ``--follow-import-to=`` amended with what ``--include-module`` and ``--include-package`` got"""
-    return sum(
-        [
-            _splitShellPattern(x)
-            for x in options.follow_modules
-            + options.include_modules
-            + options.include_packages
-        ],
-        [],
-    )
+    return options.follow_modules + options.include_modules + options.include_packages
 
 
 def getShallFollowExtra():
     """*list*, items of ``--include-plugin-directory=``"""
-    return [
-        getUserInputNormalizedPath(p)
-        for x in options.include_extra
-        for p in _splitShellPattern(x)
-    ]
+    return [getUserInputNormalizedPath(p) for p in options.include_extra]
 
 
 def getShallFollowExtraFilePatterns():
     """*list*, items of ``--include-plugin-files=``"""
-    return [
-        getUserInputNormalizedPath(p)
-        for x in options.include_extra_files
-        for p in _splitShellPattern(x)
-    ]
+    return [getUserInputNormalizedPath(p) for p in options.include_extra_files]
 
 
 def getMustIncludeModules():
     """*OrderedSet*, items of ``--include-module=``"""
-    return OrderedSet(sum([_splitShellPattern(x) for x in options.include_modules], []))
+    return OrderedSet(options.include_modules)
 
 
 def getMustIncludePackages():
     """*OrderedSet*, items of ``--include-package=``"""
-    return OrderedSet(
-        sum([_splitShellPattern(x) for x in options.include_packages], [])
-    )
+    return OrderedSet(options.include_packages)
 
 
 def getShallIncludeDistributionMetadata():
     """*list*, items of ``--include-distribution-metadata=``"""
-    return sum(
-        [_splitShellPattern(x) for x in options.include_distribution_metadata], []
-    )
+    return options.include_distribution_metadata
 
 
 def getShallIncludePackageData():
@@ -1951,9 +1920,7 @@ def getShallIncludePackageData():
     """
     result = []
 
-    for package_data_pattern in sum(
-        [_splitShellPattern(x) for x in options.package_data], []
-    ):
+    for package_data_pattern in options.package_data:
         if ":" in package_data_pattern:
             package_name, filename_pattern = package_data_pattern.split(":", 1)
             # Empty equals None.
@@ -1963,7 +1930,7 @@ def getShallIncludePackageData():
             filename_pattern = None
 
         if not package_name:
-            options_logger.sysexit(
+            return options_logger.sysexit(
                 "Error, '--include-package-data' does not accept empty values as in '%s'."
                 % package_data_pattern
             )
@@ -3534,49 +3501,46 @@ def _getPythonFlags():
     if _python_flags is None:
         _python_flags = set()
 
-        for parts in options.python_flags:
-            for part in parts.split(","):
-                if part in ("-S", "nosite", "no_site"):
-                    _python_flags.add("no_site")
-                elif part in ("site",):
-                    if "no_site" in _python_flags:
-                        _python_flags.remove("no_site")
-                elif part in (
-                    "-R",
-                    "static_hashes",
-                    "norandomization",
-                    "no_randomization",
-                ):
-                    _python_flags.add("no_randomization")
-                elif part in ("-v", "trace_imports", "trace_import"):
-                    _python_flags.add("trace_imports")
-                elif part in ("no_warnings", "nowarnings"):
-                    _python_flags.add("no_warnings")
-                elif part in ("no_unraisable", "nounraisable"):
-                    _python_flags.add("no_unraisable")
-                elif part in ("-O", "no_asserts", "noasserts"):
-                    _python_flags.add("no_asserts")
-                elif part in ("no_docstrings", "nodocstrings"):
-                    _python_flags.add("no_docstrings")
-                elif part in ("-OO",):
-                    _python_flags.add("no_docstrings")
-                    _python_flags.add("no_asserts")
-                elif part in ("no_annotations", "noannotations"):
-                    _python_flags.add("no_annotations")
-                elif part in ("unbuffered", "-u"):
-                    _python_flags.add("unbuffered")
-                elif part in ("-m", "package_mode"):
-                    _python_flags.add("package_mode")
-                elif part in ("-I", "isolated"):
-                    _python_flags.add("isolated")
-                elif part in ("-B", "dont_write_bytecode", "dontwritebytecode"):
-                    _python_flags.add("dontwritebytecode")
-                elif part in ("-P", "safe_path"):
-                    _python_flags.add("safe_path")
-                else:
-                    return options_logger.sysexit(
-                        "Unsupported python flag '%s'." % part
-                    )
+        for part in options.python_flags:
+            if part in ("-S", "nosite", "no_site"):
+                _python_flags.add("no_site")
+            elif part in ("site",):
+                if "no_site" in _python_flags:
+                    _python_flags.remove("no_site")
+            elif part in (
+                "-R",
+                "static_hashes",
+                "norandomization",
+                "no_randomization",
+            ):
+                _python_flags.add("no_randomization")
+            elif part in ("-v", "trace_imports", "trace_import"):
+                _python_flags.add("trace_imports")
+            elif part in ("no_warnings", "nowarnings"):
+                _python_flags.add("no_warnings")
+            elif part in ("no_unraisable", "nounraisable"):
+                _python_flags.add("no_unraisable")
+            elif part in ("-O", "no_asserts", "noasserts"):
+                _python_flags.add("no_asserts")
+            elif part in ("no_docstrings", "nodocstrings"):
+                _python_flags.add("no_docstrings")
+            elif part in ("-OO",):
+                _python_flags.add("no_docstrings")
+                _python_flags.add("no_asserts")
+            elif part in ("no_annotations", "noannotations"):
+                _python_flags.add("no_annotations")
+            elif part in ("unbuffered", "-u"):
+                _python_flags.add("unbuffered")
+            elif part in ("-m", "package_mode"):
+                _python_flags.add("package_mode")
+            elif part in ("-I", "isolated"):
+                _python_flags.add("isolated")
+            elif part in ("-B", "dont_write_bytecode", "dontwritebytecode"):
+                _python_flags.add("dontwritebytecode")
+            elif part in ("-P", "safe_path"):
+                _python_flags.add("safe_path")
+            else:
+                return options_logger.sysexit("Unsupported python flag '%s'." % part)
 
     return _python_flags
 
@@ -3703,13 +3667,10 @@ def getPluginsEnabledUnrenamed():
         This is for plugins that replaced other plugins, and need to know
         which name was used to enable them.
     """
-    result = OrderedSet()
-
     if options:
-        for plugin_enabled in options.plugins_enabled:
-            result.update(plugin_enabled.split(","))
+        return tuple(OrderedSet(options.plugins_enabled))
 
-    return tuple(result)
+    return ()
 
 
 def getPluginsEnabled():
@@ -3739,10 +3700,7 @@ def getPluginsDisabled():
 
     if options:
         for plugin_disabled in options.plugins_disabled:
-            result.update(
-                getPluginNameConsideringRenames(plugin_name)
-                for plugin_name in plugin_disabled.split(",")
-            )
+            result.add(getPluginNameConsideringRenames(plugin_disabled))
 
     return tuple(result)
 
@@ -3922,13 +3880,9 @@ def getUserProvidedYamlFiles():
     return [getUserInputNormalizedPath(f) for f in options.user_yaml_files]
 
 
-def _getWarningMnemonicsDisabled():
-    return sum([_splitShellPattern(x) for x in options.nowarn_mnemonics], [])
-
-
 def shallDisplayWarningMnemonic(mnemonic):
     """*bool*, derived from ``--nowarn-mnemonic``"""
-    for pattern in _getWarningMnemonicsDisabled():
+    for pattern in options.nowarn_mnemonics:
         if fnmatch.fnmatch(mnemonic, pattern):
             return False
 
