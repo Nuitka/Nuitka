@@ -77,6 +77,9 @@ def convertFunctionCallToOutline(call_node):
             variable_translations.get(taken_variable, taken_variable)
         )
 
+    for variable in outline_body.taken:
+        variable.addVariableUser(outline_body)
+
     outline_body.setChildBody(clone)
 
     updateVariableUsage(

@@ -386,6 +386,9 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
         for taken_variable in self.taken:
             result.taken.add(variable_translations.get(taken_variable, taken_variable))
 
+        for variable in result.taken:
+            variable.addVariableUser(result)
+
         updateVariableUsage(
             provider=result,
             old_locals_scope=self.locals_scope,

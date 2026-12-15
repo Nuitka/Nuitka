@@ -49,7 +49,7 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
 
         self.version_number = 0
 
-        self.shared_users = False
+        self.shared_users = None
 
         self.traces = {}
 
@@ -60,8 +60,15 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         __del__ = counted_del()
 
     def finalize(self):
+        if self.shared_users is not None:
+            for user in self.shared_users:
+                user.unregisterVariableUser(self)
+
+        _variables_in_shared_scopes.discard(self)
+
         del self.writers
         del self.traces
+        del self.shared_users
         del self.owner
 
     def __repr__(self):
@@ -124,9 +131,15 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         return False
 
     def addVariableUser(self, user):
-        # Update the shared scopes flag.
         if user is not self.owner:
-            self.shared_users = True
+            user_entry_point = user.getEntryPoint()
+
+            if user_entry_point is not self.owner.getEntryPoint():
+                if self.shared_users is None:
+                    self.shared_users = set()
+
+                self.shared_users.add(user_entry_point)
+                user_entry_point.registerVariableUser(self)
 
             # These are not really scopes, just shared uses.
             if (
@@ -138,6 +151,19 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
                     return
 
             _variables_in_shared_scopes.add(self)
+
+    def removeVariableUser(self, user):
+        """Drop a user entry point and its reverse link from the shared set."""
+        if self.shared_users is not None:
+            user_entry_point = user.getEntryPoint()
+
+            if user_entry_point in self.shared_users:
+                self.shared_users.remove(user_entry_point)
+                user_entry_point.unregisterVariableUser(self)
+
+            if not self.shared_users:
+                self.shared_users = None
+                _variables_in_shared_scopes.discard(self)
 
     def isSharedTechnically(self):
         if not self.shared_users:

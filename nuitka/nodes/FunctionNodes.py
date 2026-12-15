@@ -85,6 +85,7 @@ class ExpressionFunctionBodyBase(
         "preserver_id",
         "flags",
         "needs_c_code",
+        "variable_user_variables",
     )
 
     if python_version >= 0x300:
@@ -116,6 +117,7 @@ class ExpressionFunctionBodyBase(
         self.flags = flags or None
 
         self.needs_c_code = False
+        self.variable_user_variables = None
 
         # Hack: This allows some APIs to work although this is not yet
         # officially a child yet. Important during building.
@@ -133,6 +135,44 @@ class ExpressionFunctionBodyBase(
         result["name"] += "_clone"
 
         return result
+
+    def finalize(self):
+        self.removeVariableUsers()
+        ChildrenExpressionFunctionBodyBaseMixin.finalize(self)
+
+    def registerVariableUser(self, variable):
+        if self.variable_user_variables is None:
+            self.variable_user_variables = set()
+
+        self.variable_user_variables.add(variable)
+
+    def unregisterVariableUser(self, variable):
+        if self.variable_user_variables is not None:
+            self.variable_user_variables.discard(variable)
+
+            if not self.variable_user_variables:
+                self.variable_user_variables = None
+
+    def removeVariableUsers(self):
+        if self.variable_user_variables is not None:
+            for variable in tuple(self.variable_user_variables):
+                variable.removeVariableUser(self)
+
+            self.variable_user_variables = None
+
+    def updateTakenVariablesTranslations(self, variable_translations):
+        old_taken = self.taken
+        new_taken = set(
+            variable_translations.get(variable, variable) for variable in old_taken
+        )
+
+        for variable in old_taken - new_taken:
+            variable.removeVariableUser(self)
+
+        self.taken = new_taken
+
+        for variable in new_taken:
+            variable.addVariableUser(self)
 
     @staticmethod
     def isExpressionFunctionBodyBase():
@@ -256,6 +296,7 @@ class ExpressionFunctionBodyBase(
         self.locals_scope.unregisterClosureVariable(variable)
 
         self.taken.remove(variable)
+        variable.removeVariableUser(self)
 
         self.code_object.removeFreeVarname(variable.getName())
 
@@ -263,6 +304,7 @@ class ExpressionFunctionBodyBase(
         assert variable.isModuleVariable()
 
         self.taken.remove(variable)
+        variable.removeVariableUser(self)
 
     def hasClosureVariable(self, variable):
         return variable in self.taken
@@ -959,6 +1001,9 @@ def _makeFunctionBodyClone(
     for variable in function_body.taken:
         result.taken.add(all_variable_translations.get(variable, variable))
 
+    for variable in result.taken:
+        variable.addVariableUser(result)
+
     if python_version >= 0x300:
         result.qualname_setup = function_body.qualname_setup
 
@@ -1072,10 +1117,7 @@ def _updateFunctionBodyInPlace(
             for variable in function_body.auto_release
         )
 
-    function_body.taken = set(
-        variable_translations.get(variable, variable)
-        for variable in function_body.taken
-    )
+    function_body.updateTakenVariablesTranslations(variable_translations)
 
     if function_body.locals_scope is not None:
         function_body.locals_scope.translateClosureVariables(variable_translations)
@@ -1136,10 +1178,8 @@ class _FunctionBodyRefCloneVisitor(VisitorNoopMixin):
 
     def onEnterNode(self, node):
         if node.isExpressionFunctionBodyBase():
-            node.taken = set(
-                self.variable_translations.get(variable, variable)
-                for variable in node.taken
-            )
+            node.updateTakenVariablesTranslations(self.variable_translations)
+
             if node.locals_scope is not None:
                 node.locals_scope.translateClosureVariables(self.variable_translations)
         elif node.isStatementsFrame():
