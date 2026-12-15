@@ -1,9 +1,9 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Tests for coroutine throw() and cancel/await bridge handling.
+"""Tests for generator and coroutine close(), throw() and delegation.
 
-Also covers the ordering of special method lookups in "async with" statements.
+Also covers cancellation across await and special method lookup order in "async with".
 """
 
 import asyncio
@@ -197,6 +197,153 @@ print("Coroutine state after close is", inspect.getcoroutinestate(coro))
 coro.close()
 print("Closed again without trouble")
 
+
+def testDelegationInspection():
+    def checkRunning(where, expected):
+        assert inspect.getgeneratorstate(outer) == inspect.GEN_RUNNING
+        assert outer.gi_running
+        assert outer.gi_yieldfrom is expected, where
+        calls.append(where)
+
+    class Iterable:
+        def __iter__(self):
+            checkRunning("iter", None)
+            return delegate
+
+    class Delegate:
+        def __next__(self):
+            checkRunning("next", None)
+            return 1
+
+        def throw(self, *args):
+            checkRunning("throw", visible_during_exception)
+            return 2
+
+        def close(self):
+            checkRunning("close", visible_during_exception)
+
+    def generate():
+        yield from Iterable()
+
+    delegate = Delegate()
+    visible_during_exception = delegate if sys.version_info < (3, 13) else None
+    for throw_exit in (False, True):
+        calls = []
+        outer = generate()
+        assert inspect.getgeneratorstate(outer) == inspect.GEN_CREATED
+        assert outer.gi_yieldfrom is None
+        first = next(outer)
+        assert first == 1
+        assert inspect.getgeneratorstate(outer) == inspect.GEN_SUSPENDED
+        assert outer.gi_yieldfrom is delegate
+        second = outer.throw(KeyError())
+        assert second == 2
+        assert inspect.getgeneratorstate(outer) == inspect.GEN_SUSPENDED
+        assert outer.gi_yieldfrom is delegate
+        if throw_exit:
+            error = GeneratorExit()
+            try:
+                outer.throw(error)
+            except GeneratorExit as caught:
+                assert caught is error
+            else:
+                raise AssertionError("GeneratorExit did not propagate")
+        else:
+            outer.close()
+        assert calls == ["iter", "next", "throw", "close"]
+        assert inspect.getgeneratorstate(outer) == inspect.GEN_CLOSED
+        assert outer.gi_yieldfrom is None
+        assert not outer.gi_running
+
+
+testDelegationInspection()
+
+
+def testReentrantThrow():
+    def generate():
+        for value in (123, KeyError()):
+            try:
+                generator.throw(value)
+            except (TypeError, ValueError) as error:
+                errors.append(type(error))
+        yield 1
+
+    errors = []
+    generator = generate()
+    items = list(generator)
+    assert items == [1]
+    assert errors == [
+        ValueError if sys.version_info >= (3, 15) else TypeError,
+        ValueError,
+    ]
+
+
+testReentrantThrow()
+
+
+def gen_return():
+    try:
+        yield
+    except GeneratorExit:
+        return "closed"
+
+
+def gen_none():
+    try:
+        yield
+    except GeneratorExit:
+        pass
+
+
+g = gen_return()
+next(g)
+print("Generator close return:", repr(g.close()))
+
+g = gen_none()
+next(g)
+print("Generator close none:", repr(g.close()))
+
+g = gen_return()
+print("Generator close unstarted:", repr(g.close()))
+
+g = gen_return()
+next(g)
+try:
+    next(g)
+except StopIteration:
+    pass
+print("Generator close exhausted:", repr(g.close()))
+
+
+class Suspend:
+    """Awaitable that gives control back to the caller of the coroutine."""
+
+    def __await__(self):
+        yield None
+
+
+async def coro_return():
+    try:
+        await Suspend()
+    except GeneratorExit:
+        return "closed"
+
+
+async def coro_none():
+    try:
+        await Suspend()
+    except GeneratorExit:
+        pass
+
+
+for factory in (coro_return, coro_none):
+    coro = factory()
+    coro.send(None)
+    print("Coroutine close %s:" % factory.__name__, repr(coro.close()))
+
+coro = coro_return()
+print("Coroutine close unstarted:", repr(coro.close()))
+
 print("Class body reads local assigned later in coroutine:")
 
 
@@ -217,13 +364,6 @@ print("Coroutine exception state:")
 
 def current_exception():
     return sys.exc_info()[1]
-
-
-class Suspend:
-    """Awaitable that gives control back to the caller of the coroutine."""
-
-    def __await__(self):
-        yield None
 
 
 async def coro_context():

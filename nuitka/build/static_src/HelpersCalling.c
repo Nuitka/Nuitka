@@ -267,8 +267,6 @@ static char const *_getStringAsCstrOrFallback(PyObject *name_obj, char const *fa
 char const *GET_CALLABLE_NAME(PyObject *obj) {
     if (Nuitka_Function_Check(obj)) {
         return _getStringAsCstrOrFallback(Nuitka_Function_GetName(obj), Py_TYPE(obj)->tp_name);
-    } else if (Nuitka_Generator_Check(obj)) {
-        return _getStringAsCstrOrFallback(Nuitka_Generator_GetName(obj), Py_TYPE(obj)->tp_name);
     } else if (PyMethod_Check(obj)) {
         return GET_CALLABLE_NAME(PyMethod_GET_FUNCTION(obj));
     } else if (PyFunction_Check(obj)) {

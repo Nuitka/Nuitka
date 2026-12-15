@@ -202,7 +202,7 @@ return NULL;
         }
     else:
         yield_code = """\
-generator->m_yield_from = %(yield_from)s;
+Nuitka_Generator_SwapYieldFrom(generator, %(yield_from)s);
 return NULL;
 """ % {"yield_from": value_name}
 

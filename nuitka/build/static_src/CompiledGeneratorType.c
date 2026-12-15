@@ -29,18 +29,20 @@ int count_released_Nuitka_Generator_Type;
 // all the quirks necessary to get those working.
 #include "CompiledGeneratorTypeUncompiledIntegration.c"
 
-// Debugging output tools
 #if _DEBUG_GENERATOR
 NUITKA_MAY_BE_UNUSED static void _PRINT_GENERATOR_STATUS(char const *descriptor, char const *context,
                                                          struct Nuitka_GeneratorObject *generator) {
     char const *status;
 
-    switch (generator->m_status) {
+    switch (Nuitka_Generator_GetState(generator)) {
     case status_Finished:
         status = "(finished)";
         break;
-    case status_Running:
+    case status_Executing:
         status = "(running)";
+        break;
+    case status_Running:
+        status = "(suspended)";
         break;
     case status_Unused:
         status = "(unused)";
@@ -96,8 +98,39 @@ static void Nuitka_MarkGeneratorAsFinished(struct Nuitka_GeneratorObject *genera
 #endif
 }
 
+static void Nuitka_Generator_SetExecutingError(PyThreadState *tstate) {
+    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "generator already executing");
+}
+
+#ifdef Py_GIL_DISABLED
+// A CPython critical section can be suspended while the generator runs Python code.
+static uint8_t Nuitka_Generator_TryEnter(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
+    uint8_t state = Nuitka_Generator_GetState(generator);
+    for (;;) {
+        if (state == status_Finished) {
+            return status_Finished;
+        }
+        if (unlikely(state == status_Executing)) {
+            Nuitka_Generator_SetExecutingError(tstate);
+            return status_Executing;
+        }
+
+        if (_Py_atomic_compare_exchange_uint8(&generator->m_resume_state, &state, status_Executing)) {
+            assert(state == generator->m_status);
+            return state;
+        }
+    }
+}
+
+static void Nuitka_Generator_Leave(struct Nuitka_GeneratorObject *generator) {
+    FT_ATOMIC_STORE_UINT8(generator->m_resume_state, generator->m_status);
+}
+#endif
+
 static void Nuitka_MarkGeneratorAsRunning(struct Nuitka_GeneratorObject *generator) {
+#ifndef Py_GIL_DISABLED
     generator->m_running = 1;
+#endif
 
     if (generator->m_frame) {
         Nuitka_Frame_MarkAsExecuting(generator->m_frame);
@@ -105,11 +138,21 @@ static void Nuitka_MarkGeneratorAsRunning(struct Nuitka_GeneratorObject *generat
 }
 
 static void Nuitka_MarkGeneratorAsNotRunning(struct Nuitka_GeneratorObject *generator) {
+#ifndef Py_GIL_DISABLED
     generator->m_running = 0;
+#endif
 
     if (generator->m_frame) {
         Nuitka_Frame_MarkAsNotExecuting(generator->m_frame);
     }
+}
+
+static PyObject *Nuitka_Generator_GetNameRef(PyObject *self, PyObject *const *field) {
+    PyObject *result;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    result = Py_NewRef(*field);
+    Py_END_CRITICAL_SECTION();
+    return result;
 }
 
 static PyObject *Nuitka_Generator_tp_repr(PyObject *self) {
@@ -121,6 +164,11 @@ static PyObject *Nuitka_Generator_tp_repr(PyObject *self) {
 #elif PYTHON_VERSION < 0x350
     return Nuitka_String_FromFormat("<compiled_generator object %U at %p>", generator->m_name, generator);
 
+#elif defined(Py_GIL_DISABLED)
+    PyObject *qualname = Nuitka_Generator_GetNameRef(self, &generator->m_qualname);
+    PyObject *result = Nuitka_String_FromFormat("<compiled_generator object %U at %p>", qualname, generator);
+    Py_DECREF(qualname);
+    return result;
 #else
     return Nuitka_String_FromFormat("<compiled_generator object %U at %p>", generator->m_qualname, generator);
 #endif
@@ -366,10 +414,15 @@ static PyObject *_Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nu
     struct Nuitka_ExceptionPreservationItem exception_state;
     FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
 
-    // Exception, was thrown into us, need to send that to sub-generator.
     if (HAS_EXCEPTION_STATE(&exception_state)) {
-        // Passing ownership of exception fetch to it.
+#if PYTHON_VERSION < 0x3d0
+        // Before 3.13, gi_yieldfrom exposes the delegate during close and throw.
+        generator->m_yield_from = yield_from;
+#endif
         retval = _Nuitka_YieldFromPassExceptionTo(tstate, yield_from, &exception_state);
+#if PYTHON_VERSION < 0x3d0
+        generator->m_yield_from = NULL;
+#endif
 
         // TODO: This wants to look at retval most definitely, send_value is going to be NULL.
         if (unlikely(send_value == NULL)) {
@@ -432,13 +485,10 @@ static PyObject *Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nui
     CHECK_OBJECT_X(send_value);
 
 #if 0x300 <= PYTHON_VERSION && PYTHON_VERSION < 0x370
-    PyObject *yield_from = generator->m_yield_from;
+    PyObject *yield_from = Nuitka_Generator_SwapYieldFrom(generator, NULL);
     bool preserve_exception = generator->m_yield_from_exception_preserving;
 
     CHECK_OBJECT(yield_from);
-
-    // Need to make it unaccessible while using it.
-    generator->m_yield_from = NULL;
 
     if (preserve_exception) {
         SAVE_GENERATOR_EXCEPTION(tstate, generator);
@@ -455,7 +505,7 @@ static PyObject *Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nui
             RESTORE_AND_CLEAR_GENERATOR_EXCEPTION(tstate, generator);
         }
 
-        generator->m_yield_from = yield_from;
+        Nuitka_Generator_SwapYieldFrom(generator, yield_from);
 
         return yielded;
     }
@@ -478,11 +528,8 @@ static PyObject *Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nui
 
     return yielded;
 #else
-    PyObject *yield_from = generator->m_yield_from;
+    PyObject *yield_from = Nuitka_Generator_SwapYieldFrom(generator, NULL);
     CHECK_OBJECT(yield_from);
-
-    // Need to make it unaccessible while using it.
-    generator->m_yield_from = NULL;
 
     SAVE_GENERATOR_EXCEPTION(tstate, generator);
 
@@ -504,7 +551,7 @@ static PyObject *Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nui
         }
 
     } else {
-        generator->m_yield_from = yield_from;
+        Nuitka_Generator_SwapYieldFrom(generator, yield_from);
     }
 
     return yielded;
@@ -514,11 +561,11 @@ static PyObject *Nuitka_YieldFromGeneratorCore(PyThreadState *tstate, struct Nui
 static PyObject *Nuitka_YieldFromGeneratorNext(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
     CHECK_OBJECT(generator);
 
-    // Coroutines are already perfect for yielding from.
 #if PYTHON_VERSION >= 0x350
     if (PyCoro_CheckExact(generator->m_yield_from) || Nuitka_Coroutine_Check(generator->m_yield_from)) {
         if (unlikely((generator->m_code_object->co_flags & CO_ITERABLE_COROUTINE) == 0)) {
-            Py_CLEAR(generator->m_yield_from);
+            PyObject *old = Nuitka_Generator_SwapYieldFrom(generator, NULL);
+            Py_DECREF(old);
 
             SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
                                             "cannot 'yield from' a coroutine object in a non-coroutine generator");
@@ -526,9 +573,10 @@ static PyObject *Nuitka_YieldFromGeneratorNext(PyThreadState *tstate, struct Nui
     } else
 #endif
     {
-        PyObject *new_iterator = MAKE_ITERATOR(tstate, generator->m_yield_from);
-        Py_DECREF(generator->m_yield_from);
-        generator->m_yield_from = new_iterator;
+        PyObject *iterable = Nuitka_Generator_SwapYieldFrom(generator, NULL);
+        PyObject *new_iterator = MAKE_ITERATOR(tstate, iterable);
+        Py_DECREF(iterable);
+        Nuitka_Generator_SwapYieldFrom(generator, new_iterator);
     }
 
     if (unlikely(generator->m_yield_from == NULL)) {
@@ -615,12 +663,17 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
     }
 
     if (generator->m_status != status_Finished) {
+#ifndef Py_GIL_DISABLED
         if (generator->m_running) {
             Py_XDECREF(value);
+            RELEASE_ERROR_OCCURRED_STATE_X(exception_state);
 
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "generator already executing");
+            Nuitka_Generator_SetExecutingError(tstate);
             return NULL;
         }
+#else
+        assert(Nuitka_Generator_GetState(generator) == status_Executing);
+#endif
 
 #if PYTHON_VERSION < 0x300
         PyObject *saved_exception_type = tstate->exc_type;
@@ -644,19 +697,15 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
             Py_XDECREF(value);
             value = NULL;
         } else {
-            // Put the generator back on the frame stack.
             pushFrameStackGeneratorCompiledFrame(tstate, generator->m_frame);
         }
 
-        // Continue the yielder function while preventing recursion.
         Nuitka_MarkGeneratorAsRunning(generator);
 
-        // Check for thrown exception, publish it to the generator code.
         if (unlikely(HAS_EXCEPTION_STATE(exception_state))) {
             // TODO: Original value is meant here probably.
             assert(value == NULL);
 
-            // Transfer exception ownership to published.
             RESTORE_ERROR_OCCURRED_STATE(tstate, exception_state);
         }
 
@@ -673,7 +722,6 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
         if (generator->m_yield_from == NULL) {
             yielded = _Nuitka_CallGeneratorCodeC(tstate, generator, value, HAS_ERROR_OCCURRED(tstate));
         } else {
-            // This does not release the value if any, so we need to do it afterwards.
             yielded = Nuitka_YieldFromGeneratorInitial(tstate, generator, value);
             Py_XDECREF(value);
         }
@@ -682,15 +730,12 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
 #endif
 
 #if PYTHON_VERSION >= 0x300
-        // If the generator returns with m_yield_from set, it wants us to yield
-        // from that value from now on.
         while (yielded == NULL && generator->m_yield_from != NULL) {
             yielded = Nuitka_YieldFromGeneratorNext(tstate, generator);
         }
 #endif
         Nuitka_MarkGeneratorAsNotRunning(generator);
 
-        // Remove the generator from the frame stack.
         if (generator->m_frame) {
             assertFrameObject(generator->m_frame);
 
@@ -699,7 +744,6 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
             }
         }
 
-        // Return back to the frame that called us.
         _Nuitka_GeneratorPopFrame(tstate, return_frame);
 
 #if _DEBUG_GENERATOR
@@ -722,7 +766,9 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
 
             if (generator->m_frame != NULL) {
                 struct Nuitka_FrameObject *release_frame = generator->m_frame;
+                Py_BEGIN_CRITICAL_SECTION(generator);
                 generator->m_frame = NULL;
+                Py_END_CRITICAL_SECTION();
 
 #if PYTHON_VERSION >= 0x300
                 Nuitka_SetFrameGenerator(release_frame, NULL);
@@ -754,9 +800,7 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
             }
 #endif
 
-            // Create StopIteration if necessary, i.e. return value that is not "None" was
-            // given. TODO: Push this further down the user line, we might be able to avoid
-            // it for some uses, e.g. quick iteration entirely.
+            // TODO: Avoid creating StopIteration for quick iteration.
 #if PYTHON_VERSION >= 0x300
             if (generator->m_returned) {
                 if (generator->m_returned != Py_None) {
@@ -836,20 +880,24 @@ static PyObject *_Nuitka_Generator_send(PyThreadState *tstate, struct Nuitka_Gen
     } else {
         Py_XDECREF(value);
 
-        // Release exception if any, we are finished with it and will raise another.
         RELEASE_ERROR_OCCURRED_STATE_X(exception_state);
 
         return NULL;
     }
 }
 
-static PyObject *Nuitka_Generator_send(PyObject *self, PyObject *value) {
-    struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-
+static PyObject *Nuitka_Generator_Resume(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator,
+                                         PyObject *value) {
     CHECK_OBJECT(value);
 
-    PyThreadState *tstate = PyThreadState_GET();
+#ifdef Py_GIL_DISABLED
+    uint8_t state = Nuitka_Generator_TryEnter(tstate, generator);
+    if (state == status_Finished || state == status_Executing) {
+        return NULL;
+    }
+#endif
 
+    PyObject *result;
     if (generator->m_status == status_Unused && value != Py_None) {
         // Buggy CPython 3.10 refuses to allow later usage.
 #if PYTHON_VERSION >= 0x3a0 && PYTHON_VERSION < 0x3a2
@@ -858,16 +906,23 @@ static PyObject *Nuitka_Generator_send(PyObject *self, PyObject *value) {
 
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
                                         "can't send non-None value to a just-started generator");
-        return NULL;
+        result = NULL;
+    } else {
+        struct Nuitka_ExceptionPreservationItem exception_state;
+        INIT_ERROR_OCCURRED_STATE(&exception_state);
+        result = _Nuitka_Generator_send(tstate, generator, Py_NewRef(value), &exception_state);
     }
 
-    // We need to transfer ownership of the sent value.
-    Py_INCREF(value);
+#ifdef Py_GIL_DISABLED
+    Nuitka_Generator_Leave(generator);
+#endif
+    return result;
+}
 
-    struct Nuitka_ExceptionPreservationItem exception_state;
-    INIT_ERROR_OCCURRED_STATE(&exception_state);
+static PyObject *Nuitka_Generator_send(PyObject *self, PyObject *value) {
+    PyThreadState *tstate = PyThreadState_GET();
 
-    PyObject *result = _Nuitka_Generator_send(tstate, generator, value, &exception_state);
+    PyObject *result = Nuitka_Generator_Resume(tstate, (struct Nuitka_GeneratorObject *)self, value);
 
     if (result == NULL) {
         if (HAS_ERROR_OCCURRED(tstate) == false) {
@@ -887,25 +942,11 @@ static PyObject *Nuitka_Generator_tp_iternext(PyObject *self) {
     PRINT_NEW_LINE();
 #endif
 
-    PyThreadState *tstate = PyThreadState_GET();
-
-    Py_INCREF_IMMORTAL(Py_None);
-
-    struct Nuitka_ExceptionPreservationItem exception_state;
-    INIT_ERROR_OCCURRED_STATE(&exception_state);
-
-    return _Nuitka_Generator_send(tstate, generator, Py_None, &exception_state);
+    return Nuitka_Generator_Resume(PyThreadState_GET(), generator, Py_None);
 }
 
-/* Our own qiter interface, which is for quicker simple loop style iteration,
-   that does not send anything in. */
 PyObject *Nuitka_Generator_qiter(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator, bool *finished) {
-    Py_INCREF_IMMORTAL(Py_None);
-
-    struct Nuitka_ExceptionPreservationItem exception_state;
-    INIT_ERROR_OCCURRED_STATE(&exception_state);
-
-    PyObject *result = _Nuitka_Generator_send(tstate, generator, Py_None, &exception_state);
+    PyObject *result = Nuitka_Generator_Resume(tstate, generator, Py_None);
 
     if (result == NULL) {
         if (unlikely(!CHECK_AND_CLEAR_STOP_ITERATION_OCCURRED(tstate))) {
@@ -967,8 +1008,7 @@ static PyObject *Nuitka_GetGeneratorCloseResult(PyThreadState *tstate) {
     return NULL;
 }
 
-// Note: Used by compiled frames.
-static PyObject *_Nuitka_Generator_close(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
+static PyObject *Nuitka_Generator_close_impl(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
 #if _DEBUG_GENERATOR
     PRINT_GENERATOR_STATUS("Enter", generator);
 #endif
@@ -1002,6 +1042,23 @@ static PyObject *_Nuitka_Generator_close(PyThreadState *tstate, struct Nuitka_Ge
 
     Py_INCREF_IMMORTAL(Py_None);
     return Py_None;
+}
+
+static PyObject *_Nuitka_Generator_close(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
+#ifdef Py_GIL_DISABLED
+    uint8_t state = Nuitka_Generator_TryEnter(tstate, generator);
+    if (state == status_Finished) {
+        return Py_NewRef_IMMORTAL(Py_None);
+    }
+    if (state == status_Executing) {
+        return NULL;
+    }
+#endif
+    PyObject *result = Nuitka_Generator_close_impl(tstate, generator);
+#ifdef Py_GIL_DISABLED
+    Nuitka_Generator_Leave(generator);
+#endif
+    return result;
 }
 
 static PyObject *Nuitka_Generator_close(PyObject *self, PyObject *unused) {
@@ -1259,8 +1316,8 @@ static bool Nuitka_gen_close_iter(PyThreadState *tstate, PyObject *yield_from) {
 }
 #endif
 
-static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator,
-                                          struct Nuitka_ExceptionPreservationItem *exception_state) {
+static PyObject *Nuitka_Generator_throw2_impl(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator,
+                                              struct Nuitka_ExceptionPreservationItem *exception_state) {
 #if _DEBUG_GENERATOR
     PRINT_GENERATOR_STATUS("Enter", generator);
     PRINT_COROUTINE_VALUE("yield_from", generator->m_yield_from);
@@ -1275,25 +1332,21 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
 #if PYTHON_VERSION >= 0x300
     if (generator->m_yield_from != NULL) {
         if (EXCEPTION_STATE_MATCH_BOOL_SINGLE(tstate, exception_state, PyExc_GeneratorExit)) {
-            // Generators need to close the yield_from, and then receive the
-            // exception in their own frame rather than through it.
-            PyObject *yield_from = generator->m_yield_from;
-            generator->m_yield_from = NULL;
-
+            // PEP 380 routes GeneratorExit to the delegating generator after closing the subiterator.
             Nuitka_MarkGeneratorAsRunning(generator);
-            bool res = Nuitka_gen_close_iter(tstate, yield_from);
+            bool res = Nuitka_gen_close_iter(tstate, generator->m_yield_from);
+            PyObject *yield_from = Nuitka_Generator_SwapYieldFrom(generator, NULL);
             Nuitka_MarkGeneratorAsNotRunning(generator);
 
             Py_DECREF(yield_from);
 
-            if (res == false) {
-                // Release exception, we are done with it now and pick up the new one.
-                RELEASE_ERROR_OCCURRED_STATE(exception_state);
-
-                FETCH_ERROR_OCCURRED_STATE(tstate, exception_state);
+            if (res) {
+                // Before 3.12 the original throw arguments still need normalization.
+                goto throw_here;
             }
 
-            // Transferred exception ownership to "_Nuitka_Generator_send".
+            RELEASE_ERROR_OCCURRED_STATE(exception_state);
+            FETCH_ERROR_OCCURRED_STATE(tstate, exception_state);
             return _Nuitka_Generator_send(tstate, generator, NULL, exception_state);
         }
 
@@ -1307,7 +1360,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
 
         if (Nuitka_Generator_Check(generator->m_yield_from)) {
             struct Nuitka_GeneratorObject *gen = ((struct Nuitka_GeneratorObject *)generator->m_yield_from);
-            // Transferred exception ownership to "_Nuitka_Generator_throw2".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = _Nuitka_Generator_throw2(tstate, gen, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1315,7 +1367,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
         } else if (PyGen_CheckExact(generator->m_yield_from)) {
             PyGenObject *gen = (PyGenObject *)generator->m_yield_from;
 
-            // Transferred exception ownership to "Nuitka_UncompiledGenerator_throw".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = Nuitka_UncompiledGenerator_throw(tstate, gen, 1, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1323,7 +1374,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
 #if PYTHON_VERSION >= 0x350
         } else if (Nuitka_Coroutine_Check(generator->m_yield_from)) {
             struct Nuitka_CoroutineObject *coro = ((struct Nuitka_CoroutineObject *)generator->m_yield_from);
-            // Transferred exception ownership to "_Nuitka_Coroutine_throw2".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = _Nuitka_Coroutine_throw2(tstate, coro, true, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1331,7 +1381,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
             struct Nuitka_CoroutineObject *coro =
                 ((struct Nuitka_CoroutineWrapperObject *)generator->m_yield_from)->m_coroutine;
 
-            // Transferred exception ownership to "_Nuitka_Coroutine_throw2".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = _Nuitka_Coroutine_throw2(tstate, coro, true, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1339,7 +1388,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
         } else if (PyCoro_CheckExact(generator->m_yield_from)) {
             PyGenObject *gen = (PyGenObject *)generator->m_yield_from;
 
-            // Transferred exception ownership to "Nuitka_UncompiledGenerator_throw".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = Nuitka_UncompiledGenerator_throw(tstate, gen, 1, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1349,7 +1397,6 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
             struct Nuitka_AsyncgenAsendObject *asyncgen_asend =
                 ((struct Nuitka_AsyncgenAsendObject *)generator->m_yield_from);
 
-            // Transferred exception ownership to "_Nuitka_AsyncgenAsend_throw2".
             Nuitka_MarkGeneratorAsRunning(generator);
             ret = _Nuitka_AsyncgenAsend_throw2(tstate, asyncgen_asend, exception_state);
             Nuitka_MarkGeneratorAsNotRunning(generator);
@@ -1359,13 +1406,11 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
             PyObject *meth = LOOKUP_ATTRIBUTE(tstate, generator->m_yield_from, const_str_plain_throw);
             if (unlikely(meth == NULL)) {
                 if (!CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-                    // Release exception, we are done with it now.
                     RELEASE_ERROR_OCCURRED_STATE(exception_state);
 
                     return NULL;
                 }
 
-                // Passing exception ownership to that code.
                 goto throw_here;
             }
 
@@ -1378,20 +1423,18 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
 
             Py_DECREF(meth);
 
-            // Release exception, we are done with it now.
             RELEASE_ERROR_OCCURRED_STATE(exception_state);
         }
 
         if (unlikely(ret == NULL)) {
-            // Return value or exception, not to continue with yielding from.
             if (generator->m_yield_from != NULL) {
                 CHECK_OBJECT(generator->m_yield_from);
 #if _DEBUG_GENERATOR
                 PRINT_GENERATOR_STATUS("Null return, yield from removal:", generator);
                 PRINT_COROUTINE_VALUE("yield_from", generator->m_yield_from);
 #endif
-                Py_DECREF(generator->m_yield_from);
-                generator->m_yield_from = NULL;
+                PyObject *old = Nuitka_Generator_SwapYieldFrom(generator, NULL);
+                Py_DECREF(old);
             }
 
             PyObject *val;
@@ -1442,15 +1485,11 @@ static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_G
 throw_here:
 #endif
 
-    // We continue to have exception ownership here.
-
     if (unlikely(_Nuitka_Generator_check_throw(tstate, exception_state) == false)) {
-        // Exception was released by _Nuitka_Generator_check_throw already.
         return NULL;
     }
 
     if (generator->m_status == status_Running) {
-        // Passing exception ownership to _Nuitka_Generator_send
         PyObject *result = _Nuitka_Generator_send(tstate, generator, NULL, exception_state);
 
         if (result == NULL) {
@@ -1476,6 +1515,37 @@ throw_here:
     }
 }
 
+static PyObject *_Nuitka_Generator_throw2(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator,
+                                          struct Nuitka_ExceptionPreservationItem *exception_state) {
+#ifdef Py_GIL_DISABLED
+    uint8_t state = Nuitka_Generator_TryEnter(tstate, generator);
+    if (state == status_Finished) {
+        RESTORE_ERROR_OCCURRED_STATE(tstate, exception_state);
+        return NULL;
+    }
+    if (state == status_Executing) {
+        RELEASE_ERROR_OCCURRED_STATE(exception_state);
+        return NULL;
+    }
+#else
+    if (unlikely(generator->m_running)) {
+#if PYTHON_VERSION < 0x3c0
+        if (!_Nuitka_Generator_check_throw(tstate, exception_state)) {
+            return NULL;
+        }
+#endif
+        RELEASE_ERROR_OCCURRED_STATE(exception_state);
+        Nuitka_Generator_SetExecutingError(tstate);
+        return NULL;
+    }
+#endif
+    PyObject *result = Nuitka_Generator_throw2_impl(tstate, generator, exception_state);
+#ifdef Py_GIL_DISABLED
+    Nuitka_Generator_Leave(generator);
+#endif
+    return result;
+}
+
 static PyObject *Nuitka_Generator_throw(PyObject *self, PyObject *args) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
 
@@ -1483,7 +1553,6 @@ static PyObject *Nuitka_Generator_throw(PyObject *self, PyObject *args) {
     PyObject *exception_value = NULL;
     PyTracebackObject *exception_tb = NULL;
 
-    // This takes no references, that is for us to do.
     int res = PyArg_UnpackTuple(args, "throw", 1, 3, &exception_type, &exception_value, &exception_tb);
 
     if (unlikely(res == 0)) {
@@ -1492,7 +1561,14 @@ static PyObject *Nuitka_Generator_throw(PyObject *self, PyObject *args) {
 
     PyThreadState *tstate = PyThreadState_GET();
 
-    // Handing ownership of exception over, we need not release it ourselves
+#if PYTHON_VERSION >= 0x3f0
+    // Python 3.15 rejects reentry before normalizing the exception arguments.
+    if (unlikely(Nuitka_Generator_GetState(generator) == status_Executing)) {
+        Nuitka_Generator_SetExecutingError(tstate);
+        return NULL;
+    }
+#endif
+
     struct Nuitka_ExceptionPreservationItem exception_state;
     if (_Nuitka_Generator_make_throw_exception_state(tstate, &exception_state, exception_type, exception_value,
                                                      exception_tb) == false) {
@@ -1696,12 +1772,22 @@ static Py_hash_t Nuitka_Generator_tp_hash(PyObject *self) {
 
 static PyObject *Nuitka_Generator_get_name(PyObject *self, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    PyObject *result = generator->m_name;
-    Py_INCREF(result);
-    return result;
+    return Nuitka_Generator_GetNameRef(self, &generator->m_name);
 }
 
 #if PYTHON_VERSION >= 0x350
+static void Nuitka_Generator_SetName(PyObject *self, PyObject **field, PyObject *value) {
+    PyObject *old;
+    Py_INCREF(value);
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old = *field;
+    *field = value;
+    Py_END_CRITICAL_SECTION();
+
+    // A str subclass can run a finalizer that renames the generator.
+    Py_DECREF(old);
+}
+
 static int Nuitka_Generator_set_name(PyObject *self, PyObject *value, void *data) {
     // Cannot be deleted, not be non-unicode value.
     if (unlikely((value == NULL) || !PyUnicode_Check(value))) {
@@ -1712,19 +1798,14 @@ static int Nuitka_Generator_set_name(PyObject *self, PyObject *value, void *data
     }
 
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    PyObject *tmp = generator->m_name;
-    Py_INCREF(value);
-    generator->m_name = value;
-    Py_DECREF(tmp);
+    Nuitka_Generator_SetName(self, &generator->m_name, value);
 
     return 0;
 }
 
 static PyObject *Nuitka_Generator_get_qualname(PyObject *self, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    PyObject *result = generator->m_qualname;
-    Py_INCREF(result);
-    return result;
+    return Nuitka_Generator_GetNameRef(self, &generator->m_qualname);
 }
 
 static int Nuitka_Generator_set_qualname(PyObject *self, PyObject *value, void *data) {
@@ -1737,23 +1818,22 @@ static int Nuitka_Generator_set_qualname(PyObject *self, PyObject *value, void *
     }
 
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    PyObject *tmp = generator->m_qualname;
-    Py_INCREF(value);
-    generator->m_qualname = value;
-    Py_DECREF(tmp);
+    Nuitka_Generator_SetName(self, &generator->m_qualname, value);
 
     return 0;
 }
 
 static PyObject *Nuitka_Generator_get_yield_from(PyObject *self, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    if (generator->m_yield_from) {
-        Py_INCREF(generator->m_yield_from);
-        return generator->m_yield_from;
-    } else {
-        Py_INCREF_IMMORTAL(Py_None);
-        return Py_None;
-    }
+    PyObject *result;
+#if PYTHON_VERSION >= 0x3d0
+    Py_BEGIN_CRITICAL_SECTION(self);
+    result = Nuitka_Generator_GetState(generator) == status_Running ? Py_XNewRef(generator->m_yield_from) : NULL;
+    Py_END_CRITICAL_SECTION();
+#else
+    result = Py_XNewRef(generator->m_yield_from);
+#endif
+    return result != NULL ? result : Py_NewRef_IMMORTAL(Py_None);
 }
 
 #endif
@@ -1776,14 +1856,10 @@ static PyObject *Nuitka_Generator_get_frame(PyObject *self, void *data) {
     PyObject *result;
 
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    if (generator->m_frame) {
-        result = (PyObject *)generator->m_frame;
-    } else {
-        result = Py_None;
-    }
-
-    Py_INCREF(result);
-    return result;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    result = Py_XNewRef((PyObject *)generator->m_frame);
+    Py_END_CRITICAL_SECTION();
+    return result != NULL ? result : Py_NewRef_IMMORTAL(Py_None);
 }
 
 static int Nuitka_Generator_set_frame(PyObject *self, PyObject *value, void *data) {
@@ -1801,7 +1877,7 @@ static PyObject *Nuitka_Generator_get_running(PyObject *self, void *data) {
 #if PYTHON_VERSION < 0x300
     result = Nuitka_PyInt_FromLong(generator->m_running);
 #else
-    result = BOOL_FROM(generator->m_running != 0);
+    result = BOOL_FROM(Nuitka_Generator_GetState(generator) == status_Executing);
     Py_INCREF_IMMORTAL(result);
 #endif
     return result;
@@ -2059,7 +2135,11 @@ PyObject *Nuitka_Generator_New(generator_code code, PyObject *module, PyObject *
     result->m_weakrefs = NULL;
 
     result->m_status = status_Unused;
+#ifdef Py_GIL_DISABLED
+    result->m_resume_state = status_Unused;
+#else
     result->m_running = 0;
+#endif
 
 #if PYTHON_VERSION == 0x3c0
     result->m_closed_before_start = false;

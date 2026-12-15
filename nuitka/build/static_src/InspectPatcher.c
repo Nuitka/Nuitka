@@ -43,9 +43,10 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
     if (Nuitka_Generator_Check(obj)) {
         struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)obj;
 
-        if (generator->m_running) {
+        uint8_t status = Nuitka_Generator_GetState(generator);
+        if (status == status_Executing) {
             return PyObject_GetAttrString(module_inspect, "GEN_RUNNING");
-        } else if (generator->m_status == status_Finished) {
+        } else if (status == status_Finished) {
 #if PYTHON_VERSION == 0x3c0
             // CPython 3.12.0 fails to clear the frame of a generator that is
             // closed before it started, and therefore reports it as created.
@@ -54,7 +55,7 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
             }
 #endif
             return PyObject_GetAttrString(module_inspect, "GEN_CLOSED");
-        } else if (generator->m_status == status_Unused) {
+        } else if (status == status_Unused) {
             return PyObject_GetAttrString(module_inspect, "GEN_CREATED");
         } else {
             return PyObject_GetAttrString(module_inspect, "GEN_SUSPENDED");

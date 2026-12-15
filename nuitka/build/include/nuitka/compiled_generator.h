@@ -12,12 +12,13 @@
 #endif
 
 #ifdef __cplusplus
-enum Generator_Status { status_Unused, status_Running, status_Finished };
+enum Generator_Status { status_Unused, status_Running, status_Finished, status_Executing };
 #else
 typedef int Generator_Status;
-static const int status_Unused = 0;
-static const int status_Running = 1;
-static const int status_Finished = 2;
+static const uint8_t status_Unused = 0;
+static const uint8_t status_Running = 1;
+static const uint8_t status_Finished = 2;
+static const uint8_t status_Executing = 3;
 #endif
 
 // Backported for Python < 3.10.
@@ -49,14 +50,21 @@ struct Nuitka_GeneratorObject {
 
     PyObject *m_weakrefs;
 
+#ifdef Py_GIL_DISABLED
+    // A caller must see either the last completed operation's state or
+    // exclusive execution, including while the owner is cleaning up.
+    uint8_t m_resume_state;
+#else
     int m_running;
+#endif
 
     void *m_code;
 
     struct Nuitka_FrameObject *m_frame;
     PyCodeObject *m_code_object;
 
-    Generator_Status m_status;
+    // Only the active call can change the lifecycle before publishing it on return.
+    uint8_t m_status;
 
 #if PYTHON_VERSION == 0x3c0
     // CPython 3.12.0 fails to clear the frame of a generator that is closed
@@ -109,9 +117,24 @@ extern PyObject *Nuitka_Generator_qiter(PyThreadState *tstate, struct Nuitka_Gen
 
 static inline bool Nuitka_Generator_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Generator_Type; }
 
-static inline PyObject *Nuitka_Generator_GetName(PyObject *obj) {
-    return ((struct Nuitka_GeneratorObject *)obj)->m_name;
+static inline uint8_t Nuitka_Generator_GetState(struct Nuitka_GeneratorObject *generator) {
+#ifdef Py_GIL_DISABLED
+    return FT_ATOMIC_LOAD_UINT8(generator->m_resume_state);
+#else
+    return generator->m_running ? status_Executing : generator->m_status;
+#endif
 }
+
+#if PYTHON_VERSION >= 0x300
+static inline PyObject *Nuitka_Generator_SwapYieldFrom(struct Nuitka_GeneratorObject *generator, PyObject *value) {
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(generator);
+    old = generator->m_yield_from;
+    generator->m_yield_from = value;
+    Py_END_CRITICAL_SECTION();
+    return old;
+}
+#endif
 
 static inline void SAVE_GENERATOR_EXCEPTION(PyThreadState *tstate, struct Nuitka_GeneratorObject *generator) {
     /* Before Python3.7: When yielding from an exception handler in Python3,

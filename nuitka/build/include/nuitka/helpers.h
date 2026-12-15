@@ -60,7 +60,6 @@ extern PyObject *Nuitka_CallFunctionPosArgs(PyThreadState *tstate, struct Nuitka
                                             PyObject *const *args, Py_ssize_t args_size);
 
 static inline bool Nuitka_Generator_Check(PyObject *obj);
-static inline PyObject *Nuitka_Generator_GetName(PyObject *obj);
 
 #include "nuitka/calling.h"
 #include "nuitka/helper/bytes.h"
