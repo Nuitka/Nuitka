@@ -1252,7 +1252,7 @@ Error, invalid 'lazy-imports' module name %r in configuration for module '%s'.""
 
         return (
             False,
-            "according to yaml 'no-auto-follow' configuration of '%s' for '%s'"
+            "According to yaml 'no-auto-follow' configuration of '%s' for '%s'."
             % (best_config_item.config_module_name, best_config_item.key),
         )
 
@@ -1273,7 +1273,7 @@ Error, invalid 'lazy-imports' module name %r in configuration for module '%s'.""
                     )
                 return (
                     False,
-                    "user requested to not follow '%s' (intending to avoid '%s') import"
+                    "User requested to not follow '%s' (intending to avoid '%s') import."
                     % (module_name, intended_module_name),
                 )
 
@@ -1304,7 +1304,7 @@ Error, invalid 'lazy-imports' module name %r in configuration for module '%s'.""
                     self.suppressed_modules.add(module_name)
                     return (
                         False,
-                        "according to yaml 'limit-auto-follow' configuration of '%s'"
+                        "According to yaml 'limit-auto-follow' configuration of '%s'."
                         % config_item.config_module_name,
                     )
 
@@ -1316,7 +1316,7 @@ Error, invalid 'lazy-imports' module name %r in configuration for module '%s'.""
                 self.suppressed_modules.add(module_name)
                 return (
                     False,
-                    "according to yaml 'no-follow' configuration of '%s' for '%s'"
+                    "According to yaml 'no-follow' configuration of '%s' for '%s'."
                     % (config_of_module_name, no_follow_pattern),
                 )
 

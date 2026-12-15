@@ -83,7 +83,7 @@ def main():
                 )
                 assert (
                     modules_used["ImportedButMaybeNotUsed"]["exclusion_reason"]
-                    == "PGO based decision"
+                    == "PGO based decision."
                 ), modules_used
 
             pgo_json = loadJsonFromFilename(json_filename)

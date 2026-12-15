@@ -130,7 +130,7 @@ Extending "%s" for compiled types to be pickle-able as well.""",
         self, using_module_name, module_name, module_filename, module_kind
     ):
         if module_name.hasOneOfNamespaces(*self.pickle_selected_packages):
-            return True, "Needed to handle %s" % module_name.getTopLevelPackageName()
+            return True, "Needed to handle %s." % module_name.getTopLevelPackageName()
 
     @staticmethod
     def getPreprocessorSymbols(onefile):

@@ -290,11 +290,11 @@ def _decideRecursion(
         module_filename
     )
 
-    any_case, reason = module_name.matchesToShellPatterns(
+    any_case, any_reason = module_name.matchesToShellPatterns(
         patterns=getShallFollowModules()
     )
 
-    no_case, reason = module_name.matchesToShellPatterns(
+    no_case, no_reason = module_name.matchesToShellPatterns(
         patterns=getShallFollowInNoCase()
     )
 
@@ -338,8 +338,8 @@ def _decideRecursion(
 
         return (
             False,
-            "Module %s instructed by user to not follow to using '--nofollow-import-to'."
-            % reason,
+            "Module %s, instructed by user to not follow to using '--nofollow-import-to'."
+            % no_reason,
         )
 
     if any_case:
@@ -349,7 +349,7 @@ def _decideRecursion(
                 % module_name
             )
 
-        return True, "Module %s instructed by user to follow to." % reason
+        return True, "Module %s, instructed by user to follow to." % any_reason
 
     if plugin_decision is not None:
         return plugin_decision
@@ -388,7 +388,7 @@ def _decideRecursion(
             )
 
             if pgo_decision is not None:
-                return pgo_decision, "PGO based decision"
+                return pgo_decision, "PGO based decision."
 
     if is_stdlib and not isStandaloneMode() and not shallFollowStandardLibrary():
         return (
@@ -564,7 +564,7 @@ the compiled result, and therefore asking to include them makes no sense.
                 )
         else:
             recursion_logger.warning(
-                "Not allowed to include module '%s' due to '%s'."
+                "Not allowed to include module '%s' due to: %s"
                 % (module_name, decision_reason)
             )
 
@@ -813,7 +813,7 @@ def scanIncludedModule(module_name, include_reason):
             )
         else:
             recursion_logger.warning(
-                "Not allowed to include module '%s' due to '%s'."
+                "Not allowed to include module '%s' due to: %s"
                 % (module_name.asString(), decision_reason)
             )
 

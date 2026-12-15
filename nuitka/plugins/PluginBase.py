@@ -901,7 +901,8 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
             module_kind: module kind, e.g. 'py' or 'extension'
 
         Returns:
-            None for no opinion (default), or tuple '(bool, reason)'.
+            None for no opinion (default), or tuple '(bool, reason)' with a
+            reason sentence ending in a period.
         """
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None

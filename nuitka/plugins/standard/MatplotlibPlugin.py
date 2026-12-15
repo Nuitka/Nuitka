@@ -181,7 +181,7 @@ https://matplotlib.org/stable/users/installing/environment_variables_faq.html#en
         self, using_module_name, module_name, module_filename, module_kind
     ):
         if module_name.hasNamespace("mpl_toolkits"):
-            return True, "Needed by matplotlib"
+            return True, "Needed by matplotlib."
 
         # some special handling for matplotlib:
         # depending on whether 'tk-inter' resp. 'qt-plugins' are enabled,
@@ -190,14 +190,15 @@ https://matplotlib.org/stable/users/installing/environment_variables_faq.html#en
             "matplotlib.backends.backend_tk",
             "matplotlib.backends.backend_tkagg",
             "matplotlib.backend.tkagg",
-        ):
-            if hasActivePlugin("tk-inter"):
-                return True, "Needed for tkinter matplotlib backend"
+        ) and hasActivePlugin("tk-inter"):
+            return True, "Needed for tkinter matplotlib backend."
 
         # For Qt binding, include matplotlib backend, spell-checker: ignore qtagg
-        if module_name == "matplotlib.backends.backend_qtagg":
-            if getActiveQtPluginBindingName() is not None:
-                return True, "Needed for qt matplotlib backend"
+        if (
+            module_name == "matplotlib.backends.backend_qtagg"
+            and getActiveQtPluginBindingName() is not None
+        ):
+            return True, "Needed for qt matplotlib backend."
 
     def createPreModuleLoadCode(self, module):
         """Method called when a module is being imported.
