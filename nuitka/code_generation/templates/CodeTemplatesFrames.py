@@ -143,10 +143,12 @@ popFrameStack(tstate);
 goto {{parent_exception_exit}};
 """
 
+# Before Python 3.7 these frame fields hold the caller's exception until
+# the runtime restores it after the generator returns.
 template_frame_guard_generator_return_handler = """\
 %(frame_return_exit)s:;
 
-#if PYTHON_VERSION >= 0x300
+#if PYTHON_VERSION >= 0x370
 #if PYTHON_VERSION < 0x3b0
 Py_CLEAR(EXC_TYPE_F(%(context_identifier)s));
 #endif
