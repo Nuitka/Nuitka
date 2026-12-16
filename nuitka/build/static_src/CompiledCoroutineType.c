@@ -1071,7 +1071,7 @@ static int Nuitka_Coroutine_tp_traverse(PyObject *self, visitproc visit, void *a
 
     CHECK_OBJECT(self);
 
-    // TODO: Identify the impact of not visiting owned objects like module
+    // We deliberately skip __name__ and __qualname__ since plain strings cannot participate in cycles.
     Py_VISIT(coroutine->m_yield_from);
     Py_VISIT(coroutine->m_frame);
 
