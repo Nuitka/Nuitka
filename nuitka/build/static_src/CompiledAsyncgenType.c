@@ -37,17 +37,19 @@ int count_released_Nuitka_AsyncgenAthrow_Type = 0;
 #endif
 
 static void Nuitka_MarkAsyncgenAsFinished(struct Nuitka_AsyncgenObject *asyncgen) {
-    asyncgen->m_status = status_Finished;
+    FT_ATOMIC_STORE_UINT8_RELAXED(asyncgen->m_status, status_Finished);
 
-#if PYTHON_VERSION >= 0x3b0
     if (asyncgen->m_frame) {
+#if PYTHON_VERSION >= 0x3b0
         asyncgen->m_frame->m_frame_state = FRAME_COMPLETED;
-    }
+#else
+        Nuitka_Frame_MarkAsNotExecuting(asyncgen->m_frame);
 #endif
+    }
 }
 
 static void Nuitka_MarkAsyncgenAsRunning(struct Nuitka_AsyncgenObject *asyncgen) {
-    asyncgen->m_running = 1;
+    FT_ATOMIC_STORE_UINT8_RELAXED(asyncgen->m_status, status_Executing);
 
     if (asyncgen->m_frame) {
         Nuitka_Frame_MarkAsExecuting(asyncgen->m_frame);
@@ -55,7 +57,7 @@ static void Nuitka_MarkAsyncgenAsRunning(struct Nuitka_AsyncgenObject *asyncgen)
 }
 
 static void Nuitka_MarkAsyncgenAsNotRunning(struct Nuitka_AsyncgenObject *asyncgen) {
-    asyncgen->m_running = 0;
+    FT_ATOMIC_STORE_UINT8_RELAXED(asyncgen->m_status, status_Suspended);
 
     if (asyncgen->m_frame) {
         Nuitka_Frame_MarkAsNotExecuting(asyncgen->m_frame);
@@ -309,12 +311,15 @@ NUITKA_MAY_BE_UNUSED static void _PRINT_ASYNCGEN_STATUS(char const *descriptor, 
                                                         struct Nuitka_AsyncgenObject *asyncgen) {
     char const *status;
 
-    switch (asyncgen->m_status) {
+    switch (Nuitka_Asyncgen_GetState(asyncgen)) {
     case status_Finished:
         status = "(finished)";
         break;
-    case status_Running:
+    case status_Executing:
         status = "(running)";
+        break;
+    case status_Suspended:
+        status = "(suspended)";
         break;
     case status_Unused:
         status = "(unused)";
@@ -397,7 +402,8 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
         ASSERT_EMPTY_EXCEPTION_STATE(exception_state);
     }
 
-    if (asyncgen->m_status == status_Unused && value != NULL && value != Py_None) {
+    uint8_t state = Nuitka_Asyncgen_GetState(asyncgen);
+    if (state == status_Unused && value != NULL && value != Py_None) {
         // No exception if value is given.
         Py_XDECREF(value);
 
@@ -406,17 +412,17 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
         return PYGEN_ERROR;
     }
 
-    if (asyncgen->m_status != status_Finished) {
-        if (asyncgen->m_running) {
+    if (state != status_Finished) {
+        if (state == status_Executing) {
             Py_XDECREF(value);
+            RELEASE_ERROR_OCCURRED_STATE_X(exception_state);
 
             SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "async generator already executing");
             return PYGEN_ERROR;
         }
         Nuitka_ThreadStateFrameType *return_frame = _Nuitka_GetThreadStateFrame(tstate);
 
-        if (asyncgen->m_status == status_Unused) {
-            asyncgen->m_status = status_Running;
+        if (state == status_Unused) {
             assert(asyncgen->m_resume_frame == NULL);
 
             // Value will not be used, can only be Py_None or NULL.
@@ -429,7 +435,7 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
             asyncgen->m_resume_frame = NULL;
         }
 
-        asyncgen->m_running = true;
+        Nuitka_MarkAsyncgenAsRunning(asyncgen);
 
         // Check for thrown exception, and publish it.
         if (unlikely(HAS_EXCEPTION_STATE(exception_state))) {
@@ -437,10 +443,6 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
 
             // Transfer exception ownership to published.
             RESTORE_ERROR_OCCURRED_STATE(tstate, exception_state);
-        }
-
-        if (asyncgen->m_frame) {
-            Nuitka_Frame_MarkAsExecuting(asyncgen->m_frame);
         }
 
 #if _DEBUG_ASYNCGEN
@@ -467,8 +469,6 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
             yielded = Nuitka_YieldFromAsyncgenNext(tstate, asyncgen);
         }
 
-        Nuitka_MarkAsyncgenAsNotRunning(asyncgen);
-
         // Remove the back frame from asyncgen if it's there.
         if (asyncgen->m_frame) {
             assertFrameObject(asyncgen->m_frame);
@@ -493,14 +493,14 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
 #endif
 
         if (yielded == NULL) {
+            Nuitka_MarkAsyncgenAsFinished(asyncgen);
+
 #if _DEBUG_ASYNCGEN
             PRINT_ASYNCGEN_STATUS("finishing from yield", asyncgen);
             PRINT_CURRENT_EXCEPTION();
             PRINT_STRING("-> finishing asyncgen with exception sets status_Finished\n");
             PRINT_NEW_LINE();
 #endif
-            Nuitka_MarkAsyncgenAsFinished(asyncgen);
-
 #if PYTHON_VERSION >= 0x370
             DROP_ASYNCGEN_EXCEPTION(asyncgen);
 #endif
@@ -533,6 +533,8 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
 
             return PYGEN_ERROR;
         } else {
+            Nuitka_MarkAsyncgenAsNotRunning(asyncgen);
+
             // For normal yield, wrap the result value before returning.
             if (asyncgen->m_yield_from == NULL) {
                 // Transferred ownership to constructor of Nuitka_AsyncgenValueWrapper
@@ -591,7 +593,8 @@ static bool _Nuitka_Asyncgen_close(PyThreadState *tstate, struct Nuitka_Asyncgen
 #endif
     CHECK_OBJECT(asyncgen);
 
-    if (asyncgen->m_status == status_Running) {
+    uint8_t state = Nuitka_Asyncgen_GetState(asyncgen);
+    if (state == status_Suspended || state == status_Executing) {
         struct Nuitka_ExceptionPreservationItem exception_state;
         SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &exception_state, PyExc_GeneratorExit, NULL, NULL);
 
@@ -631,7 +634,7 @@ static PyObject *_Nuitka_Asyncgen_throw2(PyThreadState *tstate, struct Nuitka_As
     PRINT_NEW_LINE();
 #endif
 
-    if (asyncgen->m_yield_from != NULL) {
+    if (Nuitka_Asyncgen_GetState(asyncgen) == status_Suspended && asyncgen->m_yield_from != NULL) {
         // Matching CPython's _gen_throw: asend/athrow.throw() pass
         // close_on_genexit=true, whereas aclose()/athrow().send() pass false.
         if (close_on_genexit) {
@@ -807,9 +810,10 @@ throw_here:
 
     PyObject *result;
 
-    if (asyncgen->m_status == status_Running) {
+    uint8_t state = Nuitka_Asyncgen_GetState(asyncgen);
+    if (state == status_Suspended || state == status_Executing) {
         result = _Nuitka_Asyncgen_send(tstate, asyncgen, NULL, false, exception_state);
-    } else if (asyncgen->m_status == status_Finished) {
+    } else if (state == status_Finished) {
         RESTORE_ERROR_OCCURRED_STATE(tstate, exception_state);
         result = NULL;
     } else {
@@ -1035,7 +1039,7 @@ static PySendResult _Nuitka_Asyncgen_am_send(PyObject *self, PyObject *arg, PyOb
 static void Nuitka_Asyncgen_tp_finalize(PyObject *self) {
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
 
-    if (asyncgen->m_status != status_Running) {
+    if (Nuitka_Asyncgen_GetState(asyncgen) != status_Suspended) {
         return;
     }
 
@@ -1182,6 +1186,28 @@ static PyAsyncMethods Nuitka_Asyncgen_as_async = {
 #endif
 };
 
+#if PYTHON_VERSION < 0x380
+static PyObject *Nuitka_Asyncgen_get_running(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Asyncgen_GetState((struct Nuitka_AsyncgenObject *)self);
+    return Py_NewRef_IMMORTAL(BOOL_FROM(state == status_Executing));
+}
+#endif
+
+#if PYTHON_VERSION >= 0x3c0
+static PyObject *Nuitka_Asyncgen_get_suspended(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Asyncgen_GetState((struct Nuitka_AsyncgenObject *)self);
+    return Py_NewRef_IMMORTAL(BOOL_FROM(state == status_Suspended));
+}
+#endif
+
+#if PYTHON_VERSION >= 0x3f0
+static PyObject *Nuitka_Asyncgen_get_state(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Asyncgen_GetState((struct Nuitka_AsyncgenObject *)self);
+    return Nuitka_GeneratorStateName(state, const_str_plain_AGEN_CREATED, const_str_plain_AGEN_RUNNING,
+                                     const_str_plain_AGEN_SUSPENDED, const_str_plain_AGEN_CLOSED);
+}
+#endif
+
 // TODO: Set "__doc__" automatically for method clones of compiled types from
 // the documentation of built-in original type.
 static PyGetSetDef Nuitka_Asyncgen_tp_getset[] = {
@@ -1190,13 +1216,20 @@ static PyGetSetDef Nuitka_Asyncgen_tp_getset[] = {
     {(char *)"ag_await", Nuitka_Asyncgen_get_ag_await, NULL, NULL},
     {(char *)"ag_code", Nuitka_Asyncgen_get_code, Nuitka_Asyncgen_set_code, NULL},
     {(char *)"ag_frame", Nuitka_Asyncgen_get_frame, Nuitka_Asyncgen_set_frame, NULL},
+#if PYTHON_VERSION < 0x380
+    {(char *)"ag_running", Nuitka_Asyncgen_get_running, NULL, NULL},
+#endif
+#if PYTHON_VERSION >= 0x3c0
+    {(char *)"ag_suspended", Nuitka_Asyncgen_get_suspended, NULL, NULL},
+#endif
+#if PYTHON_VERSION >= 0x3f0
+    {(char *)"ag_state", Nuitka_Asyncgen_get_state, NULL, (char *)"state of the async generator"},
+#endif
 
     {NULL}};
 
 static PyMemberDef Nuitka_Asyncgen_members[] = {
-#if PYTHON_VERSION < 0x380
-    {(char *)"ag_running", T_BOOL, offsetof(struct Nuitka_AsyncgenObject, m_running), READONLY},
-#else
+#if PYTHON_VERSION >= 0x380
     {(char *)"ag_running", T_BOOL, offsetof(struct Nuitka_AsyncgenObject, m_running_async), READONLY},
 #endif
     {NULL}};
@@ -1298,7 +1331,6 @@ PyObject *Nuitka_Asyncgen_New(asyncgen_code code, PyObject *module, PyObject *na
     result->m_weakrefs = NULL;
 
     result->m_status = status_Unused;
-    result->m_running = false;
     result->m_awaiting = false;
 #if PYTHON_VERSION >= 0x380
     result->m_running_async = false;
@@ -2030,7 +2062,7 @@ static PyObject *_Nuitka_AsyncgenAthrow_send(struct Nuitka_AsyncgenAthrowObject 
         return NULL;
     }
 
-    if (asyncgen->m_status == status_Finished) {
+    if (Nuitka_Asyncgen_GetState(asyncgen) == status_Finished) {
 #if NUITKA_ASYNCGEN_REJECT_REUSE
         asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
 #endif

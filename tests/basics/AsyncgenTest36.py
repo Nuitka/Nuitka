@@ -5,6 +5,7 @@
 
 import asyncio
 import gc
+import inspect
 import sys
 import weakref
 
@@ -210,6 +211,20 @@ def checkReuse(operation, argument):
 
 
 def checkAsendOwnership():
+    def checkStates(coro_state, agen_state):
+        assert inspect.getcoroutinestate(driver) == coro_state
+        if sys.version_info >= (3, 11):
+            assert driver.cr_suspended is (coro_state == inspect.CORO_SUSPENDED)
+        if sys.version_info >= (3, 12):
+            assert agen.ag_suspended is (agen_state == "AGEN_SUSPENDED")
+            if sys.version_info < (3, 15) and agen.ag_running:
+                assert inspect.getasyncgenstate(agen) == "AGEN_RUNNING"
+            else:
+                assert inspect.getasyncgenstate(agen=agen) == agen_state
+        if sys.version_info >= (3, 15):
+            assert driver.cr_state == coro_state
+            assert agen.ag_state == agen_state
+
     class Marker(Exception):
         pass
 
@@ -219,6 +234,7 @@ def checkAsendOwnership():
             yield "again"
 
     async def generate():
+        checkStates(inspect.CORO_RUNNING, "AGEN_RUNNING")
         await Pause()
         yield "done"
         yield "retry"
@@ -229,8 +245,12 @@ def checkAsendOwnership():
     agen = generate()
     step = agen.asend(None)
     driver = drive()
+    checkStates(inspect.CORO_CREATED, "AGEN_CREATED")
     first = driver.send(None)
     assert first == "pause"
+    checkStates(inspect.CORO_SUSPENDED, "AGEN_SUSPENDED")
+    if sys.version_info >= (3, 8):
+        assert agen.ag_running
 
     try:
         agen.asend(None).throw()
@@ -259,6 +279,8 @@ def checkAsendOwnership():
     else:
         raise AssertionError("asend did not finish")
 
+    checkStates(inspect.CORO_SUSPENDED, "AGEN_SUSPENDED")
+    assert not agen.ag_running
     checkReuse(step.send, None)
     checkReuse(step.throw, ValueError())
 
@@ -275,6 +297,7 @@ def checkAsendOwnership():
         checkReuse(competing.send, None)
 
     close = checkClose(agen)
+    checkStates(inspect.CORO_CLOSED, "AGEN_CLOSED")
     checkReuse(close.throw, ValueError())
     return reference
 

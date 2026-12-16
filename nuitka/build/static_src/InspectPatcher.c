@@ -19,11 +19,9 @@ static PyObject *_Nuitka_Frame_get_locals(PyObject *self, void *data);
 #endif
 #endif
 
-#if PYTHON_VERSION >= 0x300
+#if 0x300 <= PYTHON_VERSION && PYTHON_VERSION < 0x3f0
+// From 3.15 inspect reads the state descriptors directly.
 static PyObject *module_inspect;
-#if PYTHON_VERSION >= 0x350
-static PyObject *module_types;
-#endif
 
 static char *kw_list_object[] = {(char *)"object", NULL};
 
@@ -65,6 +63,9 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
     }
 }
 
+static PyMethodDef _method_def_inspect_getgeneratorstate_replacement = {
+    "getgeneratorstate", CAST_METHOD_KW(_inspect_getgeneratorstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+
 #if PYTHON_VERSION >= 0x350
 static PyObject *old_getcoroutinestate = NULL;
 
@@ -78,9 +79,10 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
     if (Nuitka_Coroutine_Check(obj)) {
         struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)obj;
 
-        if (coroutine->m_running) {
+        uint8_t status = Nuitka_Coroutine_GetState(coroutine);
+        if (status == status_Executing) {
             return PyObject_GetAttrString(module_inspect, "CORO_RUNNING");
-        } else if (coroutine->m_status == status_Finished) {
+        } else if (status == status_Finished) {
 #if PYTHON_VERSION == 0x3c0
             // CPython 3.12.0 fails to clear the frame of a coroutine that is
             // closed before it started, and therefore reports it as created.
@@ -89,7 +91,7 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
             }
 #endif
             return PyObject_GetAttrString(module_inspect, "CORO_CLOSED");
-        } else if (coroutine->m_status == status_Unused) {
+        } else if (status == status_Unused) {
             return PyObject_GetAttrString(module_inspect, "CORO_CREATED");
         } else {
             return PyObject_GetAttrString(module_inspect, "CORO_SUSPENDED");
@@ -99,6 +101,48 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
     }
 }
 
+#if PYTHON_VERSION >= 0x3c0
+static PyObject *old_getasyncgenstate = NULL;
+
+static PyObject *_inspect_getasyncgenstate_replacement(PyObject *self, PyObject *args, PyObject *kwds) {
+    static char *kw_list_agen[] = {(char *)"agen", NULL};
+    PyObject *obj;
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O:getasyncgenstate", kw_list_agen, &obj)) {
+        return NULL;
+    }
+
+    if (!Nuitka_Asyncgen_Check(obj)) {
+        return old_getasyncgenstate->ob_type->tp_call(old_getasyncgenstate, args, kwds);
+    }
+
+    // Through 3.14 inspect uses ag_running even when PyIter_Send
+    // executes the frame directly without starting an asend.
+    struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)obj;
+    if (Nuitka_Asyncgen_IsRunning(asyncgen)) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_RUNNING);
+    }
+
+    uint8_t state = Nuitka_Asyncgen_GetState(asyncgen);
+    if (state == status_Finished) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_CLOSED);
+    } else if (state == status_Suspended) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_SUSPENDED);
+    } else {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_CREATED);
+    }
+}
+
+static PyMethodDef _method_def_inspect_getasyncgenstate_replacement = {
+    "getasyncgenstate", CAST_METHOD_KW(_inspect_getasyncgenstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+#endif
+
+static PyMethodDef _method_def_inspect_getcoroutinestate_replacement = {
+    "getcoroutinestate", CAST_METHOD_KW(_inspect_getcoroutinestate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+#endif
+#endif
+
+#if PYTHON_VERSION >= 0x350
+static PyObject *module_types;
 static PyObject *old_types_coroutine = NULL;
 static PyObject *types_coroutine_wrapped = NULL;
 
@@ -136,23 +180,12 @@ static PyObject *_types_coroutine_replacement(PyObject *self, PyObject *args, Py
     return old_types_coroutine->ob_type->tp_call(old_types_coroutine, args, kwds);
 }
 
-#endif
-
-#endif
-
-#if PYTHON_VERSION >= 0x300
-static PyMethodDef _method_def_inspect_getgeneratorstate_replacement = {
-    "getgeneratorstate", CAST_METHOD_KW(_inspect_getgeneratorstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
-
-#if PYTHON_VERSION >= 0x350
-static PyMethodDef _method_def_inspect_getcoroutinestate_replacement = {
-    "getcoroutinestate", CAST_METHOD_KW(_inspect_getcoroutinestate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
-
 static PyMethodDef _method_def_types_coroutine_replacement = {"coroutine", CAST_METHOD_KW(_types_coroutine_replacement),
                                                               METH_VARARGS | METH_KEYWORDS, NULL};
 
 #endif
 
+#if PYTHON_VERSION >= 0x300
 #if PYTHON_VERSION >= 0x3b0 && PYTHON_VERSION < 0x3d0
 
 // CPython 3.11 and 3.12 "BaseExceptionGroup.split()" and ".subgroup()" check
@@ -954,6 +987,7 @@ void patchInspectModule(PyThreadState *tstate) {
     }
 #endif
 
+#if PYTHON_VERSION < 0x3f0
     // TODO: Change this into an import hook that is executed after it is imported.
     module_inspect = IMPORT_MODULE5(tstate, const_str_plain_inspect, Py_None, Py_None, const_tuple_empty, const_int_0);
 
@@ -984,7 +1018,22 @@ void patchInspectModule(PyThreadState *tstate) {
 
         PyObject_SetAttrString(module_inspect, "getcoroutinestate", inspect_getcoroutinestate_replacement);
     }
+#endif
 
+#if PYTHON_VERSION >= 0x3c0
+    old_getasyncgenstate = LOOKUP_ATTRIBUTE(tstate, module_inspect, const_str_plain_getasyncgenstate);
+    CHECK_OBJECT(old_getasyncgenstate);
+
+    // Each compiled extension has its own type, so chain earlier replacements.
+    PyObject *inspect_getasyncgenstate_replacement =
+        PyCFunction_New(&_method_def_inspect_getasyncgenstate_replacement, NULL);
+    CHECK_OBJECT(inspect_getasyncgenstate_replacement);
+    SET_ATTRIBUTE(tstate, module_inspect, const_str_plain_getasyncgenstate, inspect_getasyncgenstate_replacement);
+    Py_DECREF(inspect_getasyncgenstate_replacement);
+#endif
+#endif
+
+#if PYTHON_VERSION >= 0x350
     module_types = IMPORT_MODULE5(tstate, const_str_plain_types, Py_None, Py_None, const_tuple_empty, const_int_0);
 
     if (module_types == NULL) {

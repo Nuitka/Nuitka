@@ -41,7 +41,6 @@ struct Nuitka_CoroutineObject {
 
     PyObject *m_weakrefs;
 
-    int m_running;
     int m_awaiting;
 
     void *m_code;
@@ -53,7 +52,7 @@ struct Nuitka_CoroutineObject {
     // Active caller frame saved across yields and restored when resuming.
     Nuitka_ThreadStateFrameType *m_resume_frame;
 
-    Generator_Status m_status;
+    uint8_t m_status;
 
 #if PYTHON_VERSION == 0x3c0
     // CPython 3.12.0 fails to clear the frame of a coroutine that is closed
@@ -91,6 +90,10 @@ extern PyObject *Nuitka_Coroutine_New(PyThreadState *tstate, coroutine_code code
                                       Py_ssize_t closure_given, Py_ssize_t heap_storage_size);
 
 static inline bool Nuitka_Coroutine_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Coroutine_Type; }
+
+static inline uint8_t Nuitka_Coroutine_GetState(struct Nuitka_CoroutineObject *coroutine) {
+    return FT_ATOMIC_LOAD_UINT8_RELAXED(coroutine->m_status);
+}
 
 struct Nuitka_CoroutineWrapperObject {
     PyObject_HEAD

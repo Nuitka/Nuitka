@@ -25,6 +25,24 @@ struct Nuitka_CoroutineObject;
 struct Nuitka_AsyncgenObject;
 struct Nuitka_AsyncgenAsendObject;
 
+#if PYTHON_VERSION >= 0x3f0
+static inline PyObject *Nuitka_GeneratorStateName(uint8_t state, PyObject *created, PyObject *running,
+                                                  PyObject *suspended, PyObject *closed) {
+    switch (state) {
+    case status_Unused:
+        return Py_NewRef(created);
+    case status_Executing:
+        return Py_NewRef(running);
+    case status_Suspended:
+        return Py_NewRef(suspended);
+    case status_Finished:
+        return Py_NewRef(closed);
+    default:
+        NUITKA_CANNOT_GET_HERE("invalid generator state");
+    }
+}
+#endif
+
 // Python reserves a hash of -1 for errors.
 static inline Nuitka_ObjectCounter_t Nuitka_NextObjectCounter(Nuitka_ObjectCounter_t *counter) {
 #ifdef Py_GIL_DISABLED

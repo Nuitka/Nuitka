@@ -11,15 +11,7 @@
 #include "nuitka/exceptions.h"
 #endif
 
-#ifdef __cplusplus
-enum Generator_Status { status_Unused, status_Running, status_Finished, status_Executing };
-#else
-typedef int Generator_Status;
-static const uint8_t status_Unused = 0;
-static const uint8_t status_Running = 1;
-static const uint8_t status_Finished = 2;
-static const uint8_t status_Executing = 3;
-#endif
+enum Generator_Status { status_Unused, status_Suspended, status_Finished, status_Executing };
 
 // Backported for Python < 3.10.
 #if PYTHON_VERSION < 0x3a0

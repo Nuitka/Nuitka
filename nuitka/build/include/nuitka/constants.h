@@ -184,6 +184,19 @@ extern PyObject **global_constants;
 #define const_str_plain___qualname__ global_constants[0]
 #define const_str_plain_fileno global_constants[0]
 #define const_str_plain_args global_constants[0]
+#define const_str_plain_getasyncgenstate global_constants[0]
+#define const_str_plain_GEN_CREATED global_constants[0]
+#define const_str_plain_GEN_RUNNING global_constants[0]
+#define const_str_plain_GEN_SUSPENDED global_constants[0]
+#define const_str_plain_GEN_CLOSED global_constants[0]
+#define const_str_plain_CORO_CREATED global_constants[0]
+#define const_str_plain_CORO_RUNNING global_constants[0]
+#define const_str_plain_CORO_SUSPENDED global_constants[0]
+#define const_str_plain_CORO_CLOSED global_constants[0]
+#define const_str_plain_AGEN_CREATED global_constants[0]
+#define const_str_plain_AGEN_RUNNING global_constants[0]
+#define const_str_plain_AGEN_SUSPENDED global_constants[0]
+#define const_str_plain_AGEN_CLOSED global_constants[0]
 
 // Referenced by helper code, but not part of the default population on all
 // versions or configurations.

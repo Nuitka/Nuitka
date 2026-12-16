@@ -199,8 +199,15 @@ print("Closed again without trouble")
 
 
 def testDelegationInspection():
+    def checkState(expected):
+        assert inspect.getgeneratorstate(outer) == expected
+        if sys.version_info >= (3, 11):
+            assert outer.gi_suspended is (expected == inspect.GEN_SUSPENDED)
+        if sys.version_info >= (3, 15):
+            assert outer.gi_state == expected
+
     def checkRunning(where, expected):
-        assert inspect.getgeneratorstate(outer) == inspect.GEN_RUNNING
+        checkState(inspect.GEN_RUNNING)
         assert outer.gi_running
         assert outer.gi_yieldfrom is expected, where
         calls.append(where)
@@ -230,15 +237,15 @@ def testDelegationInspection():
     for throw_exit in (False, True):
         calls = []
         outer = generate()
-        assert inspect.getgeneratorstate(outer) == inspect.GEN_CREATED
+        checkState(inspect.GEN_CREATED)
         assert outer.gi_yieldfrom is None
         first = next(outer)
         assert first == 1
-        assert inspect.getgeneratorstate(outer) == inspect.GEN_SUSPENDED
+        checkState(inspect.GEN_SUSPENDED)
         assert outer.gi_yieldfrom is delegate
         second = outer.throw(KeyError())
         assert second == 2
-        assert inspect.getgeneratorstate(outer) == inspect.GEN_SUSPENDED
+        checkState(inspect.GEN_SUSPENDED)
         assert outer.gi_yieldfrom is delegate
         if throw_exit:
             error = GeneratorExit()
@@ -251,7 +258,7 @@ def testDelegationInspection():
         else:
             outer.close()
         assert calls == ["iter", "next", "throw", "close"]
-        assert inspect.getgeneratorstate(outer) == inspect.GEN_CLOSED
+        checkState(inspect.GEN_CLOSED)
         assert outer.gi_yieldfrom is None
         assert not outer.gi_running
 

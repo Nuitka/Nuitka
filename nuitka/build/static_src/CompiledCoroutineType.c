@@ -32,17 +32,19 @@ int count_released_Nuitka_AIterWrapper_Type = 0;
 #endif
 
 static void Nuitka_MarkCoroutineAsFinished(struct Nuitka_CoroutineObject *coroutine) {
-    coroutine->m_status = status_Finished;
+    FT_ATOMIC_STORE_UINT8_RELAXED(coroutine->m_status, status_Finished);
 
-#if PYTHON_VERSION >= 0x3b0
     if (coroutine->m_frame) {
+#if PYTHON_VERSION >= 0x3b0
         coroutine->m_frame->m_frame_state = FRAME_COMPLETED;
-    }
+#else
+        Nuitka_Frame_MarkAsNotExecuting(coroutine->m_frame);
 #endif
+    }
 }
 
 static void Nuitka_MarkCoroutineAsRunning(struct Nuitka_CoroutineObject *coroutine) {
-    coroutine->m_running = 1;
+    FT_ATOMIC_STORE_UINT8_RELAXED(coroutine->m_status, status_Executing);
 
     if (coroutine->m_frame) {
         Nuitka_Frame_MarkAsExecuting(coroutine->m_frame);
@@ -50,7 +52,7 @@ static void Nuitka_MarkCoroutineAsRunning(struct Nuitka_CoroutineObject *corouti
 }
 
 static void Nuitka_MarkCoroutineAsNotRunning(struct Nuitka_CoroutineObject *coroutine) {
-    coroutine->m_running = 0;
+    FT_ATOMIC_STORE_UINT8_RELAXED(coroutine->m_status, status_Suspended);
 
     if (coroutine->m_frame) {
         Nuitka_Frame_MarkAsNotExecuting(coroutine->m_frame);
@@ -389,12 +391,15 @@ NUITKA_MAY_BE_UNUSED static void _PRINT_COROUTINE_STATUS(char const *descriptor,
                                                          struct Nuitka_CoroutineObject *coroutine) {
     char const *status;
 
-    switch (coroutine->m_status) {
+    switch (Nuitka_Coroutine_GetState(coroutine)) {
     case status_Finished:
         status = "(finished)";
         break;
-    case status_Running:
+    case status_Executing:
         status = "(running)";
+        break;
+    case status_Suspended:
+        status = "(suspended)";
         break;
     case status_Unused:
         status = "(unused)";
@@ -480,7 +485,8 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
         ASSERT_EMPTY_EXCEPTION_STATE(exception_state);
     }
 
-    if (coroutine->m_status == status_Unused && value != NULL && value != Py_None) {
+    uint8_t state = Nuitka_Coroutine_GetState(coroutine);
+    if (state == status_Unused && value != NULL && value != Py_None) {
         // No exception if value is given.
         Py_XDECREF(value);
 
@@ -489,9 +495,10 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
         return PYGEN_ERROR;
     }
 
-    if (coroutine->m_status != status_Finished) {
-        if (coroutine->m_running) {
+    if (state != status_Finished) {
+        if (state == status_Executing) {
             Py_XDECREF(value);
+            RELEASE_ERROR_OCCURRED_STATE_X(exception_state);
 
             SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "coroutine already executing");
             return PYGEN_ERROR;
@@ -499,8 +506,7 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
 
         Nuitka_ThreadStateFrameType *return_frame = _Nuitka_GetThreadStateFrame(tstate);
 
-        if (coroutine->m_status == status_Unused) {
-            coroutine->m_status = status_Running;
+        if (state == status_Unused) {
             assert(coroutine->m_resume_frame == NULL);
 
             // Value will not be used, can only be Py_None or NULL.
@@ -546,8 +552,6 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
             yielded = Nuitka_YieldFromCoroutineNext(tstate, coroutine);
         }
 
-        Nuitka_MarkCoroutineAsNotRunning(coroutine);
-
         // Remove the back frame from coroutine if it's there.
         if (coroutine->m_frame) {
             assertFrameObject(coroutine->m_frame);
@@ -572,6 +576,8 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
 #endif
 
         if (yielded == NULL) {
+            Nuitka_MarkCoroutineAsFinished(coroutine);
+
 #if _DEBUG_COROUTINE
             PRINT_COROUTINE_STATUS("finishing from yield", coroutine);
             PRINT_COROUTINE_STRING("closing", closing ? "(closing) " : "(not closing) ");
@@ -580,8 +586,6 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
             PRINT_CURRENT_EXCEPTION();
             PRINT_NEW_LINE();
 #endif
-            Nuitka_MarkCoroutineAsFinished(coroutine);
-
 #if PYTHON_VERSION >= 0x370
             DROP_COROUTINE_EXCEPTION(coroutine);
 #endif
@@ -630,6 +634,8 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
                 return PYGEN_ERROR;
             }
         } else {
+            Nuitka_MarkCoroutineAsNotRunning(coroutine);
+
             *result = yielded;
             return PYGEN_NEXT;
         }
@@ -639,7 +645,7 @@ static PySendResult _Nuitka_Coroutine_sendR(PyThreadState *tstate, struct Nuitka
         // Release exception if any, we are finished with it and will raise another.
         RELEASE_ERROR_OCCURRED_STATE_X(exception_state);
 
-        assert(coroutine->m_status == status_Finished);
+        assert(state == status_Finished);
         // This check got added in Python 3.5.2 only. It's good to do it, but
         // not fully compatible, therefore guard it.
 #if PYTHON_VERSION >= 0x352 || !defined(_NUITKA_FULL_COMPAT)
@@ -727,7 +733,8 @@ static PyObject *_Nuitka_Coroutine_close(PyThreadState *tstate, struct Nuitka_Co
 #endif
     CHECK_OBJECT(coroutine);
 
-    if (coroutine->m_status == status_Unused) {
+    uint8_t state = Nuitka_Coroutine_GetState(coroutine);
+    if (state == status_Unused) {
 #if PYTHON_VERSION == 0x3c0
         coroutine->m_closed_before_start = true;
 #endif
@@ -737,7 +744,7 @@ static PyObject *_Nuitka_Coroutine_close(PyThreadState *tstate, struct Nuitka_Co
         return Py_None;
     }
 
-    if (coroutine->m_status == status_Running) {
+    if (state == status_Suspended || state == status_Executing) {
         struct Nuitka_ExceptionPreservationItem exception_state;
         SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &exception_state, PyExc_GeneratorExit, NULL, NULL);
 
@@ -787,7 +794,7 @@ static PyObject *_Nuitka_Coroutine_throw2(PyThreadState *tstate, struct Nuitka_C
     PRINT_NEW_LINE();
 #endif
 
-    if (coroutine->m_yield_from != NULL) {
+    if (Nuitka_Coroutine_GetState(coroutine) == status_Suspended && coroutine->m_yield_from != NULL) {
         if (EXCEPTION_STATE_MATCH_BOOL_SINGLE(tstate, exception_state, PyExc_GeneratorExit)) {
             // Coroutines need to close the yield_from, and then receive the
             // exception in their own frame rather than through it.
@@ -953,11 +960,12 @@ throw_here:
         return NULL;
     }
 
-    if (coroutine->m_status == status_Running) {
+    uint8_t state = Nuitka_Coroutine_GetState(coroutine);
+    if (state == status_Suspended || state == status_Executing) {
         // Transferred exception ownership to "_Nuitka_Coroutine_send".
         PyObject *result = _Nuitka_Coroutine_send(tstate, coroutine, NULL, false, exception_state);
         return result;
-    } else if (coroutine->m_status == status_Finished) {
+    } else if (state == status_Finished) {
 
         /* This check got added in Python 3.5.2 only. It's good to do it, but
          * not fully compatible, therefore guard it.
@@ -1153,7 +1161,7 @@ static PySendResult _Nuitka_Coroutine_am_send(PyObject *self, PyObject *arg, PyO
 static void Nuitka_Coroutine_tp_finalize(PyObject *self) {
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
 
-    if (coroutine->m_status != status_Running) {
+    if (Nuitka_Coroutine_GetState(coroutine) != status_Suspended) {
         return;
     }
 
@@ -1249,6 +1257,26 @@ static PyMethodDef Nuitka_Coroutine_methods[] = {{"send", (PyCFunction)Nuitka_Co
                                                  {"close", (PyCFunction)Nuitka_Coroutine_close, METH_NOARGS, NULL},
                                                  {NULL}};
 
+static PyObject *Nuitka_Coroutine_get_running(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Coroutine_GetState((struct Nuitka_CoroutineObject *)self);
+    return Py_NewRef_IMMORTAL(BOOL_FROM(state == status_Executing));
+}
+
+#if PYTHON_VERSION >= 0x3b0
+static PyObject *Nuitka_Coroutine_get_suspended(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Coroutine_GetState((struct Nuitka_CoroutineObject *)self);
+    return Py_NewRef_IMMORTAL(BOOL_FROM(state == status_Suspended));
+}
+#endif
+
+#if PYTHON_VERSION >= 0x3f0
+static PyObject *Nuitka_Coroutine_get_state(PyObject *self, void *data) {
+    uint8_t state = Nuitka_Coroutine_GetState((struct Nuitka_CoroutineObject *)self);
+    return Nuitka_GeneratorStateName(state, const_str_plain_CORO_CREATED, const_str_plain_CORO_RUNNING,
+                                     const_str_plain_CORO_SUSPENDED, const_str_plain_CORO_CLOSED);
+}
+#endif
+
 // TODO: Set "__doc__" automatically for method clones of compiled types from
 // the documentation of built-in original type.
 static PyGetSetDef Nuitka_Coroutine_tp_getset[] = {
@@ -1257,11 +1285,17 @@ static PyGetSetDef Nuitka_Coroutine_tp_getset[] = {
     {(char *)"cr_await", Nuitka_Coroutine_get_cr_await, NULL, NULL},
     {(char *)"cr_code", Nuitka_Coroutine_get_code, Nuitka_Coroutine_set_code, NULL},
     {(char *)"cr_frame", Nuitka_Coroutine_get_frame, Nuitka_Coroutine_set_frame, NULL},
+    {(char *)"cr_running", Nuitka_Coroutine_get_running, NULL, NULL},
+#if PYTHON_VERSION >= 0x3b0
+    {(char *)"cr_suspended", Nuitka_Coroutine_get_suspended, NULL, NULL},
+#endif
+#if PYTHON_VERSION >= 0x3f0
+    {(char *)"cr_state", Nuitka_Coroutine_get_state, NULL, (char *)"state of the coroutine"},
+#endif
 
     {NULL}};
 
 static PyMemberDef Nuitka_Coroutine_members[] = {
-    {(char *)"cr_running", T_BOOL, offsetof(struct Nuitka_CoroutineObject, m_running), READONLY},
 #if PYTHON_VERSION >= 0x370
     {(char *)"cr_origin", T_OBJECT, offsetof(struct Nuitka_CoroutineObject, m_origin), READONLY},
 
@@ -1586,7 +1620,6 @@ PyObject *Nuitka_Coroutine_New(PyThreadState *tstate, coroutine_code code, PyObj
     result->m_weakrefs = NULL;
 
     result->m_status = status_Unused;
-    result->m_running = 0;
     result->m_awaiting = false;
 
 #if PYTHON_VERSION == 0x3c0
