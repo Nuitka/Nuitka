@@ -172,20 +172,10 @@ static inline void split_keys_entry_added(PyDictKeysObject *keys) {
 #define STORE_INDEX(keys, size, idx, value) ((int##size##_t *)(keys->dk_indices))[idx] = (int##size##_t)value
 #endif
 
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr);
-Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr);
-
-#if PYTHON_VERSION >= 0x3b0
-static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
-                                            richcmpfunc equal_func);
-#endif
-
 #ifdef Py_GIL_DISABLED
+static Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                                                   PyObject **value_addr);
 static PyObject *Nuitka_Py_dict_lookup_threadsafe_borrowed(PyDictObject *mp, PyObject *key, Py_hash_t hash);
-static PyObject *Nuitka_Py_dict_lookup_threadsafe_borrowedWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash,
-                                                                 richcmpfunc equal_func);
-static Py_ssize_t Nuitka_Py_dict_lookup_threadsafeWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash,
-                                                         PyObject **value_addr, richcmpfunc equal_func);
 #endif
 
 PyObject *DICT_GET_ITEM0(PyThreadState *tstate, PyObject *dict, PyObject *key) {
@@ -787,7 +777,6 @@ retry:
     return result;
 }
 
-#if PYTHON_VERSION < 0x300
 PyObject *DICT_KEYS(PyObject *dict) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
@@ -797,22 +786,17 @@ PyObject *DICT_KEYS(PyObject *dict) {
     PyObject *result;
     Py_ssize_t size;
 
-    /* Preallocate the list of tuples, to avoid allocations during
-     * the loop over the items, which could trigger GC, which
-     * could resize the dict. :-(
-     */
+    // Allocating the list can trigger garbage collection and resize the dictionary.
 retry:
     size = mp->ma_used;
     result = MAKE_LIST_EMPTY(tstate, size);
     CHECK_OBJECT(result);
 
     if (unlikely(size != mp->ma_used)) {
-        // Garbage collection can compactify dictionaries.
         Py_DECREF(result);
         goto retry;
     }
 
-    // Nothing must cause any functions to be called
     PyDictEntry *ep = mp->ma_table;
     Py_ssize_t mask = mp->ma_mask;
 
@@ -830,9 +814,7 @@ retry:
 
     return result;
 }
-#endif
 
-#if PYTHON_VERSION < 0x300
 PyObject *DICT_VALUES(PyObject *dict) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
@@ -842,22 +824,17 @@ PyObject *DICT_VALUES(PyObject *dict) {
     PyObject *result;
     Py_ssize_t size;
 
-    /* Preallocate the list of tuples, to avoid allocations during
-     * the loop over the items, which could trigger GC, which
-     * could resize the dict. :-(
-     */
+    // Allocating the list can trigger garbage collection and resize the dictionary.
 retry:
     size = mp->ma_used;
     result = MAKE_LIST_EMPTY(tstate, size);
     CHECK_OBJECT(result);
 
     if (unlikely(size != mp->ma_used)) {
-        // Garbage collection can compactify dictionaries.
         Py_DECREF(result);
         goto retry;
     }
 
-    // Nothing must cause any functions to be called
     PyDictEntry *ep = mp->ma_table;
     Py_ssize_t mask = mp->ma_mask;
 
@@ -874,11 +851,7 @@ retry:
 
     return result;
 }
-#endif
 
-#endif
-
-#if PYTHON_VERSION < 0x300
 typedef struct {
     PyObject_HEAD PyDictObject *di_dict;
     Py_ssize_t di_used;
@@ -1100,11 +1073,7 @@ static PyDictObject *_Nuitka_AllocatePyDictObject(PyThreadState *tstate) {
 
         Nuitka_Py_NewReference((PyObject *)result_mp);
     } else {
-#if PYTHON_VERSION >= 0x3e0
-        result_mp = _Nuitka_AllocatePyDictObjectFresh();
-#else
         result_mp = (PyDictObject *)Nuitka_GC_New(&PyDict_Type);
-#endif
     }
 #endif
 #else
@@ -1164,9 +1133,7 @@ NUITKA_MAY_BE_UNUSED static PyDictKeysObject *_Nuitka_AllocatePyDictKeysObject(P
 #if PYTHON_VERSION >= 0x360 && !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT
 
 NUITKA_MAY_BE_UNUSED static Py_ssize_t _Nuitka_Py_PyDict_KeysSize(PyDictKeysObject *keys) {
-#if PYTHON_VERSION < 0x360
-    return sizeof(PyDictKeysObject) + (DK_SIZE(keys) - 1) * sizeof(PyDictKeyEntry);
-#elif PYTHON_VERSION < 0x370
+#if PYTHON_VERSION < 0x370
     return (sizeof(PyDictKeysObject) - Py_MEMBER_SIZE(PyDictKeysObject, dk_indices) + DK_IXSIZE(keys) * DK_SIZE(keys) +
             DK_USABLE_FRACTION(DK_SIZE(keys)) * sizeof(PyDictKeyEntry));
 #elif PYTHON_VERSION < 0x3b0
@@ -1384,7 +1351,6 @@ static inline Py_ssize_t Nuitka_Py_dictkeys_get_index(const PyDictKeysObject *ke
 // From CPython
 #define PERTURB_SHIFT 5
 
-// 3.13+
 #if PYTHON_VERSION >= 0x3d0
 
 static inline Py_ALWAYS_INLINE
@@ -1773,7 +1739,8 @@ read_failed:
     return ix;
 }
 
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr) {
+static Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                                                   PyObject **value_addr) {
     return Nuitka_Py_dict_lookup_threadsafeWithEq(mp, key, hash, value_addr, NULL);
 }
 
@@ -1883,89 +1850,7 @@ PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, Nuitka_StringObject *key) {
     CHECK_OBJECT_X(result);
     return result;
 }
-
-#else // Py_GIL_DISABLED
-
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr) {
-    Py_ssize_t ix = Nuitka_PyDictLookup(mp, key, hash, &value_addr);
-    Py_XNewRef(*value_addr);
-    return ix;
-}
-
 #endif
-
-static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
-                                            richcmpfunc equal_func) {
-    PyDictKeysObject *dk;
-    DictKeysKind kind;
-    Py_ssize_t ix;
-
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(mp);
-restart:
-    dk = mp->ma_keys;
-    kind = (DictKeysKind)dk->dk_kind;
-
-    if (kind != DICT_KEYS_GENERAL) {
-        if (PyUnicode_CheckExact(key)) {
-#ifdef Py_GIL_DISABLED
-            if (kind == DICT_KEYS_SPLIT) {
-                ix = Nuitka_Py_unicodekeys_lookup_unicode_threadsafeWithEq(dk, key, hash, equal_func);
-
-                if (ix == DKIX_KEY_CHANGED) {
-                    LOCK_KEYS(dk);
-                    ix = Nuitka_Py_unicodekeys_lookup_unicodeWithEq(dk, key, hash, equal_func);
-                    UNLOCK_KEYS(dk);
-                }
-            } else
-#endif
-            {
-                ix = Nuitka_Py_unicodekeys_lookup_unicodeWithEq(dk, key, hash, equal_func);
-            }
-        } else {
-            INCREF_KEYS_FT(dk);
-            LOCK_KEYS_IF_SPLIT(dk, kind);
-
-            ix = Nuitka_Py_unicodekeys_lookup_genericWithEq(mp, dk, key, hash, equal_func);
-
-            UNLOCK_KEYS_IF_SPLIT(dk, kind);
-            DECREF_KEYS_FT(dk, IS_DICT_SHARED(mp));
-
-            // Dictionary lookup changed the dictionary, retry.
-            if (ix == DKIX_KEY_CHANGED) {
-                goto restart;
-            }
-        }
-
-        if (ix >= 0) {
-            if (kind == DICT_KEYS_SPLIT) {
-                *value_addr = &mp->ma_values->values[ix];
-            } else {
-                *value_addr = &DK_UNICODE_ENTRIES(dk)[ix].me_value;
-            }
-        } else {
-            *value_addr = NULL;
-        }
-    } else {
-        ix = Nuitka_Py_dictkeys_generic_lookupWithEq(mp, dk, key, hash, equal_func);
-
-        // Dictionary lookup changed the dictionary, retry.
-        if (ix == DKIX_KEY_CHANGED) {
-            goto restart;
-        }
-
-        if (ix >= 0) {
-            *value_addr = &DK_ENTRIES(dk)[ix].me_value;
-        } else {
-            *value_addr = NULL;
-        }
-    }
-
-    return ix;
-}
-
-Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
-    return Nuitka_PyDictLookupWithEq(mp, key, hash, value_addr, NULL);
-}
 
 #else
 static Py_ssize_t Nuitka_Py_unicodekeys_lookup_genericWithEq(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key,
@@ -2140,6 +2025,7 @@ static Py_ssize_t Nuitka_Py_dictkeys_generic_lookupWithEq(PyDictObject *mp, PyDi
         i = mask & (i * 5 + perturb + 1);
     }
 }
+#endif
 
 static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
                                             richcmpfunc equal_func) {
@@ -2177,7 +2063,6 @@ restart:
             UNLOCK_KEYS_IF_SPLIT(dk, kind);
             DECREF_KEYS_FT(dk, IS_DICT_SHARED(mp));
 
-            // Dictionary lookup changed the dictionary, retry.
             if (ix == DKIX_KEY_CHANGED) {
                 goto restart;
             }
@@ -2195,7 +2080,6 @@ restart:
     } else {
         ix = Nuitka_Py_dictkeys_generic_lookupWithEq(mp, dk, key, hash, equal_func);
 
-        // Dictionary lookup changed the dictionary, retry.
         if (ix == DKIX_KEY_CHANGED) {
             goto restart;
         }
@@ -2213,7 +2097,6 @@ restart:
 Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
     return Nuitka_PyDictLookupWithEq(mp, key, hash, value_addr, NULL);
 }
-#endif
 
 Py_ssize_t Nuitka_PyDictLookupStr(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
     assert(PyUnicode_CheckExact(key));

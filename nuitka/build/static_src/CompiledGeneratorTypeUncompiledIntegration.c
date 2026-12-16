@@ -309,10 +309,7 @@ NUITKA_MAY_BE_UNUSED static void Nuitka_PyGen_HandleRaisedStopIteration(PyThread
 }
 #endif
 
-// This is for CPython iterator objects, the respective code is not exported as
-// API, so we need to redo it. This is an re-implementation that closely follows
-// what it does. It's unrelated to compiled generators, and used from coroutines
-// and asyncgen to interact with them.
+// PyIter_Send is only available as of Python 3.10.
 static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyObject *arg) {
 #if PYTHON_VERSION >= 0x3a0
     PyObject *result;
@@ -341,25 +338,14 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         NUITKA_CANNOT_GET_HERE("invalid PYGEN_ result");
     }
 #else
-
     PyFrameObject *f = gen->gi_frame;
 
-#if PYTHON_VERSION >= 0x3b0
-    if (gen->gi_frame_state == FRAME_EXECUTING) {
-#elif PYTHON_VERSION >= 0x3a0
-    if (f != NULL && _PyFrame_IsExecuting(f)) {
-#else
     if (unlikely(gen->gi_running)) {
-#endif
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "generator already executing");
         return NULL;
     }
 
-#if PYTHON_VERSION < 0x3b0
     if (f == NULL || Nuitka_PyFrameHasCompleted(f)) {
-#else
-    if (gen->gi_frame_state >= FRAME_COMPLETED) {
-#endif
         if (arg != NULL) {
             SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
         }
@@ -367,7 +353,6 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         return NULL;
     }
 
-#if PYTHON_VERSION < 0x3a0
     if (f->f_lasti == -1) {
         if (unlikely(arg && arg != Py_None)) {
             SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
@@ -381,15 +366,6 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         Py_INCREF(tmp);
         *(f->f_stacktop++) = tmp;
     }
-#else
-    assert(_PyFrame_IsRunnable(f));
-    assert(f->f_lasti >= 0 || ((unsigned char *)PyBytes_AS_STRING(f->f_code->co_code))[0] == 129);
-
-    PyObject *gen_result = arg ? arg : Py_None;
-    Py_INCREF(gen_result);
-    gen->gi_frame->f_valuestack[gen->gi_frame->f_stackdepth] = gen_result;
-    gen->gi_frame->f_stackdepth++;
-#endif
 
     // Generators always return to their most recent caller, not necessarily
     // their creator.
@@ -398,9 +374,7 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
 
     f->f_back = tstate->frame;
 
-#if PYTHON_VERSION < 0x3a0
     gen->gi_running = 1;
-#endif
 #if PYTHON_VERSION >= 0x370
     gen->gi_exc_state.previous_item = tstate->exc_info;
     tstate->exc_info = &gen->gi_exc_state;
@@ -416,18 +390,11 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
     tstate->exc_info = gen->gi_exc_state.previous_item;
     gen->gi_exc_state.previous_item = NULL;
 #endif
-#if PYTHON_VERSION < 0x3a0
     gen->gi_running = 0;
-#endif
 
-    // Don't keep the reference to f_back any longer than necessary.  It
-    // may keep a chain of frames alive or it could create a reference
-    // cycle.
+    // Keeping f_back would retain the caller's frames and can create a cycle.
     Py_CLEAR(f->f_back);
 
-    // If the generator just returned (as opposed to yielding), signal that the
-    // generator is exhausted.
-#if PYTHON_VERSION < 0x3a0
     if (result && f->f_stacktop == NULL) {
         if (result == Py_None) {
             SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
@@ -457,39 +424,10 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         Nuitka_PyGen_exc_state_clear(&gen->gi_exc_state);
 #endif
 
-#if PYTHON_VERSION >= 0x300
         gen->gi_frame->f_gen = NULL;
-#endif
         gen->gi_frame = NULL;
         Py_DECREF(f);
     }
-#else
-    if (result) {
-        if (!_PyFrameHasCompleted(f)) {
-            return result;
-        }
-        assert(result == Py_None || !PyAsyncGen_CheckExact(gen));
-
-        if (result == Py_None && !PyAsyncGen_CheckExact(gen)) {
-            Py_DECREF_IMMORTAL(result);
-            result = NULL;
-        }
-    } else {
-#if PYTHON_VERSION < 0x3c0
-        Nuitka_PyGen_HandleRaisedStopIteration(tstate, gen);
-#endif
-
-        result = NULL;
-    }
-
-    Nuitka_PyGen_exc_state_clear(&gen->gi_exc_state);
-
-    gen->gi_frame->f_gen = NULL;
-    gen->gi_frame = NULL;
-
-    Py_DECREF(f);
-
-#endif
 
     return result;
 #endif
