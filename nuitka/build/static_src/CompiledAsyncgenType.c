@@ -555,6 +555,16 @@ static PySendResult _Nuitka_Asyncgen_sendR(PyThreadState *tstate, struct Nuitka_
     }
 }
 
+static void SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION_WITH_CONTEXT(PyThreadState *tstate) {
+    SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
+    ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
+}
+
+static void SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(PyThreadState *tstate) {
+    SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
+    ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
+}
+
 static PyObject *_Nuitka_Asyncgen_send(PyThreadState *tstate, struct Nuitka_AsyncgenObject *asyncgen, PyObject *value,
                                        bool closing, struct Nuitka_ExceptionPreservationItem *exception_state) {
 
@@ -563,7 +573,7 @@ static PyObject *_Nuitka_Asyncgen_send(PyThreadState *tstate, struct Nuitka_Asyn
 
     switch (res) {
     case PYGEN_RETURN:
-        SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
+        SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION_WITH_CONTEXT(tstate);
         return NULL;
     case PYGEN_NEXT:
         return result;
@@ -864,7 +874,7 @@ static PyObject *Nuitka_Asyncgen_throw(PyThreadState *tstate, struct Nuitka_Asyn
 
     if (result == NULL) {
         if (HAS_ERROR_OCCURRED(tstate) == false) {
-            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
+            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION_WITH_CONTEXT(tstate);
         }
     }
 
@@ -966,6 +976,16 @@ static PyObject *Nuitka_Asyncgen_aclose(PyObject *asyncgen_obj, PyObject *args) 
     return Nuitka_AsyncgenAthrow_New(asyncgen, NULL);
 }
 
+static bool Nuitka_Asyncgen_CheckAthrowArgs(PyObject *args) {
+    Py_ssize_t count = PyTuple_GET_SIZE(args);
+    if (likely(count >= 1 && count <= 3)) {
+        return true;
+    }
+
+    PyObject *unused;
+    return PyArg_UnpackTuple(args, "athrow", 1, 3, &unused, &unused, &unused) != 0;
+}
+
 static PyObject *Nuitka_Asyncgen_athrow(PyObject *asyncgen_obj, PyObject *args) {
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)asyncgen_obj;
     CHECK_OBJECT(asyncgen);
@@ -976,6 +996,12 @@ static PyObject *Nuitka_Asyncgen_athrow(PyObject *asyncgen_obj, PyObject *args) 
         return NULL;
     }
 
+#if PYTHON_VERSION >= 0x3f0
+    // Python 3.15 checks arity when creating the awaitable.
+    if (unlikely(!Nuitka_Asyncgen_CheckAthrowArgs(args))) {
+        return NULL;
+    }
+#endif
     return Nuitka_AsyncgenAthrow_New(asyncgen, args);
 }
 
@@ -1122,6 +1148,7 @@ static int Nuitka_Asyncgen_tp_traverse(PyObject *self, visitproc visit, void *ar
 
     CHECK_OBJECT(self);
 
+    // We deliberately skip __name__ and __qualname__ since plain strings cannot participate in cycles.
     Py_VISIT(asyncgen->m_yield_from);
     Py_VISIT(asyncgen->m_frame);
 
@@ -1475,7 +1502,7 @@ static PyObject *_Nuitka_Asyncgen_unwrap_value(PyThreadState *tstate, struct Nui
         PyObject *error = GET_ERROR_OCCURRED(tstate);
 
         if (error == NULL) {
-            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
+            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION_WITH_CONTEXT(tstate);
             asyncgen->m_closed = true;
         } else if (EXCEPTION_MATCH_BOOL_SINGLE(tstate, error, PyExc_StopAsyncIteration) ||
                    EXCEPTION_MATCH_BOOL_SINGLE(tstate, error, PyExc_GeneratorExit)) {
@@ -1488,29 +1515,26 @@ static PyObject *_Nuitka_Asyncgen_unwrap_value(PyThreadState *tstate, struct Nui
         return NULL;
     }
 
+    PyObject *value;
     if (_PyAsyncGenWrappedValue_CheckExact(result)) {
-        /* async yield */
-        Nuitka_SetStopIterationValue(tstate, ((struct _PyAsyncGenWrappedValue *)result)->agw_val);
-
-        Py_DECREF(result);
-
-#if PYTHON_VERSION >= 0x380
-        asyncgen->m_running_async = false;
-#endif
-        return NULL;
+        value = ((struct _PyAsyncGenWrappedValue *)result)->agw_val;
     } else if (Nuitka_AsyncgenWrappedValue_CheckExact(result)) {
-        /* async yield */
-        Nuitka_SetStopIterationValue(tstate, ((struct Nuitka_AsyncgenWrappedValueObject *)result)->m_value);
-
-        Py_DECREF(result);
-
-#if PYTHON_VERSION >= 0x380
-        asyncgen->m_running_async = false;
-#endif
-        return NULL;
+        value = ((struct Nuitka_AsyncgenWrappedValueObject *)result)->m_value;
+    } else {
+        return result;
     }
 
-    return result;
+    Nuitka_SetStopIterationValue(tstate, value);
+#if PYTHON_VERSION < 0x3d0
+    // Since 3.13 the StopIteration carrying a yielded value has no context.
+    ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
+#endif
+    Py_DECREF(result);
+
+#if PYTHON_VERSION >= 0x380
+    asyncgen->m_running_async = false;
+#endif
+    return NULL;
 }
 
 static struct Nuitka_AsyncgenAsendObject *free_list_asyncgen_asends = NULL;
@@ -1550,6 +1574,73 @@ static int Nuitka_AsyncgenAsend_tp_traverse(PyObject *self, visitproc visit, voi
     return 0;
 }
 
+// bpo-39386 was backported to Python 3.7.7 and 3.8.2.
+#define NUITKA_ASYNCGEN_REJECT_REUSE (PYTHON_VERSION >= 0x382 || (PYTHON_VERSION >= 0x377 && PYTHON_VERSION < 0x380))
+
+static void Nuitka_Asyncgen_SetReuseError(PyThreadState *tstate, char const *message) {
+#if NUITKA_ASYNCGEN_REJECT_REUSE
+    SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError, message);
+#else
+    NUITKA_UNREFERENCED_PARAMETER(message);
+    SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(tstate);
+#endif
+}
+
+static bool Nuitka_AsyncgenAsend_begin(PyThreadState *tstate, struct Nuitka_AsyncgenAsendObject *asyncgen_asend,
+                                       bool throwing) {
+    if (unlikely(asyncgen_asend->m_state == AWAITABLE_STATE_CLOSED)) {
+        Nuitka_Asyncgen_SetReuseError(tstate, "cannot reuse already awaited __anext__()/asend()");
+        return false;
+    }
+
+#if PYTHON_VERSION < 0x3c4
+    // Before Python 3.12.4 throw() did not claim a fresh asend awaitable.
+    if (throwing) {
+        return true;
+    }
+#else
+    NUITKA_UNREFERENCED_PARAMETER(throwing);
+#endif
+
+    if (asyncgen_asend->m_state == AWAITABLE_STATE_INIT) {
+#if PYTHON_VERSION >= 0x380
+        if (unlikely(asyncgen_asend->m_gen->m_running_async)) {
+#if PYTHON_VERSION >= 0x3c4
+            asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
+#endif
+            SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError,
+                                                         "anext(): asynchronous generator is already running");
+            return false;
+        }
+#endif
+        asyncgen_asend->m_state = AWAITABLE_STATE_ITER;
+    }
+
+#if PYTHON_VERSION >= 0x380
+    // Before 3.12.4 another asend's throw() could clear this flag between sends.
+    asyncgen_asend->m_gen->m_running_async = true;
+#endif
+
+    return true;
+}
+
+static PyObject *Nuitka_AsyncgenAsend_finish(PyThreadState *tstate, struct Nuitka_AsyncgenAsendObject *asyncgen_asend,
+                                             PyObject *result) {
+    result = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_asend->m_gen, result);
+    if (result == NULL) {
+        asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
+    }
+
+#if _DEBUG_ASYNCGEN
+    PRINT_ASYNCGEN_ASEND_STATUS("Leave", asyncgen_asend);
+    PRINT_COROUTINE_VALUE("result", result);
+    PRINT_CURRENT_EXCEPTION();
+    PRINT_NEW_LINE();
+#endif
+
+    return result;
+}
+
 static PyObject *_Nuitka_AsyncgenAsend_send(struct Nuitka_AsyncgenAsendObject *asyncgen_asend, PyObject *arg) {
 #if _DEBUG_ASYNCGEN
     PRINT_ASYNCGEN_ASEND_STATUS("Enter", asyncgen_asend);
@@ -1559,89 +1650,19 @@ static PyObject *_Nuitka_AsyncgenAsend_send(struct Nuitka_AsyncgenAsendObject *a
 
     PyThreadState *tstate = PyThreadState_GET();
 
-    if (asyncgen_asend->m_state == AWAITABLE_STATE_CLOSED) {
-#if PYTHON_VERSION < 0x390
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-#else
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "cannot reuse already awaited __anext__()/asend()");
-#endif
-
-#if _DEBUG_ASYNCGEN
-        PRINT_ASYNCGEN_ASEND_STATUS("Leave", asyncgen_asend);
-        PRINT_STRING("Closed -> StopIteration\n");
-        PRINT_CURRENT_EXCEPTION();
-        PRINT_NEW_LINE();
-#endif
-
-        return NULL;
-    } else if (asyncgen_asend->m_state == AWAITABLE_STATE_INIT) {
-#if PYTHON_VERSION >= 0x380
-        if (asyncgen_asend->m_gen->m_running_async) {
-            asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                            "anext(): asynchronous generator is already running");
-            return NULL;
-        }
-#endif
-        if (arg == NULL || arg == Py_None) {
-            arg = asyncgen_asend->m_sendval;
-        }
-
-        asyncgen_asend->m_state = AWAITABLE_STATE_ITER;
-
-#if _DEBUG_ASYNCGEN
-        PRINT_STRING("Init -> begin iteration\n");
-        PRINT_COROUTINE_VALUE("computed arg from sendval", arg);
-        PRINT_NEW_LINE();
-#endif
+    if (asyncgen_asend->m_state == AWAITABLE_STATE_INIT && (arg == NULL || arg == Py_None)) {
+        arg = asyncgen_asend->m_sendval;
     }
 
-#if PYTHON_VERSION >= 0x380
-    asyncgen_asend->m_gen->m_running_async = true;
-#endif
-
-#if _DEBUG_ASYNCGEN
-    PRINT_STRING("Deferring to _Nuitka_Asyncgen_send\n");
-    PRINT_NEW_LINE();
-#endif
-
-    Py_INCREF(arg);
+    if (unlikely(!Nuitka_AsyncgenAsend_begin(tstate, asyncgen_asend, false))) {
+        return NULL;
+    }
 
     struct Nuitka_ExceptionPreservationItem exception_state;
     INIT_ERROR_OCCURRED_STATE(&exception_state);
 
-    PyObject *result = _Nuitka_Asyncgen_send(tstate, asyncgen_asend->m_gen, arg, false, &exception_state);
-
-#if _DEBUG_ASYNCGEN
-    PRINT_ASYNCGEN_ASEND_STATUS("Returned from _Nuitka_Asyncgen_send", asyncgen_asend);
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_CURRENT_EXCEPTION();
-#endif
-
-    result = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_asend->m_gen, result);
-#if _DEBUG_ASYNCGEN
-    PRINT_ASYNCGEN_ASEND_STATUS("Returned from _Nuitka_Asyncgen_unwrap_value", asyncgen_asend);
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_CURRENT_EXCEPTION();
-#endif
-
-#if _DEBUG_ASYNCGEN
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_CURRENT_EXCEPTION();
-    PRINT_NEW_LINE();
-#endif
-
-    if (result == NULL) {
-        asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
-    }
-
-#if _DEBUG_ASYNCGEN
-    PRINT_ASYNCGEN_ASEND_STATUS("Leave", asyncgen_asend);
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_NEW_LINE();
-#endif
-
-    return result;
+    PyObject *result = _Nuitka_Asyncgen_send(tstate, asyncgen_asend->m_gen, Py_NewRef(arg), false, &exception_state);
+    return Nuitka_AsyncgenAsend_finish(tstate, asyncgen_asend, result);
 }
 
 static PyObject *Nuitka_AsyncgenAsend_send(PyObject *asyncgen_asend_obj, PyObject *arg) {
@@ -1671,62 +1692,17 @@ static PyObject *Nuitka_AsyncgenAsend_tp_iternext(PyObject *self) {
 static PyObject *_Nuitka_AsyncgenAsend_throw(struct Nuitka_AsyncgenAsendObject *asyncgen_asend, PyObject *args) {
 #if _DEBUG_ASYNCGEN
     PRINT_ASYNCGEN_ASEND_STATUS("Enter", asyncgen_asend);
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: args:");
-    PRINT_ITEM(args);
+    PRINT_COROUTINE_VALUE("args", args);
     PRINT_NEW_LINE();
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: On entry: ");
-    PRINT_CURRENT_EXCEPTION();
 #endif
 
     PyThreadState *tstate = PyThreadState_GET();
-
-    if (asyncgen_asend->m_state == AWAITABLE_STATE_CLOSED) {
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
+    if (unlikely(!Nuitka_AsyncgenAsend_begin(tstate, asyncgen_asend, true))) {
         return NULL;
     }
 
-#if PYTHON_VERSION >= 0x3c4
-    if (asyncgen_asend->m_state == AWAITABLE_STATE_INIT) {
-        if (asyncgen_asend->m_gen->m_running_async) {
-            asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                            "anext(): asynchronous generator is already running");
-            return NULL;
-        }
-
-        asyncgen_asend->m_state = AWAITABLE_STATE_ITER;
-        asyncgen_asend->m_gen->m_running_async = true;
-    }
-#endif
-
     PyObject *result = Nuitka_Asyncgen_throw(tstate, asyncgen_asend->m_gen, args);
-
-#if _DEBUG_ASYNCGEN
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: Async throw result:");
-    PRINT_ITEM(result);
-    PRINT_STRING(" exception: ");
-    PRINT_CURRENT_EXCEPTION();
-#endif
-
-    result = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_asend->m_gen, result);
-
-    if (result == NULL) {
-        asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
-    }
-
-#if _DEBUG_ASYNCGEN
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: Leave with result: ");
-    PRINT_ITEM(result);
-    PRINT_NEW_LINE();
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: Leave with exception: ");
-    PRINT_CURRENT_EXCEPTION();
-    PRINT_STRING("Nuitka_AsyncgenAsend_throw: Leave with exception: ");
-    PRINT_PUBLISHED_EXCEPTION();
-    PRINT_NEW_LINE();
-#endif
-    CHECK_OBJECT_DEEP(args);
-
-    return result;
+    return Nuitka_AsyncgenAsend_finish(tstate, asyncgen_asend, result);
 }
 
 static PyObject *Nuitka_AsyncgenAsend_throw(PyObject *asyncgen_asend_obj, PyObject *args) {
@@ -1742,45 +1718,13 @@ static PyObject *_Nuitka_AsyncgenAsend_throw2(PyThreadState *tstate, struct Nuit
     PRINT_NEW_LINE();
 #endif
 
-    if (asyncgen_asend->m_state == AWAITABLE_STATE_CLOSED) {
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
+    if (unlikely(!Nuitka_AsyncgenAsend_begin(tstate, asyncgen_asend, true))) {
+        RELEASE_ERROR_OCCURRED_STATE(exception_state);
         return NULL;
     }
 
     PyObject *result = _Nuitka_Asyncgen_throw2(tstate, asyncgen_asend->m_gen, true, exception_state);
-
-    // TODO: This might not be all that necessary as this is not directly outside facing,
-    // but there were tests failing when this was not the specific value.
-    if (result == NULL) {
-        if (HAS_ERROR_OCCURRED(tstate) == false) {
-            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
-        }
-    }
-
-#if _DEBUG_ASYNCGEN
-    PRINT_ASYNCGEN_ASEND_STATUS("Got result", asyncgen_asend);
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_CURRENT_EXCEPTION();
-#endif
-
-    result = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_asend->m_gen, result);
-
-#if _DEBUG_ASYNCGEN
-    PRINT_COROUTINE_VALUE("unwrapped", result);
-    PRINT_NEW_LINE();
-#endif
-
-    if (result == NULL) {
-        asyncgen_asend->m_state = AWAITABLE_STATE_CLOSED;
-    }
-
-#if _DEBUG_ASYNCGEN
-    PRINT_ASYNCGEN_ASEND_STATUS("Leave", asyncgen_asend);
-    PRINT_COROUTINE_VALUE("result", result);
-    PRINT_CURRENT_EXCEPTION();
-    PRINT_NEW_LINE();
-#endif
-    return result;
+    return Nuitka_AsyncgenAsend_finish(tstate, asyncgen_asend, result);
 }
 
 static PyObject *_Nuitka_AsyncgenAsend_close(struct Nuitka_AsyncgenAsendObject *asyncgen_asend, PyObject *args) {
@@ -1979,6 +1923,99 @@ static int Nuitka_AsyncgenAthrow_traverse(PyObject *self, visitproc visit, void 
     return 0;
 }
 
+static bool Nuitka_AsyncgenAthrow_check_running(PyThreadState *tstate,
+                                                struct Nuitka_AsyncgenAthrowObject *asyncgen_athrow) {
+#if PYTHON_VERSION >= 0x380
+    if (unlikely(asyncgen_athrow->m_gen->m_running_async)) {
+#if PYTHON_VERSION >= 0x382
+        asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#endif
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError,
+                                                     asyncgen_athrow->m_args == NULL
+                                                         ? "aclose(): asynchronous generator is already running"
+                                                         : "athrow(): asynchronous generator is already running");
+        return false;
+    }
+#else
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    NUITKA_UNREFERENCED_PARAMETER(asyncgen_athrow);
+#endif
+    return true;
+}
+
+static PyObject *Nuitka_AsyncgenAthrow_finish_close(PyThreadState *tstate,
+                                                    struct Nuitka_AsyncgenAthrowObject *asyncgen_athrow,
+                                                    PyObject *result, bool throwing) {
+    if (result != NULL) {
+        if (!_PyAsyncGenWrappedValue_CheckExact(result) && !Nuitka_AsyncgenWrappedValue_CheckExact(result)) {
+            return result;
+        }
+#if PYTHON_VERSION >= 0x380
+        asyncgen_athrow->m_gen->m_running_async = false;
+#endif
+#if NUITKA_ASYNCGEN_REJECT_REUSE
+        asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#endif
+        Py_DECREF(result);
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError,
+                                                     "async generator ignored GeneratorExit");
+        return NULL;
+    }
+
+#if PYTHON_VERSION >= 0x380
+    if (!throwing || PYTHON_VERSION >= 0x3c4) {
+        asyncgen_athrow->m_gen->m_running_async = false;
+#if PYTHON_VERSION >= 0x382
+        asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#endif
+    }
+#endif
+
+#if PYTHON_VERSION < 0x376 || PYTHON_VERSION == 0x380
+    // Before 3.7.6 and 3.8.1 aclose().throw() propagated the original exception.
+    if (throwing) {
+        return NULL;
+    }
+#endif
+
+    if (CHECK_AND_CLEAR_STOP_ASYNC_ITERATION_OCCURRED(tstate) || CHECK_AND_CLEAR_GENERATOR_EXIT_OCCURRED(tstate)) {
+#if PYTHON_VERSION < 0x382
+        if (!throwing) {
+            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+        }
+#endif
+        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(tstate);
+    }
+
+    return NULL;
+}
+
+static PyObject *Nuitka_AsyncgenAthrow_finish_throw(PyThreadState *tstate,
+                                                    struct Nuitka_AsyncgenAthrowObject *asyncgen_athrow,
+                                                    PyObject *result, bool close_on_error) {
+    result = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_athrow->m_gen, result);
+
+    if (result == NULL && close_on_error) {
+        // The 3.7 backport rejects reuse of closed awaitables but keeps
+        // athrow() open when the generator catches the exception and yields.
+#if PYTHON_VERSION >= 0x382
+        asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#else
+        if (asyncgen_athrow->m_gen->m_closed) {
+            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#if PYTHON_VERSION < 0x366 || (PYTHON_VERSION >= 0x370 && PYTHON_VERSION < 0x379)
+            // Until bpo-33786 athrow() swallowed GeneratorExit just like aclose().
+            if (CHECK_AND_CLEAR_GENERATOR_EXIT_OCCURRED(tstate)) {
+                SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(tstate);
+            }
+#endif
+        }
+#endif
+    }
+
+    return result;
+}
+
 static PyObject *_Nuitka_AsyncgenAthrow_send(struct Nuitka_AsyncgenAthrowObject *asyncgen_athrow, PyObject *arg) {
 #if _DEBUG_ASYNCGEN
     PRINT_ASYNCGEN_ATHROW_STATUS("Enter", asyncgen_athrow);
@@ -1986,173 +2023,84 @@ static PyObject *_Nuitka_AsyncgenAthrow_send(struct Nuitka_AsyncgenAthrowObject 
     PRINT_NEW_LINE();
 #endif
     PyThreadState *tstate = PyThreadState_GET();
-
     struct Nuitka_AsyncgenObject *asyncgen = asyncgen_athrow->m_gen;
 
-    // Closing twice is not allowed with 3.9 or higher.
-    if (asyncgen_athrow->m_state == AWAITABLE_STATE_CLOSED) {
-#if PYTHON_VERSION < 0x390
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-#else
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "cannot reuse already awaited aclose()/athrow()");
-#endif
-
+    if (unlikely(asyncgen_athrow->m_state == AWAITABLE_STATE_CLOSED)) {
+        Nuitka_Asyncgen_SetReuseError(tstate, "cannot reuse already awaited aclose()/athrow()");
         return NULL;
     }
 
     if (asyncgen->m_status == status_Finished) {
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
+#if NUITKA_ASYNCGEN_REJECT_REUSE
+        asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
+#endif
+        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(tstate);
         return NULL;
     }
 
+    PyObject *args = asyncgen_athrow->m_args;
+    struct Nuitka_ExceptionPreservationItem exception_state;
     PyObject *retval;
 
-    if (asyncgen_athrow->m_state == AWAITABLE_STATE_INIT) {
-#if PYTHON_VERSION >= 0x380
-        if (asyncgen_athrow->m_gen->m_running_async) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-            if (asyncgen_athrow->m_args == NULL) {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                                "aclose(): asynchronous generator is already running");
-            } else {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                                "athrow(): asynchronous generator is already running");
-            }
+    bool initial = asyncgen_athrow->m_state == AWAITABLE_STATE_INIT;
+    if (initial) {
+        if (unlikely(!Nuitka_AsyncgenAthrow_check_running(tstate, asyncgen_athrow))) {
             return NULL;
         }
-#endif
 
         if (asyncgen->m_closed) {
 #if PYTHON_VERSION >= 0x380
             asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
+            SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION_WITH_CONTEXT(tstate);
 #else
-            SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
+            SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY_WITH_CONTEXT(tstate);
 #endif
             return NULL;
         }
 
         if (arg != Py_None) {
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                            "can't send non-None value to a just-started coroutine");
-
+            SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError,
+                                                         "can't send non-None value to a just-started coroutine");
             return NULL;
         }
 
 #if PYTHON_VERSION >= 0x380
-        asyncgen_athrow->m_gen->m_running_async = true;
+        asyncgen->m_running_async = true;
 #endif
         asyncgen_athrow->m_state = AWAITABLE_STATE_ITER;
 
-        if (asyncgen_athrow->m_args == NULL) {
+        if (args == NULL) {
             asyncgen->m_closed = true;
-
-            struct Nuitka_ExceptionPreservationItem exception_state;
             SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &exception_state, PyExc_GeneratorExit, NULL, NULL);
-
-            retval = _Nuitka_Asyncgen_throw2(tstate, asyncgen, false, &exception_state);
-
-            if (retval != NULL) {
-                if (_PyAsyncGenWrappedValue_CheckExact(retval) || Nuitka_AsyncgenWrappedValue_CheckExact(retval)) {
-#if PYTHON_VERSION >= 0x380
-                    asyncgen_athrow->m_gen->m_running_async = false;
-#endif
-
-                    Py_DECREF(retval);
-
-                    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                                    "async generator ignored GeneratorExit");
-
-                    return NULL;
-                }
-            }
         } else {
-            PyObject *exception_type;
-            PyObject *exception_value = NULL;
-            PyTracebackObject *exception_tb = NULL;
-
-            if (unlikely(!PyArg_UnpackTuple(asyncgen_athrow->m_args, "athrow", 1, 3, &exception_type, &exception_value,
-                                            &exception_tb))) {
+#if PYTHON_VERSION < 0x3f0
+            // Unlike invalid exception arguments, an arity error leaves the
+            // awaitable iterating on CPython through 3.14.
+            if (unlikely(!Nuitka_Asyncgen_CheckAthrowArgs(args))) {
                 return NULL;
             }
-
-            struct Nuitka_ExceptionPreservationItem exception_state;
-            if (_Nuitka_Generator_make_throw_exception_state(tstate, &exception_state, exception_type, exception_value,
-                                                             exception_tb) == false) {
-                return NULL;
+#endif
+            Py_ssize_t count = PyTuple_GET_SIZE(args);
+            if (unlikely(!_Nuitka_Generator_make_throw_exception_state(
+                    tstate, &exception_state, PyTuple_GET_ITEM(args, 0), count >= 2 ? PyTuple_GET_ITEM(args, 1) : NULL,
+                    count == 3 ? (PyTracebackObject *)PyTuple_GET_ITEM(args, 2) : NULL))) {
+                return Nuitka_AsyncgenAthrow_finish_throw(tstate, asyncgen_athrow, NULL, true);
             }
-
-            retval = _Nuitka_Asyncgen_throw2(tstate, asyncgen, false, &exception_state);
-
-            retval = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen, retval);
         }
 
-        if (retval == NULL) {
-            goto check_error;
-        }
-
-        return retval;
-    }
-
-    assert(asyncgen_athrow->m_state == AWAITABLE_STATE_ITER);
-
-    struct Nuitka_ExceptionPreservationItem exception_state;
-    INIT_ERROR_OCCURRED_STATE(&exception_state);
-
-    Py_INCREF(arg);
-    retval = _Nuitka_Asyncgen_send(tstate, asyncgen, arg, false, &exception_state);
-
-    if (asyncgen_athrow->m_args) {
-        return _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen, retval);
+        retval = _Nuitka_Asyncgen_throw2(tstate, asyncgen, false, &exception_state);
     } else {
-        if (retval != NULL) {
-            if (_PyAsyncGenWrappedValue_CheckExact(retval) || Nuitka_AsyncgenWrappedValue_CheckExact(retval)) {
-#if PYTHON_VERSION >= 0x380
-                asyncgen_athrow->m_gen->m_running_async = false;
-#endif
-                Py_DECREF(retval);
-
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "async generator ignored GeneratorExit");
-
-                return NULL;
-            }
-
-            return retval;
-        }
+        assert(asyncgen_athrow->m_state == AWAITABLE_STATE_ITER);
+        INIT_ERROR_OCCURRED_STATE(&exception_state);
+        retval = _Nuitka_Asyncgen_send(tstate, asyncgen, Py_NewRef(arg), false, &exception_state);
     }
 
-check_error:
-#if PYTHON_VERSION >= 0x380
-    asyncgen_athrow->m_gen->m_running_async = false;
-#endif
-
-    if (asyncgen_athrow->m_args == NULL) {
-        if (CHECK_AND_CLEAR_STOP_ASYNC_ITERATION_OCCURRED(tstate) || CHECK_AND_CLEAR_GENERATOR_EXIT_OCCURRED(tstate)) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-
-            SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-        }
-    } else {
-        PyObject *error = GET_ERROR_OCCURRED(tstate);
-        assert(error != NULL);
-
-        if (EXCEPTION_MATCH_BOOL_SINGLE(tstate, error, PyExc_StopAsyncIteration)) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-        }
-#if PYTHON_VERSION < 0x380
-        else if (CHECK_AND_CLEAR_GENERATOR_EXIT_OCCURRED(tstate)) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-
-            SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-        }
-#else
-        else if (EXCEPTION_MATCH_BOOL_SINGLE(tstate, error, PyExc_GeneratorExit)) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-        }
-#endif
+    if (args != NULL) {
+        // CPython leaves athrow() reusable after an intermediate await.
+        return Nuitka_AsyncgenAthrow_finish_throw(tstate, asyncgen_athrow, retval, initial);
     }
 
-    return NULL;
+    return Nuitka_AsyncgenAthrow_finish_close(tstate, asyncgen_athrow, retval, false);
 }
 
 static PyObject *Nuitka_AsyncgenAthrow_send(PyObject *asyncgen_athrow_obj, PyObject *arg) {
@@ -2168,38 +2116,23 @@ static PyObject *_Nuitka_AsyncgenAthrow_throw(struct Nuitka_AsyncgenAthrowObject
 
     PyThreadState *tstate = PyThreadState_GET();
 
-    PyObject *retval;
-
 #if PYTHON_VERSION < 0x375
     if (asyncgen_athrow->m_state == AWAITABLE_STATE_INIT) {
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                        "can't send non-None value to a just-started coroutine");
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError,
+                                                     "can't send non-None value to a just-started coroutine");
 
         return NULL;
     }
 #endif
 
-    if (asyncgen_athrow->m_state == AWAITABLE_STATE_CLOSED) {
-#if PYTHON_VERSION < 0x390
-        SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-#else
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "cannot reuse already awaited aclose()/athrow()");
-#endif
-
+    if (unlikely(asyncgen_athrow->m_state == AWAITABLE_STATE_CLOSED)) {
+        Nuitka_Asyncgen_SetReuseError(tstate, "cannot reuse already awaited aclose()/athrow()");
         return NULL;
     }
 
 #if PYTHON_VERSION >= 0x3c4
     if (asyncgen_athrow->m_state == AWAITABLE_STATE_INIT) {
-        if (asyncgen_athrow->m_gen->m_running_async) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-            if (asyncgen_athrow->m_args == NULL) {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                                "aclose(): asynchronous generator is already running");
-            } else {
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError,
-                                                "athrow(): asynchronous generator is already running");
-            }
+        if (unlikely(!Nuitka_AsyncgenAthrow_check_running(tstate, asyncgen_athrow))) {
             return NULL;
         }
 
@@ -2208,51 +2141,13 @@ static PyObject *_Nuitka_AsyncgenAthrow_throw(struct Nuitka_AsyncgenAthrowObject
     }
 #endif
 
-    retval = Nuitka_Asyncgen_throw(tstate, asyncgen_athrow->m_gen, args);
+    PyObject *retval = Nuitka_Asyncgen_throw(tstate, asyncgen_athrow->m_gen, args);
 
-    if (asyncgen_athrow->m_args) {
-        retval = _Nuitka_Asyncgen_unwrap_value(tstate, asyncgen_athrow->m_gen, retval);
-#if PYTHON_VERSION >= 0x3c4
-        if (retval == NULL) {
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-        }
-#endif
-        return retval;
-    } else {
-        if (retval != NULL) {
-            if (_PyAsyncGenWrappedValue_CheckExact(retval) || Nuitka_AsyncgenWrappedValue_CheckExact(retval)) {
-#if PYTHON_VERSION >= 0x380
-                asyncgen_athrow->m_gen->m_running_async = false;
-#endif
-                asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-                Py_DECREF(retval);
-
-                SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "async generator ignored GeneratorExit");
-
-                return NULL;
-            }
-        } else {
-#if PYTHON_VERSION >= 0x3c4
-            asyncgen_athrow->m_gen->m_running_async = false;
-            asyncgen_athrow->m_state = AWAITABLE_STATE_CLOSED;
-#endif
-
-#if PYTHON_VERSION >= 0x381 || (PYTHON_VERSION >= 0x376 && PYTHON_VERSION < 0x380)
-            // CPython 3.7.6 and 3.8.1 changed aclose() to turn these into
-            // StopIteration, earlier versions still propagated them.
-            if (CHECK_AND_CLEAR_STOP_ASYNC_ITERATION_OCCURRED(tstate) ||
-                CHECK_AND_CLEAR_GENERATOR_EXIT_OCCURRED(tstate)) {
-                SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
-            }
-#elif PYTHON_VERSION < 0x370
-            if (!HAS_ERROR_OCCURRED(tstate)) {
-                SET_CURRENT_EXCEPTION_STOP_ASYNC_ITERATION(tstate);
-            }
-#endif
-        }
-
-        return retval;
+    if (asyncgen_athrow->m_args != NULL) {
+        return Nuitka_AsyncgenAthrow_finish_throw(tstate, asyncgen_athrow, retval, PYTHON_VERSION >= 0x3c4);
     }
+
+    return Nuitka_AsyncgenAthrow_finish_close(tstate, asyncgen_athrow, retval, true);
 }
 
 static PyObject *Nuitka_AsyncgenAthrow_throw(PyObject *asyncgen_athrow_obj, PyObject *args) {

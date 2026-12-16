@@ -4,7 +4,9 @@
 """Tests for asynchronous generator exception state."""
 
 import asyncio
+import gc
 import sys
+import weakref
 
 
 def current_exception():
@@ -37,6 +39,259 @@ async def run_agen_context():
 
 
 run_async(run_agen_context())
+
+
+def checkResume(step):
+    try:
+        step.send(None)
+    except StopIteration as result:
+        assert result.value == 1
+    else:
+        raise AssertionError("Generator did not resume")
+
+
+def checkClose(agen):
+    close = agen.aclose()
+    try:
+        close.send(None)
+    except StopIteration:
+        return close
+    raise AssertionError("Generator did not close")
+
+
+def checkInvalidAthrow(args):
+    agen = agen_context()
+    try:
+        raise LookupError("caller")
+    except LookupError as original:
+        step = agen.athrow(*args)
+        try:
+            step.send(None)
+        except TypeError as error:
+            print("Invalid async generator throw", error)
+            assert error.__context__ is original
+        else:
+            raise AssertionError("Invalid async generator throw accepted")
+        assert not agen.ag_running
+
+    checkResume(agen.__anext__())
+    if sys.version_info >= (3, 8, 2):
+        checkReuse(step.send, None)
+    checkClose(agen)
+
+
+def checkAthrowArity(args):
+    agen = agen_context()
+    step = None
+    try:
+        step = agen.athrow(*args)
+        step.send(None)
+    except TypeError as error:
+        print("Wrong athrow argument count", error, step is None, agen.ag_running)
+    else:
+        raise AssertionError("Wrong athrow argument count accepted")
+
+    if step is not None:
+        checkResume(step)
+    checkClose(agen)
+
+
+def checkCompletionContext():
+    async def catchAndReturn():
+        try:
+            yield 1
+        except ValueError:
+            return
+
+    agen = agen_context()
+    exhausted = agen_context()
+    caught = catchAndReturn()
+    checkResume(exhausted.__anext__())
+    checkResume(caught.__anext__())
+    try:
+        raise LookupError("caller")
+    except LookupError as original:
+        for step in (
+            agen.__anext__(),
+            agen.aclose(),
+            agen.athrow(ValueError),
+            agen.asend(None),
+            exhausted.__anext__(),
+            caught.athrow(ValueError),
+        ):
+            try:
+                step.send(None)
+            except (StopIteration, StopAsyncIteration) as error:
+                print(
+                    "Async completion",
+                    type(error).__name__,
+                    error.args,
+                    error.__context__ is original,
+                )
+            else:
+                raise AssertionError("Awaitable did not finish")
+            assert current_exception() is original
+
+    agen = agen_context()
+    checkResume(agen.__anext__())
+    try:
+        agen.athrow(GeneratorExit).send(None)
+    except (GeneratorExit, StopIteration) as error:
+        print("Uncaught async generator exit", type(error).__name__)
+    else:
+        raise AssertionError("GeneratorExit lost")
+
+
+def checkFreshThrowContext():
+    agen = agen_context()
+    try:
+        raise LookupError("caller")
+    except LookupError as original:
+        for step in (agen.athrow(ValueError), agen.aclose()):
+            try:
+                step.throw(KeyError)
+            except RuntimeError as error:
+                assert error.__context__ is original
+            else:
+                raise AssertionError("Fresh awaitable accepted throw")
+    checkClose(agen)
+
+
+def checkAthrowReuse():
+    async def generate():
+        try:
+            yield 1
+        except ValueError:
+            yield 2
+        except GeneratorExit:
+            raise LookupError("close failed")
+        yield 3
+
+    agen = generate()
+    checkResume(agen.__anext__())
+    step = agen.athrow(ValueError)
+    for _ in range(2):
+        try:
+            step.send(None)
+        except (StopIteration, RuntimeError) as error:
+            print("Repeated athrow send", type(error).__name__, error.args)
+        else:
+            raise AssertionError("Unexpected suspension")
+    checkClose(agen)
+
+    agen = generate()
+    checkResume(agen.__anext__())
+    close = agen.aclose()
+    try:
+        close.send(None)
+    except LookupError:
+        pass
+    else:
+        raise AssertionError("Close error lost")
+    try:
+        close.throw(KeyError)
+    except (RuntimeError, KeyError) as error:
+        print("Reused failed aclose", type(error).__name__)
+    else:
+        raise AssertionError("Failed aclose accepted throw")
+
+
+def checkReuse(operation, argument):
+    try:
+        raise LookupError("caller")
+    except LookupError as original:
+        try:
+            operation(argument)
+        except (RuntimeError, StopIteration) as error:
+            print("Reused awaitable", type(error).__name__, error)
+            assert error.__context__ is original
+        else:
+            raise AssertionError("Reused awaitable accepted")
+
+
+def checkAsendOwnership():
+    class Marker(Exception):
+        pass
+
+    class Pause:
+        def __await__(self):
+            yield "pause"
+            yield "again"
+
+    async def generate():
+        await Pause()
+        yield "done"
+        yield "retry"
+
+    async def drive():
+        await step
+
+    agen = generate()
+    step = agen.asend(None)
+    driver = drive()
+    first = driver.send(None)
+    assert first == "pause"
+
+    try:
+        agen.asend(None).throw()
+    except (TypeError, RuntimeError) as error:
+        print("Competing asend throw", error, agen.ag_running)
+    else:
+        raise AssertionError("Competing throw accepted")
+
+    second = step.send(None)
+    assert second == "again"
+    print("Resumed asend", agen.ag_running)
+
+    if sys.version_info >= (3, 8):
+        competing = agen.asend(None)
+        try:
+            competing.send(None)
+        except RuntimeError as error:
+            print("Competing asend", error)
+        else:
+            raise AssertionError("Competing asend accepted")
+
+    try:
+        step.send(None)
+    except StopIteration as result:
+        assert result.value == "done"
+    else:
+        raise AssertionError("asend did not finish")
+
+    checkReuse(step.send, None)
+    checkReuse(step.throw, ValueError())
+
+    marker = Marker()
+    reference = weakref.ref(marker)
+    try:
+        driver.throw(marker)
+    except (RuntimeError, StopIteration) as error:
+        print("Delegated to completed asend", type(error).__name__, error)
+    else:
+        raise AssertionError("Delegated throw accepted")
+
+    if sys.version_info >= (3, 8):
+        checkReuse(competing.send, None)
+
+    close = checkClose(agen)
+    checkReuse(close.throw, ValueError())
+    return reference
+
+
+for invalid_args in ((42,), (ValueError(), 1, None), (ValueError, None, 2)):
+    checkInvalidAthrow(invalid_args)
+
+checkAthrowArity(())
+checkAthrowArity((ValueError, 1, 2, 3))
+checkCompletionContext()
+if sys.version_info < (3, 7, 5):
+    checkFreshThrowContext()
+checkAthrowReuse()
+
+marker_ref = checkAsendOwnership()
+gc.collect()
+assert marker_ref() is None
 
 
 async def agen_leak():
