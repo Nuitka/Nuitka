@@ -601,6 +601,39 @@ else:
     print("Function does not have __builtins__")
 
 
+try:
+    raise LookupError("caller")
+except LookupError as original:
+    for attribute in (
+        "__closure__",
+        "__globals__",
+        "__builtins__",
+        "func_closure",
+        "func_globals",
+    ):
+        if not hasattr(emptyFunction, attribute):
+            continue
+
+        for operation, args in ((setattr, (None,)), (delattr, ())):
+            try:
+                operation(emptyFunction, attribute, *args)
+            except (AttributeError, TypeError) as error:
+                print(operation.__name__, attribute, type(error).__name__, error)
+                if sys.version_info >= (3,):
+                    assert error.__context__ is original
+            else:
+                raise AssertionError(attribute)
+
+
+try:
+    emptyFunction.__globals__ = None
+except (AttributeError, TypeError) as error:
+    if sys.version_info >= (3,):
+        assert error.__context__ is None
+else:
+    raise AssertionError("__globals__")
+
+
 for value in sorted(dir()):
     main_value = getattr(sys.modules["__main__"], value)
 

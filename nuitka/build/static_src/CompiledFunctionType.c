@@ -351,20 +351,22 @@ static PyObject *Nuitka_Function_get_closure(PyObject *self, void *data) {
     }
 }
 
-static int Nuitka_Function_set_closure(PyObject *self, PyObject *value, void *data) {
+static int Nuitka_Function_set_readonly(PyObject *self, PyObject *value, void *data) {
+    NUITKA_UNREFERENCED_PARAMETER(value);
+    NUITKA_UNREFERENCED_PARAMETER(data);
+
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
     PyThreadState *tstate = PyThreadState_GET();
 
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate,
 #if PYTHON_VERSION < 0x300
-                                    PyExc_TypeError,
+    PyObject *exception_type = PyExc_TypeError;
 #else
-                                    PyExc_AttributeError,
+    PyObject *exception_type = PyExc_AttributeError;
 #endif
-                                    "readonly attribute");
+    SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, exception_type, "readonly attribute");
 
     return -1;
 }
@@ -730,17 +732,6 @@ static int Nuitka_Function_set_annotate(PyObject *self, PyObject *value, void *d
 }
 #endif
 
-static int Nuitka_Function_set_globals(PyObject *self, PyObject *value, void *data) {
-    CHECK_OBJECT(self);
-    assert(Nuitka_Function_Check(self));
-    assert(_PyObject_GC_IS_TRACKED(self));
-
-    PyThreadState *tstate = PyThreadState_GET();
-
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "readonly attribute");
-    return -1;
-}
-
 static PyObject *Nuitka_Function_get_globals(PyObject *self, void *data) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
@@ -755,17 +746,6 @@ static PyObject *Nuitka_Function_get_globals(PyObject *self, void *data) {
 }
 
 #if PYTHON_VERSION >= 0x3a0
-static int Nuitka_Function_set_builtins(PyObject *self, PyObject *value, void *data) {
-    CHECK_OBJECT(self);
-    assert(Nuitka_Function_Check(self));
-    assert(_PyObject_GC_IS_TRACKED(self));
-
-    PyThreadState *tstate = PyThreadState_GET();
-
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "readonly attribute");
-    return -1;
-}
-
 static PyObject *Nuitka_Function_get_builtins(PyObject *self, void *data) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
@@ -899,20 +879,20 @@ static PyGetSetDef Nuitka_Function_getset[] = {
 #endif
     {(char *)"__defaults__", Nuitka_Function_get_defaults, Nuitka_Function_set_defaults, NULL},
 #if PYTHON_VERSION < 0x300
-    {(char *)"func_globals", Nuitka_Function_get_globals, Nuitka_Function_set_globals, NULL},
+    {(char *)"func_globals", Nuitka_Function_get_globals, Nuitka_Function_set_readonly, NULL},
 #endif
-    {(char *)"__closure__", Nuitka_Function_get_closure, Nuitka_Function_set_closure, NULL},
+    {(char *)"__closure__", Nuitka_Function_get_closure, Nuitka_Function_set_readonly, NULL},
 #if PYTHON_VERSION < 0x300
-    {(char *)"func_closure", Nuitka_Function_get_closure, Nuitka_Function_set_closure, NULL},
+    {(char *)"func_closure", Nuitka_Function_get_closure, Nuitka_Function_set_readonly, NULL},
 #endif
-    {(char *)"__globals__", Nuitka_Function_get_globals, Nuitka_Function_set_globals, NULL},
+    {(char *)"__globals__", Nuitka_Function_get_globals, Nuitka_Function_set_readonly, NULL},
     {(char *)"__module__", Nuitka_Function_get_module, Nuitka_Function_set_module, NULL},
 #if PYTHON_VERSION >= 0x300
     {(char *)"__kwdefaults__", Nuitka_Function_get_kwdefaults, Nuitka_Function_set_kwdefaults, NULL},
     {(char *)"__annotations__", Nuitka_Function_get_annotations, Nuitka_Function_set_annotations, NULL},
 #endif
 #if PYTHON_VERSION >= 0x3a0
-    {(char *)"__builtins__", Nuitka_Function_get_builtins, Nuitka_Function_set_builtins, NULL},
+    {(char *)"__builtins__", Nuitka_Function_get_builtins, Nuitka_Function_set_readonly, NULL},
 #endif
 #if PYTHON_VERSION >= 0x3c0
     {(char *)"__type_params__", Nuitka_Function_get_type_params, Nuitka_Function_set_type_params, NULL},
