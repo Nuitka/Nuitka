@@ -5,6 +5,7 @@
 
 from __future__ import print_function
 
+import gc
 import inspect
 import sys
 
@@ -647,6 +648,40 @@ for value in sorted(dir()):
         # TODO: Make this work as well, currently disabled, because of nested arguments not
         # being compatible yet.
         # print inspect.getargspec( main_value )
+
+
+def testFunctionCycle(attribute):
+    shared = object()
+
+    def survivor():
+        return shared
+
+    def cyclic():
+        return shared
+
+    if attribute == "__annotate__":
+        cyclic.__annotate__ = cyclic
+    else:
+        setattr(cyclic, attribute, (cyclic,))
+
+    identity = id(cyclic)
+    del cyclic
+    gc.collect()
+
+    # GC clears weakrefs before tp_clear, even if a cycle survives.
+    for obj in gc.get_objects():
+        if id(obj) == identity and type(obj) is type(survivor):
+            raise AssertionError(attribute)
+
+    assert survivor() is shared
+
+
+if sys.version_info >= (3, 8):
+    testFunctionCycle("__defaults__")
+if sys.version_info >= (3, 12):
+    testFunctionCycle("__type_params__")
+if sys.version_info >= (3, 14):
+    testFunctionCycle("__annotate__")
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

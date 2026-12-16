@@ -61,6 +61,8 @@ static int Nuitka_Function_tp_traverse(PyObject *self, visitproc visit, void *ar
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
+    // We deliberately skip __doc__, __name__ and __qualname__ since their
+    // usual values (plain strings or None) cannot participate in cycles.
     Py_VISIT(function->m_dict);
     Py_VISIT(function->m_defaults);
 #if PYTHON_VERSION >= 0x300
@@ -1012,6 +1014,32 @@ static struct Nuitka_FunctionObject *free_list_functions = NULL;
 static int free_list_functions_count = 0;
 NUITKA_FREELIST_DECLARE_LOCK(free_list_functions)
 
+static void Nuitka_Function_clear_attributes(struct Nuitka_FunctionObject *function) {
+    Py_CLEAR(function->m_dict);
+#if PYTHON_VERSION >= 0x300
+    Py_CLEAR(function->m_kwdefaults);
+    Py_CLEAR(function->m_annotations);
+#endif
+#if PYTHON_VERSION >= 0x3e0
+    Py_CLEAR(function->m_annotate);
+#endif
+}
+
+static int Nuitka_Function_tp_clear(PyObject *self) {
+    struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
+
+    // A finalizer can call the function while its cycle is being cleared.
+    // Shared closure cells must stay usable by surviving functions.
+    function->m_defaults_given = 0;
+    Py_SETREF(function->m_defaults, Py_NewRef_IMMORTAL(Py_None));
+#if PYTHON_VERSION >= 0x3c0
+    Py_SETREF(function->m_type_params, Py_NewRef_IMMORTAL(const_tuple_empty));
+#endif
+    Nuitka_Function_clear_attributes(function);
+
+    return 0;
+}
+
 static void Nuitka_Function_tp_dealloc(PyObject *self) {
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
 
@@ -1026,12 +1054,10 @@ static void Nuitka_Function_tp_dealloc(PyObject *self) {
 #ifndef __NUITKA_NO_ASSERT__
     PyThreadState *tstate = PyThreadState_GET();
 
-    // Save the current exception, if any, we must to not corrupt it.
     struct Nuitka_ExceptionPreservationItem saved_exception_state1;
     FETCH_ERROR_OCCURRED_STATE(tstate, &saved_exception_state1);
     RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception_state1);
 #endif
-    assert(_PyObject_GC_IS_TRACKED(function));
     Nuitka_GC_UnTrack(function);
 
     if (function->m_weakrefs != NULL) {
@@ -1047,27 +1073,14 @@ static void Nuitka_Function_tp_dealloc(PyObject *self) {
     Py_XDECREF(function->m_type_params);
 #endif
 
-    // These may actually resurrect the object, not?
-    Py_XDECREF(function->m_dict);
+    Nuitka_Function_clear_attributes(function);
     Py_DECREF(function->m_defaults);
 
     Py_XDECREF(function->m_doc);
 
-#if PYTHON_VERSION >= 0x300
-    Py_XDECREF(function->m_kwdefaults);
-    Py_XDECREF(function->m_annotations);
-#endif
-
-#if PYTHON_VERSION >= 0x3e0
-    Py_XDECREF(function->m_annotate);
-#endif
-
     for (Py_ssize_t i = 0; i < function->m_closure_given; i++) {
         assert(function->m_closure[i]);
         Py_DECREF(function->m_closure[i]);
-
-        // Note: No need to set to NULL, each function creation makes
-        // a full copy, doing the init.
     }
 
     releaseToFreeList(free_list_functions, function, MAX_FUNCTION_FREE_LIST_COUNT);
@@ -1140,7 +1153,7 @@ PyTypeObject Nuitka_Function_Type = {
         Py_TPFLAGS_HAVE_GC,                             // tp_flags
     0,                                                  // tp_doc
     (traverseproc)Nuitka_Function_tp_traverse,          // tp_traverse
-    0,                                                  // tp_clear
+    (inquiry)Nuitka_Function_tp_clear,                  // tp_clear
     0,                                                  // tp_richcompare
     offsetof(struct Nuitka_FunctionObject, m_weakrefs), // tp_weaklistoffset
     0,                                                  // tp_iter
@@ -1756,9 +1769,6 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
 #elif PYTHON_VERSION >= 0x300
     assert(annotations == NULL || (PyDict_Check(annotations) && DICT_SIZE(annotations) > 0));
     result->m_annotations = annotations;
-#if PYTHON_VERSION >= 0x3e0
-    result->m_annotate = NULL;
-#endif
 #endif
 
     result->m_code_object = code_object;
