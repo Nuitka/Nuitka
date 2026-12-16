@@ -52,9 +52,8 @@ without running the editing gate. Keep this list in sync with the public rules.
 ## Planning & Workspace Hygiene
 
 - **Planning gate:** When `.planning/` is present, respect the document lifecycle (`Drafting`,
-  `Review`, `Frozen`, `Execution` in `.planning/README.md`). Never begin code implementation for a
-  planning document unless its state is `Execution` or the user explicitly authorizes
-  implementation.
+  `Review`, `Frozen`, `Execution`). Never begin code implementation for a planning document unless
+  its state is `Execution` or the user explicitly authorizes implementation.
 - **Checkout hygiene:** Put all temporary reproducers, logs, and `--report=...` XML files in a
   separate `tests/scratch/<task>/` directory per investigation. Treat any checkout-root `Mini*.py`
   scripts as local reproducers and any checkout-root `*-todo.md` / `*-TODO.md` files as
@@ -68,11 +67,11 @@ your task; do not maintain a manual list here. When skills refer to each other, 
 
 ## AI Contribution Policy
 
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md): contributor guidance for AI-assisted issues and pull
-  requests.
-- [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md): AI-generated code policy
-  checklist. Preserve prompts and test evidence. Leave the issue-first and human verification boxes
-  unchecked until the contributor confirms them.
+- [`CONTRIBUTING.md`](https://github.com/Nuitka/Nuitka/blob/develop/CONTRIBUTING.md): contributor
+  guidance for AI-assisted issues and pull requests.
+- [`.github/PULL_REQUEST_TEMPLATE.md`](https://github.com/Nuitka/Nuitka/blob/develop/.github/PULL_REQUEST_TEMPLATE.md):
+  AI-generated code policy checklist. Preserve prompts and test evidence. Leave the issue-first and
+  human verification boxes unchecked until the contributor confirms them.
 - **Do not auto-close issues in PRs:** PRs target `develop`, while issues are closed only once fixes
   reach `main`. Never use `Fixes #N`, `Closes #N`, or `Resolves #N` in PR bodies; use plain `- #N`
   references instead.
