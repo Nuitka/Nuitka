@@ -64,6 +64,105 @@ def caller_throw_plain():
 caller_throw_plain()
 
 
+def testThrowConstructor():
+    def generate():
+        yield 1
+        try:
+            yield 2
+        except Reenter:
+            yield 3
+
+    class Reenter(Exception):
+        def __init__(self):
+            print("Running in constructor", bool(generator.gi_running))
+            try:
+                print("Resumed in constructor", next(generator))
+            except ValueError as error:
+                print("Reentry rejected", error)
+            except StopIteration:
+                print("Exhausted in constructor")
+
+    class ReenterBeforeStart(Exception):
+        def __init__(self):
+            try:
+                generator.send(1)
+            except (TypeError, ValueError) as error:
+                print("Send rejected", type(error).__name__)
+            else:
+                raise AssertionError("Send before start accepted")
+
+            try:
+                print("Closed in constructor", generator.close())
+            except ValueError as error:
+                print("Close rejected", error)
+
+    generator = generate()
+    try:
+        generator.throw(ReenterBeforeStart)
+    except ReenterBeforeStart:
+        print("Exception propagated before start")
+    else:
+        raise AssertionError("Exception lost before start")
+
+    for exhausted in (False, True):
+        generator = generate()
+        if exhausted:
+            list(generator)
+        else:
+            next(generator)
+        try:
+            print("Throw after reentry", generator.throw(Reenter))
+        except Reenter:
+            print("Exception propagated")
+        generator.close()
+
+
+testThrowConstructor()
+
+
+for args in ((ValueError("instance"), None), (ValueError, None, None)):
+    g = gen_throw_plain()
+    next(g)
+    try:
+        g.throw(*args)
+    except ValueError as error:
+        if isinstance(args[0], ValueError):
+            assert error is args[0]
+        else:
+            assert error.args == ()
+    else:
+        raise AssertionError(args)
+
+
+for state in ("created", "suspended", "exhausted"):
+    g = gen_throw_plain()
+    if state == "suspended":
+        next(g)
+    elif state == "exhausted":
+        list(g)
+    try:
+        g.throw(ValueError(), 1, None)
+    except TypeError as error:
+        print("Invalid throw", state, error)
+        assert exception_context(error) is None
+    else:
+        raise AssertionError(state)
+
+
+try:
+    raise LookupError("caller")
+except LookupError as original:
+    for args in ((42,), (ValueError(), 1), (ValueError, None, 2)):
+        g = gen_throw_plain()
+        next(g)
+        try:
+            g.throw(*args)
+        except TypeError as error:
+            print("Invalid throw", error, exception_context(error) is original)
+        else:
+            raise AssertionError(args)
+
+
 # Leaving an except block on a later resume must not restore caller state.
 def gen_leak():
     yield

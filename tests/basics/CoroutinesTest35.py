@@ -381,6 +381,20 @@ except ValueError as e:
     print("Coroutine throw context: %r" % (e.__context__,))
 
 
+coro = coro_context()
+try:
+    raise LookupError("caller")
+except LookupError as original:
+    try:
+        coro.throw(ValueError(), 1, None)
+    except TypeError as error:
+        print("Invalid coroutine throw", error, error.__context__ is original)
+    else:
+        raise AssertionError("Invalid coroutine throw accepted")
+finally:
+    coro.close()
+
+
 async def coro_leak():
     await Suspend()
     try:
