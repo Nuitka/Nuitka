@@ -711,32 +711,16 @@ static PyObject *_Nuitka_Asyncgen_throw2(PyThreadState *tstate, struct Nuitka_As
             ret = _Nuitka_AsyncgenAsend_throw2(tstate, asyncgen_asend, exception_state);
             Nuitka_MarkAsyncgenAsNotRunning(asyncgen);
         } else {
-            PyObject *meth = LOOKUP_ATTRIBUTE(tstate, asyncgen->m_yield_from, const_str_plain_throw);
-
-            if (unlikely(meth == NULL)) {
+            NUITKA_PRINT_SLOW_PATH_OBJECT("asyncgen yield_from throw", asyncgen->m_yield_from);
+            if (!Nuitka_CallAwaitableThrow(tstate, asyncgen->m_yield_from, &asyncgen->m_status, &asyncgen->m_frame,
+                                           exception_state, &ret)) {
                 if (!CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-                    // Release exception, we are done with it now.
                     RELEASE_ERROR_OCCURRED_STATE(exception_state);
-
                     return NULL;
                 }
 
-                // Passing exception ownership to that code.
                 goto throw_here;
             }
-
-            CHECK_EXCEPTION_STATE(exception_state);
-
-            NUITKA_PRINT_SLOW_PATH_OBJECT("asyncgen yield_from throw", asyncgen->m_yield_from);
-
-            Nuitka_MarkAsyncgenAsRunning(asyncgen);
-            ret = Nuitka_CallGeneratorThrowMethod(meth, exception_state);
-            Nuitka_MarkAsyncgenAsNotRunning(asyncgen);
-
-            Py_DECREF(meth);
-
-            // Release exception, we are done with it now.
-            RELEASE_ERROR_OCCURRED_STATE(exception_state);
         }
 
         if (unlikely(ret == NULL)) {
@@ -1557,8 +1541,8 @@ static PyObject *_Nuitka_Asyncgen_unwrap_value(PyThreadState *tstate, struct Nui
     }
 
     Nuitka_SetStopIterationValue(tstate, value);
-#if PYTHON_VERSION < 0x3d0
-    // Since 3.13 the StopIteration carrying a yielded value has no context.
+#if PYTHON_VERSION < 0x3c0
+    // Since 3.12 the StopIteration carrying a yielded value has no context.
     ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
 #endif
     Py_DECREF(result);

@@ -775,6 +775,54 @@ static PyObject *Nuitka_Coroutine_close(PyObject *coroutine_obj, PyObject *args)
 static bool _Nuitka_Generator_check_throw(PyThreadState *tstate,
                                           struct Nuitka_ExceptionPreservationItem *exception_state);
 
+// A failing lookup leaves the exception with the caller. A failing call must
+// instead be thrown into the awaiting frame.
+static bool Nuitka_CallAwaitableThrow(PyThreadState *tstate, PyObject *delegate, uint8_t *state,
+                                      struct Nuitka_FrameObject **frame,
+                                      struct Nuitka_ExceptionPreservationItem *exception_state, PyObject **result) {
+    *result = NULL;
+
+#if PYTHON_VERSION < 0x3f0
+    // The delegate's throw property can close its owner and release the delegate.
+    Py_INCREF(delegate);
+    PyObject *meth = LOOKUP_ATTRIBUTE(tstate, delegate, const_str_plain_throw);
+    Py_DECREF(delegate);
+    if (unlikely(meth == NULL)) {
+        return false;
+    }
+
+    uint8_t previous_state = FT_ATOMIC_LOAD_UINT8_RELAXED(*state);
+#else
+    uint8_t previous_state = status_Suspended;
+#endif
+
+    FT_ATOMIC_STORE_UINT8_RELAXED(*state, status_Executing);
+    if (*frame != NULL) {
+        Nuitka_Frame_MarkAsExecuting(*frame);
+    }
+
+#if PYTHON_VERSION >= 0x3f0
+    // CPython 3.15 rejects reentry during attribute lookup too.
+    PyObject *meth = LOOKUP_ATTRIBUTE(tstate, delegate, const_str_plain_throw);
+#endif
+    if (meth != NULL) {
+        *result = Nuitka_CallGeneratorThrowMethod(meth, exception_state);
+    }
+
+    FT_ATOMIC_STORE_UINT8_RELAXED(*state, previous_state);
+    if (*frame != NULL) {
+        Nuitka_Frame_MarkAsNotExecuting(*frame);
+    }
+
+    if (unlikely(meth == NULL)) {
+        return false;
+    }
+
+    Py_DECREF(meth);
+    RELEASE_ERROR_OCCURRED_STATE(exception_state);
+    return true;
+}
+
 // This function is called when yielding to a coroutine through "_Nuitka_YieldFromPassExceptionTo"
 // and potentially wrapper objects used by generators, or by the throw method itself.
 // Note:
@@ -866,30 +914,16 @@ static PyObject *_Nuitka_Coroutine_throw2(PyThreadState *tstate, struct Nuitka_C
             Nuitka_MarkCoroutineAsNotRunning(coroutine);
 #endif
         } else {
-            PyObject *meth = LOOKUP_ATTRIBUTE(tstate, coroutine->m_yield_from, const_str_plain_throw);
-            if (unlikely(meth == NULL)) {
+            NUITKA_PRINT_SLOW_PATH_OBJECT("coroutine yield_from throw", coroutine->m_yield_from);
+            if (!Nuitka_CallAwaitableThrow(tstate, coroutine->m_yield_from, &coroutine->m_status, &coroutine->m_frame,
+                                           exception_state, &ret)) {
                 if (!CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
-                    // Release exception, we are done with it now.
                     RELEASE_ERROR_OCCURRED_STATE(exception_state);
-
                     return NULL;
                 }
 
-                // Passing exception ownership to that code.
                 goto throw_here;
             }
-
-            CHECK_EXCEPTION_STATE(exception_state);
-
-            NUITKA_PRINT_SLOW_PATH_OBJECT("coroutine yield_from throw", coroutine->m_yield_from);
-            Nuitka_MarkCoroutineAsRunning(coroutine);
-            ret = Nuitka_CallGeneratorThrowMethod(meth, exception_state);
-            Nuitka_MarkCoroutineAsNotRunning(coroutine);
-
-            Py_DECREF(meth);
-
-            // Release exception, we are done with it now.
-            RELEASE_ERROR_OCCURRED_STATE(exception_state);
         }
 
         if (unlikely(ret == NULL)) {

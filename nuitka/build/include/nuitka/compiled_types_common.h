@@ -110,6 +110,9 @@ static PyObject *_Nuitka_YieldFromCore(PyThreadState *tstate, PyObject *yield_fr
 static PyObject *_Nuitka_Coroutine_throw2(PyThreadState *tstate, struct Nuitka_CoroutineObject *coroutine, bool closing,
                                           struct Nuitka_ExceptionPreservationItem *exception_state);
 static PyObject *_Nuitka_Coroutine_close(PyThreadState *tstate, struct Nuitka_CoroutineObject *coroutine);
+static bool Nuitka_CallAwaitableThrow(PyThreadState *tstate, PyObject *delegate, uint8_t *state,
+                                      struct Nuitka_FrameObject **frame,
+                                      struct Nuitka_ExceptionPreservationItem *exception_state, PyObject **result);
 static void _initCompiledCoroutineTypes(void);
 #endif
 

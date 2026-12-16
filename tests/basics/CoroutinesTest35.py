@@ -288,6 +288,47 @@ def testReentrantThrow():
 testReentrantThrow()
 
 
+def testCloseDuringThrowLookup():
+    class Delegate:
+        def __await__(self):
+            return self
+
+        def __next__(self):
+            return "pause"
+
+        @property
+        def throw(self):
+            try:
+                outer.close()
+            except ValueError:
+                assert sys.version_info >= (3, 15)
+            else:
+                assert inspect.getcoroutinestate(outer) == inspect.CORO_CLOSED
+            return self.handle
+
+        def handle(self, *args):
+            assert inspect.getcoroutinestate(outer) == inspect.CORO_RUNNING
+            return "handled"
+
+    async def run():
+        await Delegate()
+
+    outer = run()
+    first = outer.send(None)
+    assert first == "pause"
+    result = outer.throw(KeyError)
+    assert result == "handled"
+    if sys.version_info >= (3, 15):
+        assert outer.cr_suspended
+        outer.close()
+    assert inspect.getcoroutinestate(outer) == inspect.CORO_CLOSED
+
+
+# CPython 3.10 can crash when the delegate closes the coroutine during lookup.
+if sys.version_info >= (3, 11):
+    testCloseDuringThrowLookup()
+
+
 def gen_return():
     try:
         yield
