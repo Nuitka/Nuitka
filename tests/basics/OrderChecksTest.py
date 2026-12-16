@@ -524,6 +524,18 @@ def typeOrderCheck():
         type(zzz, yyy, xxx)
     except Exception as e:
         print("Expected exception caught type 3", repr(e))
+    try:
+        type(zzz, yyy)
+    except Exception as e:
+        print("Expected exception caught type 2", repr(e))
+    try:
+        type(zzz, yyy, xxx, www)
+    except Exception as e:
+        print("Expected exception caught type 4", repr(e))
+    try:
+        type(name=zzz)
+    except Exception as e:
+        print("Expected exception caught type keyword", repr(e))
 
 
 def iterOrderCheck():
