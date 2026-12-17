@@ -1097,7 +1097,8 @@ wchar_t *Nuitka_Unicode_AsWideCharString(PyThreadState *tstate, PyObject *str, P
         }
     }
 
-    wchar_t *result = (wchar_t *)NuitkaMem_Malloc(((size_t)length + 1) * sizeof(wchar_t));
+    size_t result_size = ((size_t)length + 1) * sizeof(wchar_t);
+    wchar_t *result = (wchar_t *)NuitkaMem_Malloc(result_size);
     assert(result != NULL);
 
     Py_ssize_t wlen;
