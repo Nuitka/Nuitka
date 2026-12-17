@@ -348,6 +348,13 @@ class LocalsDictHandle(LocalsDictHandleBase):
 
     __slots__ = ()
 
+    @staticmethod
+    def getLocalsRelevantVariables():
+        # Class body locals mappings expose only class dict names, while
+        # provided local variables such as '__class__' are cells for nested
+        # scopes.
+        return ()
+
     def setStartValue(self, value):
         assert type(value) is dict, value
 

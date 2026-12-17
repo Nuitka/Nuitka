@@ -58,6 +58,17 @@ assert MixedSuperChild().getExplicitValue() == 42
 assert MixedSuperChild().getZeroArgValue() == 42
 
 
+class ClassWithLocalsAndSuper(ExplicitSuperParent):
+    class_locals = locals()
+
+    def getZeroArgValue(self):
+        return super().getValue()
+
+
+assert ClassWithLocalsAndSuper().getZeroArgValue() == 42
+assert "getZeroArgValue" in ClassWithLocalsAndSuper.class_locals
+
+
 class DeadUserParent(object):
     pass
 
