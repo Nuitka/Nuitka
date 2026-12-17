@@ -467,8 +467,9 @@ static void raiseReplacementNameError(PyThreadState *tstate, struct Nuitka_Excep
 #endif
 
     struct Nuitka_ExceptionPreservationItem new_exception_state;
-    SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &new_exception_state, PyExc_NameError, exception_arg,
-                                               GET_EXCEPTION_STATE_TRACEBACK(exception_state));
+    PyTracebackObject *traceback = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &new_exception_state, PyExc_NameError, exception_arg, traceback);
+    Py_XDECREF(traceback);
     Py_INCREF_IMMORTAL(PyExc_NameError);
 
     RESTORE_ERROR_OCCURRED_STATE(tstate, &new_exception_state);

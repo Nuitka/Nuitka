@@ -284,18 +284,8 @@ if (unlikely(%(bool_res_name)s == false)) {
 
         if frame_handle:
             emit(
-                """\
-{
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(&%(exception_state_name)s);
-
-    if ((exception_tb != NULL) && (exception_tb->tb_frame == &%(frame_identifier)s->m_frame)) {
-        %(frame_identifier)s->m_frame.f_lineno = exception_tb->tb_lineno;
-    }
-}"""
-                % {
-                    "exception_state_name": exception_state_name,
-                    "frame_identifier": context.getFrameHandle(),
-                }
+                "Nuitka_Frame_RestoreExceptionLine(%s, &%s);"
+                % (frame_handle, exception_state_name)
             )
 
     else:

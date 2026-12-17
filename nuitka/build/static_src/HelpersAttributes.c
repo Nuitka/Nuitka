@@ -534,6 +534,19 @@ bool SET_ATTRIBUTE(PyThreadState *tstate, PyObject *target, PyObject *attr_name,
         return SET_INSTANCE(tstate, target, attr_name, value);
     }
 #endif
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION < 0x3e0
+    // CPython 3.13t does not serialize __traceback__ assignments with
+    // concurrent exception propagation. Keep descriptor dispatch intact.
+    if (unlikely(PyExceptionInstance_Check(target)) && type->tp_setattro == PyObject_GenericSetAttr_resolved &&
+        PyUnicode_CheckExact(attr_name) && Nuitka_Unicode_CompareWithASCIIString(attr_name, "__traceback__") == 0) {
+        int status;
+        Py_BEGIN_CRITICAL_SECTION(target);
+        status = PyObject_GenericSetAttr_resolved(target, attr_name, value);
+        Py_END_CRITICAL_SECTION();
+        return status == 0;
+    }
+#endif
+
     if (type->tp_setattro != NULL) {
         int status = (*type->tp_setattro)(target, attr_name, value);
 

@@ -1107,18 +1107,14 @@ static bool _Nuitka_Generator_make_throw_exception_state(PyThreadState *tstate,
                                                          PyObject *exception_type, PyObject *exception_value,
                                                          PyTracebackObject *exception_tb) {
 
-#if PYTHON_VERSION >= 0x300
-    if (exception_tb == NULL || (PyObject *)exception_tb == Py_None) {
-        if (PyExceptionInstance_Check(exception_type)) {
-            exception_tb = GET_EXCEPTION_TRACEBACK(exception_type);
-        }
-    }
-#endif
-
 #if PYTHON_VERSION >= 0x3c0
     Py_INCREF(exception_type);
     Py_XINCREF(exception_value);
-    Py_XINCREF(exception_tb);
+    if ((exception_tb == NULL || (PyObject *)exception_tb == Py_None) && PyExceptionInstance_Check(exception_type)) {
+        exception_tb = Nuitka_Exception_GetTracebackRef(exception_type);
+    } else {
+        Py_XINCREF(exception_tb);
+    }
 
     if (_Nuitka_Generator_check_throw_args(tstate, &exception_type, &exception_value, &exception_tb) == false) {
         Py_DECREF(exception_type);
@@ -1126,6 +1122,12 @@ static bool _Nuitka_Generator_make_throw_exception_state(PyThreadState *tstate,
         Py_XDECREF(exception_tb);
 
         return false;
+    }
+#elif PYTHON_VERSION >= 0x300
+    if (exception_tb == NULL || (PyObject *)exception_tb == Py_None) {
+        if (PyExceptionInstance_Check(exception_type)) {
+            exception_tb = GET_EXCEPTION_TRACEBACK(exception_type);
+        }
     }
 #endif
 
@@ -1145,21 +1147,12 @@ static bool _Nuitka_Generator_make_throw_exception_state(PyThreadState *tstate,
 static void _Nuitka_Generator_add_throw_traceback_frame(PyThreadState *tstate,
                                                         struct Nuitka_ExceptionPreservationItem *exception_state,
                                                         PyCodeObject *code_object, PyObject *module) {
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(exception_state);
-
     // TODO: Our compiled objects really need a way to store common
     // stuff in a "shared" part across all instances, and outside of
     // run time, so we could reuse this.
     struct Nuitka_FrameObject *frame = MAKE_FUNCTION_FRAME(tstate, code_object, module, 0, NULL);
 
-    if (exception_tb == NULL) {
-        exception_tb = MAKE_TRACEBACK(frame, code_object->co_firstlineno);
-    } else {
-        exception_tb = ADD_TRACEBACK(exception_tb, frame, code_object->co_firstlineno);
-    }
-
-    SET_EXCEPTION_STATE_TRACEBACK(exception_state, exception_tb);
-
+    Nuitka_Frame_AddTraceback(exception_state, frame, code_object->co_firstlineno, NUITKA_TRACEBACK_ALWAYS);
     Py_DECREF(frame);
 }
 

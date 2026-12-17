@@ -13,7 +13,6 @@ from nuitka.utils.Jinja2 import renderTemplateFromString
 from .CodeHelpers import _generateStatementSequenceCode
 from .CodeObjectCodes import getCodeObjectAccessCode
 from .Emission import SourceCodeCollector
-from .ExceptionCodes import getTracebackMakingIdentifier
 from .Indentation import indented
 from .LabelCodes import getGotoCode, getLabelCode
 from .LineNumberCodes import getSourceCodeReferenceLineNumber
@@ -469,9 +468,6 @@ def getFrameGuardHeavyCode(
                 template_frame_guard_normal_exception_handler,
                 frame_identifier=context.getFrameHandle(),
                 frame_cache_identifier=frame_cache_identifier,
-                tb_making_code=getTracebackMakingIdentifier(
-                    context=context, lineno_name=exception_lineno
-                ),
                 attach_locals_code=attach_locals_code,
                 parent_exception_exit=parent_exception_exit,
                 frame_exception_exit=frame_exception_exit,
@@ -568,9 +564,6 @@ def getFrameGuardGeneratorCode(
                 frame_cache_identifier=frame_cache_identifier,
                 exception_state_name=exception_state_name,
                 exception_lineno=exception_lineno,
-                tb_making=getTracebackMakingIdentifier(
-                    context=context, lineno_name=exception_lineno
-                ),
                 attach_locals=getFrameAttachLocalsCode(frame_identifier),
                 frame_exception_exit=frame_exception_exit,
                 parent_exception_exit=parent_exception_exit,

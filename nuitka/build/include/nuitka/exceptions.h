@@ -192,17 +192,6 @@ struct Nuitka_FrameObject;
 
 extern PyTracebackObject *MAKE_TRACEBACK(struct Nuitka_FrameObject *frame, int lineno);
 
-NUITKA_MAY_BE_UNUSED static PyTracebackObject *ADD_TRACEBACK(PyTracebackObject *exception_tb,
-                                                             struct Nuitka_FrameObject *frame, int lineno) {
-    CHECK_OBJECT(exception_tb);
-    CHECK_OBJECT(frame);
-
-    PyTracebackObject *traceback_new = MAKE_TRACEBACK(frame, lineno);
-    traceback_new->tb_next = exception_tb;
-    Py_INCREF(exception_tb);
-    return traceback_new;
-}
-
 // Need some wrapper functions for accessing exception type, value, and traceback
 // due to changes in Python 3.7
 
@@ -684,9 +673,11 @@ NUITKA_MAY_BE_UNUSED static inline void ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(PyOb
 
     PyBaseExceptionObject *e = (PyBaseExceptionObject *)exception_value;
 
-    PyObject *old = e->traceback;
-    Py_XINCREF(exception_tb);
-    e->traceback = (PyObject *)exception_tb;
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(exception_value);
+    old = e->traceback;
+    e->traceback = Py_XNewRef((PyObject *)exception_tb);
+    Py_END_CRITICAL_SECTION();
     Py_XDECREF(old);
 }
 
@@ -697,6 +688,15 @@ NUITKA_MAY_BE_UNUSED static inline PyTracebackObject *GET_EXCEPTION_TRACEBACK(Py
 
     PyBaseExceptionObject *exc_object = (PyBaseExceptionObject *)(exception_value);
     return (PyTracebackObject *)exc_object->traceback;
+}
+
+NUITKA_MAY_BE_UNUSED static inline PyTracebackObject *Nuitka_Exception_GetTracebackRef(PyObject *exception_value) {
+    PyTracebackObject *result;
+    Py_BEGIN_CRITICAL_SECTION(exception_value);
+    result = GET_EXCEPTION_TRACEBACK(exception_value);
+    Py_XINCREF(result);
+    Py_END_CRITICAL_SECTION();
+    return result;
 }
 
 #endif
@@ -909,8 +909,8 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 }
 
 NUITKA_MAY_BE_UNUSED static PyTracebackObject *
-GET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_ExceptionPreservationItem *exception_state) {
-    return exception_state->exception_tb;
+Nuitka_ExceptionState_GetTracebackRef(struct Nuitka_ExceptionPreservationItem *exception_state) {
+    return (PyTracebackObject *)Py_XNewRef(exception_state->exception_tb);
 }
 
 // Transfer ownership of the traceback to the exception state.
@@ -1063,8 +1063,7 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 
         *exception_type = (PyObject *)PyExceptionInstance_Class(*exception_value);
         Py_INCREF(*exception_type);
-        *exception_tb = GET_EXCEPTION_TRACEBACK(*exception_value);
-        Py_XINCREF(*exception_tb);
+        *exception_tb = Nuitka_Exception_GetTracebackRef(*exception_value);
     } else {
         *exception_type = NULL;
         *exception_tb = NULL;
@@ -1072,8 +1071,8 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 }
 
 NUITKA_MAY_BE_UNUSED static PyTracebackObject *
-GET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_ExceptionPreservationItem *exception_state) {
-    return GET_EXCEPTION_TRACEBACK(exception_state->exception_value);
+Nuitka_ExceptionState_GetTracebackRef(struct Nuitka_ExceptionPreservationItem *exception_state) {
+    return Nuitka_Exception_GetTracebackRef(exception_state->exception_value);
 }
 
 // Transfer ownership of the traceback to the exception state.
@@ -1081,7 +1080,6 @@ NUITKA_MAY_BE_UNUSED static void SET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_Exc
                                                                PyTracebackObject *exception_tb) {
     ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(exception_state->exception_value, exception_tb);
     Py_XDECREF(exception_tb);
-    CHECK_OBJECT_X(exception_tb);
 }
 
 NUITKA_MAY_BE_UNUSED static bool HAS_EXCEPTION_STATE(struct Nuitka_ExceptionPreservationItem const *exception_state) {

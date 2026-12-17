@@ -205,6 +205,37 @@ def testGeneratorInspection():
     assert first_delegate.gi_code is numbers.__code__
 
 
+def testSharedTraceback():
+    error = LookupError()
+    start = threading.Barrier(2)
+    completed = []
+
+    def replaceTraceback():
+        start.wait()
+        for _ in range(2000):
+            try:
+                raise KeyError()
+            except KeyError as caught:
+                error.__traceback__ = caught.__traceback__
+            error.__traceback__ = None
+        completed.append(True)
+
+    thread = threading.Thread(target=replaceTraceback)
+    thread.start()
+    start.wait()
+    for _ in range(2000):
+        generator = numbers(1)
+        try:
+            generator.throw(error, None)
+        except LookupError as caught:
+            assert caught is error
+        else:
+            raise AssertionError("Missing thrown exception")
+        error.__traceback__ = None
+    thread.join()
+    assert completed == [True]
+
+
 def testGeneratorNames():
     generator = numbers(1)
     generator.__name__ = "name_initial"
@@ -237,6 +268,7 @@ testConcurrentResume()
 testExhaustedGenerator()
 testBusyGenerator()
 testGeneratorInspection()
+testSharedTraceback()
 testGeneratorNames()
 print("OK")
 

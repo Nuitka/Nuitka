@@ -208,6 +208,35 @@ struct Nuitka_FrameObject {
 #define NUITKA_FRAME_LOCALS_STORAGE(frame) ((frame)->m_locals_storage)
 #endif
 
+enum { NUITKA_TRACEBACK_ALWAYS = 0, NUITKA_TRACEBACK_SKIP_SAME_FRAME = 1, NUITKA_TRACEBACK_SKIP_RERAISE = 2 };
+
+NUITKA_MAY_BE_UNUSED static void Nuitka_Frame_AddTraceback(struct Nuitka_ExceptionPreservationItem *exception_state,
+                                                           struct Nuitka_FrameObject *frame, int lineno, int flags) {
+    // Another thread can replace __traceback__ while we inspect it or allocate a frame entry.
+    PyTracebackObject *previous = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    if (previous != NULL && (((flags & NUITKA_TRACEBACK_SKIP_RERAISE) && lineno == 0) ||
+                             ((flags & NUITKA_TRACEBACK_SKIP_SAME_FRAME) && previous->tb_frame == &frame->m_frame))) {
+        Py_DECREF(previous);
+        return;
+    }
+
+    PyTracebackObject *traceback = MAKE_TRACEBACK(frame, lineno);
+    traceback->tb_next = previous;
+    SET_EXCEPTION_STATE_TRACEBACK(exception_state, traceback);
+}
+
+NUITKA_MAY_BE_UNUSED static void
+Nuitka_Frame_RestoreExceptionLine(struct Nuitka_FrameObject *frame,
+                                  struct Nuitka_ExceptionPreservationItem *exception_state) {
+    PyTracebackObject *traceback = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    if (traceback != NULL) {
+        if (traceback->tb_frame == &frame->m_frame) {
+            frame->m_frame.f_lineno = traceback->tb_lineno;
+        }
+        Py_DECREF(traceback);
+    }
+}
+
 inline static void CHECK_CODE_OBJECT(PyCodeObject *code_object) { CHECK_OBJECT(code_object); }
 
 NUITKA_MAY_BE_UNUSED static inline bool isFrameUnusable(struct Nuitka_FrameObject *frame_object) {
