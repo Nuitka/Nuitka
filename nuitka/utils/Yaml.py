@@ -969,8 +969,6 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         new_entries=new_entries,
                         section=section,
                     )
-
-                general.info("Merged configuration for '%s'." % key)
             else:
                 for section, section_entries in value.items():
                     self._markEntryPriorities(
