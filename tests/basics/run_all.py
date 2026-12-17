@@ -32,6 +32,36 @@ from nuitka.tools.testing.Common import (
 )
 
 
+def skipBrokenCPythonTest(python_version, filename):
+    # CPython 3.12.0 through 3.12.2 raise a SystemError while compiling
+    # class-scope inlined comprehensions that reference `__class__`,
+    # see gh-114828, fixed in 3.12.3.
+    if (3, 12, 0) <= python_version < (3, 12, 3) and filename in (
+        "BuiltinSuperTest_3.py",
+        "ClassesDeadComprehensionTest312.py",
+        "ClassesTest36.py",
+    ):
+        reportSkip(
+            "CPython 3.12.0 through 3.12.2 cannot compile this, see gh-114828",
+            ".",
+            filename,
+        )
+        return True
+
+    # CPython 3.12.3 through 3.12.4 crash while compiling multiple class-scope
+    # inlined comprehensions that reference `__class__`, see gh-119666, fixed
+    # in 3.12.5.
+    if (3, 12, 3) <= python_version < (3, 12, 5) and filename == "ClassesTest36.py":
+        reportSkip(
+            "CPython 3.12.3 through 3.12.4 crash on this, see gh-119666",
+            ".",
+            filename,
+        )
+        return True
+
+    return False
+
+
 def main():
     python_version = setup(suite="basics", needs_io_encoding=True)
 
@@ -91,21 +121,8 @@ def main():
                     )
                     continue
 
-            # CPython 3.12.0 through 3.12.2 raise a SystemError while compiling
-            # class-scope inlined comprehensions that reference `__class__`,
-            # see gh-114828, fixed in 3.12.3.
-            if (3, 12, 0) <= python_version < (3, 12, 3):
-                if filename in (
-                    "BuiltinSuperTest_3.py",
-                    "ClassesDeadComprehensionTest312.py",
-                    "ClassesTest36.py",
-                ):
-                    reportSkip(
-                        "CPython 3.12.0 through 3.12.2 cannot compile this, see gh-114828",
-                        ".",
-                        filename,
-                    )
-                    continue
+            if skipBrokenCPythonTest(python_version, filename):
+                continue
 
             if "Wip" in filename:
                 reportSkip("Test not for automatic execution.", ".", filename)
