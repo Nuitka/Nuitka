@@ -122,6 +122,7 @@ from nuitka.nodes.NodeMakingHelpers import (
     makeExpressionBuiltinLocals,
     makeRaiseExceptionReplacementExpression,
     makeRaiseExceptionReplacementExpressionFromInstance,
+    wrapExpressionWithSideEffects,
 )
 from nuitka.nodes.OperatorNodes import ExpressionOperationBinaryDivmod
 from nuitka.nodes.OperatorNodesUnary import (
@@ -246,8 +247,12 @@ def type_extractor(node, trace_collection):
             builtin_spec=BuiltinParameterSpecs.builtin_type3_spec,
         )
     else:
-        return makeRaiseExceptionReplacementExpressionFromInstance(
-            expression=node, exception=TypeError("type() takes 1 or 3 arguments")
+        return wrapExpressionWithSideEffects(
+            new_node=makeRaiseExceptionReplacementExpressionFromInstance(
+                expression=node, exception=TypeError("type() takes 1 or 3 arguments")
+            ),
+            old_node=node,
+            side_effects=node.extractSideEffectsPreCall(),
         )
 
 
