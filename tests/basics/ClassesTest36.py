@@ -527,6 +527,28 @@ if sys.version_info >= (3, 7):
     reportClassSubscript("key type [0]:", lambda: ClassGetItemKeyType[0])
     reportClassSubscript("key type [True]:", lambda: ClassGetItemKeyType[True])
 
+print("Testing nested explicit super with outer zero-arg super:")
+
+
+class NestedExplicitSuperParent:
+    def fit(self):
+        return 42
+
+
+class NestedExplicitSuperChild(NestedExplicitSuperParent):
+    def fit(self, use_fallback=False):
+        def fallback():
+            return super(NestedExplicitSuperChild, self).fit()
+
+        if not use_fallback:
+            return super().fit()
+
+        return fallback()
+
+
+assert NestedExplicitSuperChild().fit() == 42
+assert NestedExplicitSuperChild().fit(True) == 42
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

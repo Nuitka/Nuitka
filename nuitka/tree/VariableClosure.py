@@ -668,14 +668,18 @@ can not delete variable '%s' referenced in nested scope""" % (variable.getName()
             # Python3 is influenced by the mere use of a variable named as
             # "super". So we need to prepare ability to take closure.
             if node.hasFlag("has_super"):
-                if not node.hasVariableName("__class__"):
+                if node.hasVariableName("__class__"):
+                    class_var = node.getVariableForClosure("__class__")
+                else:
                     class_var = node.takeVariableForClosure("__class__")
-                    class_var.addVariableUser(node)
 
                     node.getLocalsScope().registerClosureVariable(class_var)
-                    while node != class_var.getOwner():
-                        node = node.getParentVariableProvider()
-                        node.getLocalsScope().registerClosureVariable(class_var)
+                    provider = node
+                    while provider != class_var.getOwner():
+                        provider = provider.getParentVariableProvider()
+                        provider.getLocalsScope().registerClosureVariable(class_var)
+
+                class_var.addVariableUser(node)
 
             return
 
