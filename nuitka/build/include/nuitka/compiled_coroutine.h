@@ -41,7 +41,7 @@ struct Nuitka_CoroutineObject {
 
     PyObject *m_weakrefs;
 
-    int m_awaiting;
+    uint8_t m_awaiting;
 
     void *m_code;
 
@@ -92,7 +92,7 @@ extern PyObject *Nuitka_Coroutine_New(PyThreadState *tstate, coroutine_code code
 static inline bool Nuitka_Coroutine_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Coroutine_Type; }
 
 static inline uint8_t Nuitka_Coroutine_GetState(struct Nuitka_CoroutineObject *coroutine) {
-    return FT_ATOMIC_LOAD_UINT8_RELAXED(coroutine->m_status);
+    return FT_ATOMIC_LOAD_UINT8(coroutine->m_status);
 }
 
 struct Nuitka_CoroutineWrapperObject {

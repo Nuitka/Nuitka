@@ -7,8 +7,11 @@ Also covers cancellation across await and special method lookup order in "async 
 """
 
 import asyncio
+import gc
 import inspect
 import sys
+import threading
+import weakref
 
 
 class AwaitException(Exception):
@@ -193,6 +196,10 @@ async def close_before_start():
 coro = close_before_start()
 coro.close()
 print("Coroutine state after close is", inspect.getcoroutinestate(coro))
+if sys.version_info >= (3, 11):
+    assert not coro.cr_suspended
+if sys.version_info >= (3, 15):
+    assert coro.cr_state == inspect.CORO_CLOSED
 
 coro.close()
 print("Closed again without trouble")
@@ -222,7 +229,16 @@ def testDelegationInspection():
             checkRunning("next", None)
             return 1
 
-        def throw(self, *args):
+        @property
+        def throw(self):
+            checkState(
+                inspect.GEN_RUNNING
+                if sys.version_info >= (3, 15)
+                else inspect.GEN_SUSPENDED
+            )
+            return self.handle
+
+        def handle(self, *args):
             checkRunning("throw", visible_during_exception)
             return 2
 
@@ -289,6 +305,14 @@ testReentrantThrow()
 
 
 def testCloseDuringThrowLookup():
+    references = []
+
+    # A bound method would keep the delegate alive by itself.
+    def handle(*args):
+        assert references[0]() is not None
+        assert inspect.getcoroutinestate(outer) == inspect.CORO_RUNNING
+        return "handled"
+
     class Delegate:
         def __await__(self):
             return self
@@ -304,11 +328,8 @@ def testCloseDuringThrowLookup():
                 assert sys.version_info >= (3, 15)
             else:
                 assert inspect.getcoroutinestate(outer) == inspect.CORO_CLOSED
-            return self.handle
-
-        def handle(self, *args):
-            assert inspect.getcoroutinestate(outer) == inspect.CORO_RUNNING
-            return "handled"
+            references.append(weakref.ref(self))
+            return handle
 
     async def run():
         await Delegate()
@@ -327,6 +348,363 @@ def testCloseDuringThrowLookup():
 # CPython 3.10 can crash when the delegate closes the coroutine during lookup.
 if sys.version_info >= (3, 11):
     testCloseDuringThrowLookup()
+
+
+def testClosedDuringLookup():
+    events = []
+
+    def handle(*args):
+        raise StopIteration(42)
+
+    class Delegate:
+        def __await__(self):
+            return self
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            return "pause"
+
+        @property
+        def throw(self):
+            outer.close()
+            if missing:
+                raise AttributeError
+            return handle
+
+        def __del__(self):
+            events.append(outer.cr_running if coroutine else outer.gi_running)
+
+    async def run():
+        await Delegate()
+
+    def generate():
+        yield from Delegate()
+
+    for coroutine, missing in ((True, True), (True, False), (False, False)):
+        outer = run() if coroutine else generate()
+        first = outer.send(None)
+        assert first == "pause"
+        try:
+            outer.throw(KeyError)
+        except RuntimeError:
+            assert coroutine
+        except StopIteration as result:
+            assert not coroutine and result.value == 42
+        else:
+            raise AssertionError("Closed owner resumed")
+        gc.collect()
+        assert events == [False]
+        events.clear()
+
+
+if (3, 12) <= sys.version_info < (3, 15):
+    testClosedDuringLookup()
+
+
+def testInvalidThrowIntoDelegate():
+    closes = []
+
+    class Delegate:
+        def __await__(self):
+            return self
+
+        def __next__(self):
+            return "pause"
+
+        def close(self):
+            closes.append(outer.cr_await is self)
+
+    async def run():
+        await Delegate()
+
+    outer = run()
+    first = outer.send(None)
+    assert first == "pause"
+    delegate = outer.cr_await
+    for args in ((1,), (GeneratorExit, None, 123)):
+        try:
+            outer.throw(*args)
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("Invalid exception accepted")
+        assert outer.cr_await is delegate
+        second = outer.send(None)
+        assert second == "pause"
+    try:
+        outer.throw(GeneratorExit)
+    except GeneratorExit:
+        pass
+    assert closes == [sys.version_info < (3, 13)] * 2
+
+
+testInvalidThrowIntoDelegate()
+
+
+def testThrowLookupFailure():
+    class Delegate:
+        def __await__(self):
+            return self
+
+        def __next__(self):
+            return "pause"
+
+        @property
+        def throw(self):
+            assert (outer.cr_await is self) is (sys.version_info < (3, 15))
+            lookups.append(outer.cr_running)
+            raise failure
+
+    async def run():
+        try:
+            await Delegate()
+        except KeyError as error:
+            assert error is marker
+            return "caught"
+
+    for failure in (AttributeError, LookupError):
+        lookups = []
+        outer = run()
+        first = outer.send(None)
+        assert first == "pause"
+        marker = KeyError()
+        try:
+            outer.throw(marker)
+        except StopIteration as result:
+            assert failure is AttributeError and result.value == "caught"
+        except LookupError as error:
+            assert type(error) is failure
+            assert outer.cr_suspended
+        else:
+            raise AssertionError("Unexpected result from throw")
+        assert lookups == [sys.version_info >= (3, 15)]
+        outer.close()
+
+
+def testConcurrentThrowLookupFailure():
+    class Delegate:
+        started = False
+
+        def __iter__(self):
+            return self
+
+        __await__ = __iter__
+
+        def __next__(self):
+            if self.started:
+                entered.set()
+                if not release.wait(10):
+                    raise AssertionError("Timed out waiting to resume")
+            self.started = True
+            return "pause"
+
+        @property
+        def throw(self):
+            worker.start()
+            if not entered.wait(10):
+                raise AssertionError("Timed out waiting for reentry")
+            raise failure
+
+    def generate():
+        yield from Delegate()
+
+    async def run():
+        await Delegate()
+
+    for owner in (generate(), run()):
+        entered = threading.Event()
+        release = threading.Event()
+        failure = LookupError()
+        first = owner.send(None)
+        assert first == "pause"
+        worker = threading.Thread(target=owner.send, args=(None,))
+        try:
+            owner.throw(KeyError())
+        except LookupError as error:
+            assert error is failure
+        else:
+            raise AssertionError("Lost throw lookup failure")
+        finally:
+            release.set()
+            worker.join()
+        result = owner.send(None)
+        assert result == "pause"
+        owner.close()
+
+
+def testThrowDelegateCleanup():
+    events = []
+
+    class Delegate:
+        def __await__(self):
+            return self
+
+        def __next__(self):
+            return "pause"
+
+        @staticmethod
+        def throw(*args):
+            assert args == (KeyError,)
+            raise StopIteration(42)
+
+        def __del__(self):
+            events.append((outer.cr_running, outer.cr_await is None))
+
+    async def run():
+        value = await Delegate()
+        events.append(value)
+
+    outer = run()
+    first = outer.send(None)
+    assert first == "pause"
+    try:
+        outer.throw(KeyError)
+    except StopIteration:
+        pass
+    assert events == [(True, True), 42]
+
+
+def testCoroutineReentry():
+    async def run():
+        for value in (1, KeyError()):
+            try:
+                outer.throw(value)
+            except (TypeError, ValueError) as error:
+                errors.append(type(error))
+
+    errors = []
+    outer = run()
+    try:
+        outer.send(None)
+    except StopIteration:
+        pass
+    assert errors == [
+        ValueError if sys.version_info >= (3, 15) else TypeError,
+        ValueError,
+    ]
+
+
+def testThrowConstructor():
+    class Marker(Exception):
+        def __init__(self):
+            states.append(owner.cr_running)
+            try:
+                owner.close()
+            except ValueError:
+                states.append("busy")
+
+    async def run():
+        return 1
+
+    owner = run()
+    states = []
+    try:
+        owner.throw(Marker)
+    except Marker:
+        assert sys.version_info >= (3, 15) and states == [True, "busy"]
+    except RuntimeError:
+        assert sys.version_info < (3, 15) and states == [False]
+    else:
+        raise AssertionError("Missing constructor exception")
+
+
+def testClosureCleanup():
+    events = []
+
+    class Watch:
+        value = 17
+
+        def __del__(self):
+            events.append((inspect.getcoroutinestate(owner), owner.cr_frame is None))
+
+    def make():
+        watch = Watch()
+
+        async def run():
+            return watch.value
+
+        return run()
+
+    owner = make()
+    try:
+        owner.send(None)
+    except StopIteration as result:
+        assert result.value == 17
+    else:
+        raise AssertionError("Missing coroutine result")
+    gc.collect()
+    assert events == [(inspect.CORO_CLOSED, True)]
+
+
+def testClosedChildThrow():
+    class Pause:
+        def __await__(self):
+            yield "pause"
+
+    async def child():
+        await Pause()
+
+    async def parent(coro):
+        await coro
+
+    def wrapper(coro):
+        yield from coro.__await__()
+
+    for delegate in (parent, wrapper):
+        for exc in (KeyError, KeyError()):
+            coro = child()
+            owner = delegate(coro)
+            first = owner.send(None)
+            assert first == "pause"
+            coro.close()
+            try:
+                raise LookupError()
+            except LookupError as original:
+                try:
+                    owner.throw(exc)
+                except RuntimeError as error:
+                    assert error.__context__ is original
+                else:
+                    raise AssertionError("Reused closed child coroutine")
+
+
+def testCoroutineReuse():
+    class Name(str):
+        def __str__(self):
+            raise AssertionError("Unexpected name conversion")
+
+    async def run():
+        pass
+
+    owner = run()
+    owner.__qualname__ = Name("owner")
+    owner.close()
+    try:
+        raise LookupError()
+    except LookupError as original:
+        for method, arg in ((owner.send, None), (owner.throw, KeyError)):
+            try:
+                method(arg)
+            except RuntimeError as error:
+                assert error.__context__ is original
+            else:
+                raise AssertionError("Reused coroutine")
+
+
+if sys.version_info >= (3, 5, 2):
+    testCoroutineReuse()
+    testClosedChildThrow()
+    testThrowConstructor()
+testClosureCleanup()
+if sys.version_info >= (3, 11):
+    testThrowLookupFailure()
+    testCoroutineReentry()
+if sys.version_info >= (3, 12):
+    testThrowDelegateCleanup()
+if (3, 13) <= sys.version_info < (3, 15):
+    testConcurrentThrowLookupFailure()
 
 
 def gen_return():

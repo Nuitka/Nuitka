@@ -123,6 +123,8 @@ def testBusyGenerator():
             raise AssertionError("Timed out waiting for the generator to start")
         assert inspect.getgeneratorstate(generator) == inspect.GEN_RUNNING
         assert generator.gi_running
+        assert generator.gi_state is inspect.GEN_RUNNING
+        assert not generator.gi_suspended
         assert generator.gi_yieldfrom is None
         assert generator.gi_frame.f_code is generator.gi_code
         for operation, args in (
@@ -236,8 +238,7 @@ def testSharedTraceback():
     assert completed == [True]
 
 
-def testGeneratorNames():
-    generator = numbers(1)
+def checkNames(generator, wrapper=None):
     generator.__name__ = "name_initial"
     generator.__qualname__ = "qualified_initial"
     start = threading.Barrier(4)
@@ -253,6 +254,8 @@ def testGeneratorNames():
                 assert generator.__name__.startswith("name_")
                 assert generator.__qualname__.startswith("qualified_")
                 assert "qualified_" in repr(generator)
+                if wrapper is not None:
+                    assert repr(wrapper)
         completed[index] = True
 
     threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
@@ -261,7 +264,29 @@ def testGeneratorNames():
     for thread in threads:
         thread.join()
     assert all(completed)
+
+
+def testGeneratorNames():
+    async def coroutine():
+        pass
+
+    async def generate():
+        yield 1
+
+    generator = numbers(1)
+    checkNames(generator)
     assert list(generator) == [0]
+
+    coro = coroutine()
+    checkNames(coro, coro.__await__())
+    coro.close()
+
+    agen = generate()
+    checkNames(agen, agen.asend(None))
+    try:
+        agen.aclose().send(None)
+    except StopIteration:
+        pass
 
 
 testConcurrentResume()

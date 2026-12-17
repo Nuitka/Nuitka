@@ -28,10 +28,10 @@ struct Nuitka_AsyncgenObject {
 
     PyObject *m_weakrefs;
 
-    int m_awaiting;
+    uint8_t m_awaiting;
 
 #if PYTHON_VERSION >= 0x380
-    int m_running_async;
+    uint8_t m_running_async;
 #endif
 
     void *m_code;
@@ -54,7 +54,7 @@ struct Nuitka_AsyncgenObject {
 
     PyObject *m_finalizer;
     bool m_hooks_init_done;
-    bool m_closed;
+    uint8_t m_closed;
 
     Nuitka_ObjectCounter_t m_counter;
 
@@ -76,8 +76,14 @@ extern PyObject *Nuitka_Asyncgen_New(asyncgen_code code, PyObject *module, PyObj
 static inline bool Nuitka_Asyncgen_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Asyncgen_Type; }
 
 static inline uint8_t Nuitka_Asyncgen_GetState(struct Nuitka_AsyncgenObject *asyncgen) {
-    return FT_ATOMIC_LOAD_UINT8_RELAXED(asyncgen->m_status);
+    return FT_ATOMIC_LOAD_UINT8(asyncgen->m_status);
 }
+
+#if PYTHON_VERSION >= 0x380
+static inline bool Nuitka_Asyncgen_IsRunning(struct Nuitka_AsyncgenObject *asyncgen) {
+    return FT_ATOMIC_LOAD_UINT8(asyncgen->m_running_async) != 0;
+}
+#endif
 
 static inline void SAVE_ASYNCGEN_EXCEPTION(PyThreadState *tstate, struct Nuitka_AsyncgenObject *asyncgen) {
     /* Before Python3.7: When yielding from an exception handler in Python3,

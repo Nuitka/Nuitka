@@ -118,13 +118,17 @@ static inline uint8_t Nuitka_Generator_GetState(struct Nuitka_GeneratorObject *g
 }
 
 #if PYTHON_VERSION >= 0x300
-static inline PyObject *Nuitka_Generator_SwapYieldFrom(struct Nuitka_GeneratorObject *generator, PyObject *value) {
+static inline PyObject *Nuitka_SwapYieldFrom(PyObject *owner, PyObject **slot, PyObject *value) {
     PyObject *old;
-    Py_BEGIN_CRITICAL_SECTION(generator);
-    old = generator->m_yield_from;
-    generator->m_yield_from = value;
+    Py_BEGIN_CRITICAL_SECTION(owner);
+    old = *slot;
+    *slot = value;
     Py_END_CRITICAL_SECTION();
     return old;
+}
+
+static inline PyObject *Nuitka_Generator_SwapYieldFrom(struct Nuitka_GeneratorObject *generator, PyObject *value) {
+    return Nuitka_SwapYieldFrom((PyObject *)generator, &generator->m_yield_from, value);
 }
 #endif
 
