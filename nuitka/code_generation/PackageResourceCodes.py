@@ -104,7 +104,23 @@ def generatePkgResourcesDistributionValueCode(to_name, expression, emit, context
             kw_names += ("location",)
 
             if isStandaloneMode():
-                dict_value_names.append("getPythonRuntimeDirObject()")
+                runtime_dir_name = context.allocateTempName("pkg_resources_runtime_dir")
+
+                generateCAPIObjectCode(
+                    to_name=runtime_dir_name,
+                    capi="getPythonRuntimeDirObject",
+                    tstate=False,
+                    arg_desc=(),
+                    may_raise=False,
+                    conversion_check=decideConversionCheckNeeded(
+                        runtime_dir_name, expression
+                    ),
+                    source_ref=expression.getCompatibleSourceReference(),
+                    emit=emit,
+                    context=context,
+                )
+
+                dict_value_names.append(runtime_dir_name)
             else:
                 dict_value_names.append(
                     context.getConstantCode(expression.distribution.location)
