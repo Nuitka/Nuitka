@@ -193,7 +193,25 @@ def getSystemStaticLibPythonPath(python_debug):
     if os.path.exists(candidate):
         return candidate
 
-    # For Python2 this works.
+    # Debian Python packages ship a non-PIC static libpython alongside a
+    # libpythonX.Y-pic.a archive needed for shared objects.
+    # spell-checker: ignore libpl
+    if isDebianPackagePython() and isDebianBasedLinux():
+        if python_version >= 0x3E0:
+            return None
+
+        libpl = _getSysConfigVarLIBPL()
+        if libpl is not None:
+            candidate = os.path.join(
+                libpl,
+                "libpython" + python_abi_version + "-pic.a",
+            )
+
+            if os.path.exists(candidate):
+                return candidate
+
+    # Some Debian Python2 packages also expose the static library through the
+    # linker search directories.
     if (
         python_version < 0x300
         and isDebianPackagePython()
@@ -211,22 +229,6 @@ def getSystemStaticLibPythonPath(python_debug):
             )
 
         return candidate
-
-    # This is not necessarily only for Python3 on Debian, but maybe others as well,
-    # but that's what's been tested. spell-checker: ignore libpl
-    if python_version >= 0x300 and isDebianPackagePython() and isDebianBasedLinux():
-        if python_version >= 0x3E0:
-            return None
-
-        libpl = _getSysConfigVarLIBPL()
-        if libpl is not None:
-            candidate = os.path.join(
-                libpl,
-                "libpython" + python_abi_version + "-pic.a",
-            )
-
-            if os.path.exists(candidate):
-                return candidate
 
     libpl = _getSysConfigVarLIBPL()
     if libpl is not None:
@@ -251,19 +253,33 @@ def couldUseStaticLibPython(python_debug, dll_mode):
 
     if dll_mode and not isWin32Windows() and target_arch in ("x86_64", "aarch64"):
         if static_lib_path is not None and not static_lib_path.endswith("-pic.a"):
-            try:
-                import sysconfig
-            except ImportError:
-                pass
+            # Python2 Debian PY_CORE_CFLAGS includes -fPIC from CFLAGSFORSHARED
+            # even when the static archive is non-PIC.
+            if (
+                python_version < 0x300
+                and isDebianPackagePython()
+                and isDebianBasedLinux()
+            ):
+                lacks_pic = True
             else:
-                py_core_cflags = sysconfig.get_config_var("PY_CORE_CFLAGS") or ""
+                lacks_pic = False
 
-                if "-fPIC" not in py_core_cflags and "-fPIE" not in py_core_cflags:
-                    return (
-                        False,
-                        "Not used in dll mode on %s since Python static library lacks PIC."
-                        % target_arch,
+                try:
+                    import sysconfig
+                except ImportError:
+                    pass
+                else:
+                    py_core_cflags = sysconfig.get_config_var("PY_CORE_CFLAGS") or ""
+                    lacks_pic = (
+                        "-fPIC" not in py_core_cflags and "-fPIE" not in py_core_cflags
                     )
+
+            if lacks_pic:
+                return (
+                    False,
+                    "Not used in dll mode on %s since Python static library lacks PIC."
+                    % target_arch,
+                )
 
     static_link_library_problem = getStaticLinkLibraryProblem(static_lib_path)
 
