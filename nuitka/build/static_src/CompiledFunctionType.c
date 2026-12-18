@@ -50,7 +50,7 @@ static PyObject *Nuitka_Function_tp_repr(PyObject *self) {
 #if PYTHON_VERSION < 0x300
     return Nuitka_String_FromFormat("<compiled_function %s at %p>", Nuitka_String_AsString(function->m_name), function);
 #else
-    return Nuitka_String_FromFormat("<compiled_function %U at %p>", function->m_qualname, function);
+    return Nuitka_CompiledObject_FormatRepr(self, &function->m_qualname, "<compiled_function %U at %p>", self);
 #endif
 }
 
@@ -99,40 +99,16 @@ static PyObject *Nuitka_Function_get_name(PyObject *self, void *data) {
     assert(_PyObject_GC_IS_TRACKED(self));
 
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *result = function->m_name;
-    CHECK_OBJECT(result);
-
-    Py_INCREF(result);
-    return result;
+    return Nuitka_CompiledObject_GetNameRef(self, &function->m_name);
 }
 
 static int Nuitka_Function_set_name(PyObject *self, PyObject *value, void *data) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
-    CHECK_OBJECT_X(value);
-
-#if PYTHON_VERSION < 0x300
-    if (unlikely(value == NULL || PyString_Check(value) == 0))
-#else
-    if (unlikely(value == NULL || PyUnicode_Check(value) == 0))
-#endif
-    {
-        PyThreadState *tstate = PyThreadState_GET();
-
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "__name__ must be set to a string object");
-        return -1;
-    }
 
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *old = function->m_name;
-    CHECK_OBJECT(old);
-
-    Py_INCREF(value);
-    function->m_name = value;
-    Py_DECREF(old);
-
-    return 0;
+    return Nuitka_CompiledObject_SetName(self, &function->m_name, value, "__name__ must be set to a string object");
 }
 
 #if PYTHON_VERSION >= 0x300
@@ -142,33 +118,17 @@ static PyObject *Nuitka_Function_get_qualname(PyObject *self, void *data) {
     assert(_PyObject_GC_IS_TRACKED(self));
 
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *result = function->m_qualname;
-    CHECK_OBJECT(result);
-
-    Py_INCREF(result);
-    return result;
+    return Nuitka_CompiledObject_GetNameRef(self, &function->m_qualname);
 }
 
 static int Nuitka_Function_set_qualname(PyObject *self, PyObject *value, void *data) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
-    CHECK_OBJECT_X(value);
-
-    if (unlikely(value == NULL || PyUnicode_Check(value) == 0)) {
-        PyThreadState *tstate = PyThreadState_GET();
-
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "__qualname__ must be set to a string object");
-        return -1;
-    }
 
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *old = function->m_qualname;
-    Py_INCREF(value);
-    function->m_qualname = value;
-    Py_DECREF(old);
-
-    return 0;
+    return Nuitka_CompiledObject_SetName(self, &function->m_qualname, value,
+                                         "__qualname__ must be set to a string object");
 }
 #endif
 
@@ -373,28 +333,56 @@ static int Nuitka_Function_set_readonly(PyObject *self, PyObject *value, void *d
     return -1;
 }
 
+// CPython 3.13t does not export the interpreter pause APIs. From 3.14t on,
+// readers must stay attached until they own the defaults they need.
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION < 0x3e0
+#define NUITKA_BEGIN_DEFAULTS_ACCESS(function) Py_BEGIN_CRITICAL_SECTION((PyObject *)(function))
+#define NUITKA_END_DEFAULTS_ACCESS() Py_END_CRITICAL_SECTION()
+#else
+#define NUITKA_BEGIN_DEFAULTS_ACCESS(function) {
+#define NUITKA_END_DEFAULTS_ACCESS() }
+#endif
+
 static PyObject *Nuitka_Function_get_defaults(PyObject *self, void *data) {
     CHECK_OBJECT(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *result = (PyObject *)function->m_defaults;
-    CHECK_OBJECT(result);
+    PyObject *result;
+    NUITKA_BEGIN_DEFAULTS_ACCESS(function);
+    result = Py_NewRef(function->m_defaults);
+    NUITKA_END_DEFAULTS_ACCESS();
 
-    Py_INCREF(result);
     return result;
 }
 
-static void _onUpdatedCompiledFunctionDefaultsValue(struct Nuitka_FunctionObject *function) {
-    CHECK_OBJECT((PyObject *)function);
-    assert(Nuitka_Function_Check((PyObject *)function));
+static inline Py_ssize_t getPositionalDefaultsCount(PyObject *defaults) {
+    return defaults == Py_None ? 0 : PyTuple_GET_SIZE(defaults);
+}
 
-    if (function->m_defaults == Py_None) {
-        function->m_defaults_given = 0;
-    } else {
-        function->m_defaults_given = PyTuple_GET_SIZE(function->m_defaults);
+static void replacePositionalDefaults(struct Nuitka_FunctionObject *function, PyObject *defaults) {
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION >= 0x3e0
+    if (function->m_defaults == defaults) {
+        return;
     }
+
+    PyInterpreterState *interp = PyThreadState_GET()->interp;
+    _PyEval_StopTheWorld(interp);
+#endif
+
+    PyObject *old;
+    NUITKA_BEGIN_DEFAULTS_ACCESS(function);
+    old = function->m_defaults;
+    function->m_defaults = Py_NewRef(defaults);
+    NUITKA_END_DEFAULTS_ACCESS();
+
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION >= 0x3e0
+    _PyEval_StartTheWorld(interp);
+#endif
+
+    // A finalizer in the displaced tuple can call the function.
+    Py_DECREF(old);
 }
 
 static int Nuitka_Function_set_defaults(PyObject *self, PyObject *value, void *data) {
@@ -410,19 +398,12 @@ static int Nuitka_Function_set_defaults(PyObject *self, PyObject *value, void *d
     if (unlikely(value != Py_None && PyTuple_Check(value) == false)) {
         PyThreadState *tstate = PyThreadState_GET();
 
-        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "__defaults__ must be set to a tuple object");
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_TypeError,
+                                                     "__defaults__ must be set to a tuple object");
         return -1;
     }
 
-    struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    PyObject *old = function->m_defaults;
-    CHECK_OBJECT(old);
-
-    Py_INCREF(value);
-    function->m_defaults = value;
-    Py_DECREF(old);
-
-    _onUpdatedCompiledFunctionDefaultsValue(function);
+    replacePositionalDefaults((struct Nuitka_FunctionObject *)self, value);
 
     return 0;
 }
@@ -914,16 +895,11 @@ static PyObject *Nuitka_Function_reduce(PyObject *self, PyObject *unused) {
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
-    PyObject *result;
-
 #if PYTHON_VERSION < 0x300
-    result = function->m_name;
+    return Nuitka_CompiledObject_GetNameRef(self, &function->m_name);
 #else
-    result = function->m_qualname;
+    return Nuitka_CompiledObject_GetNameRef(self, &function->m_qualname);
 #endif
-
-    Py_INCREF(result);
-    return result;
 }
 
 static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
@@ -937,8 +913,6 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
         assert(function->m_closure[i]);
         Py_INCREF(function->m_closure[i]);
     }
-
-    Py_INCREF(function->m_defaults);
 
 #if PYTHON_VERSION >= 0x3c0
     Py_XINCREF(function->m_type_params);
@@ -979,12 +953,25 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
     }
 #endif
 
-    struct Nuitka_FunctionObject *result =
-        Nuitka_Function_New(function->m_c_code, function->m_name,
+    PyObject *name;
+    PyObject *defaults;
 #if PYTHON_VERSION >= 0x300
-                            function->m_qualname,
+    PyObject *qualname;
 #endif
-                            function->m_code_object, function->m_defaults,
+    Py_BEGIN_CRITICAL_SECTION(self);
+    name = Py_NewRef(function->m_name);
+    defaults = Py_NewRef(function->m_defaults);
+#if PYTHON_VERSION >= 0x300
+    qualname = Py_NewRef(function->m_qualname);
+#endif
+    Py_END_CRITICAL_SECTION();
+
+    struct Nuitka_FunctionObject *result =
+        Nuitka_Function_New(function->m_c_code, name,
+#if PYTHON_VERSION >= 0x300
+                            qualname,
+#endif
+                            function->m_code_object, defaults,
 #if PYTHON_VERSION >= 0x300
                             kwdefaults, annotations,
 #endif
@@ -998,6 +985,11 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
 #endif
 #endif
         );
+
+    Py_DECREF(name);
+#if PYTHON_VERSION >= 0x300
+    Py_DECREF(qualname);
+#endif
 
 #if PYTHON_VERSION >= 0x3e0
     if (annotations_explicit_none && result->m_annotate != NULL) {
@@ -1030,8 +1022,7 @@ static int Nuitka_Function_tp_clear(PyObject *self) {
 
     // A finalizer can call the function while its cycle is being cleared.
     // Shared closure cells must stay usable by surviving functions.
-    function->m_defaults_given = 0;
-    Py_SETREF(function->m_defaults, Py_NewRef_IMMORTAL(Py_None));
+    replacePositionalDefaults(function, Py_None);
 #if PYTHON_VERSION >= 0x3c0
     Py_SETREF(function->m_type_params, Py_NewRef_IMMORTAL(const_tuple_empty));
 #endif
@@ -1479,7 +1470,7 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     PyObject *result = MAKE_TUPLE_EMPTY(tstate, 10);
     PyTuple_SET_ITEM(result, 0, Nuitka_PyLong_FromLong(offset));
     PyTuple_SET_ITEM(result, 1, code_object_desc);
-    PyTuple_SET_ITEM0(result, 2, function->m_defaults);
+    PyTuple_SET_ITEM(result, 2, Nuitka_Function_get_defaults((PyObject *)function, NULL));
 #if PYTHON_VERSION >= 0x300
     PyTuple_SET_ITEM0(result, 3, function->m_kwdefaults ? function->m_kwdefaults : Py_None);
 #else
@@ -1495,7 +1486,7 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     }
 
 #if PYTHON_VERSION >= 0x300
-    PyTuple_SET_ITEM0(result, 6, function->m_qualname);
+    PyTuple_SET_ITEM(result, 6, Nuitka_CompiledObject_GetNameRef((PyObject *)function, &function->m_qualname));
 #else
     PyTuple_SET_ITEM_IMMORTAL(result, 6, Py_None);
 #endif
@@ -1743,10 +1734,8 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
         defaults = Py_None;
     }
     CHECK_OBJECT(defaults);
-    assert(defaults == Py_None || (PyTuple_Check(defaults) && PyTuple_GET_SIZE(defaults) > 0));
+    assert(defaults == Py_None || PyTuple_Check(defaults));
     result->m_defaults = defaults;
-
-    _onUpdatedCompiledFunctionDefaultsValue(result);
 
 #if PYTHON_VERSION >= 0x300
     assert(kw_defaults == NULL || (PyDict_Check(kw_defaults) && DICT_SIZE(kw_defaults) > 0));
@@ -1840,12 +1829,81 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
     return result;
 }
 
+#if PYTHON_VERSION >= 0x300
+static PyObject *getArgumentErrorNameRef(struct Nuitka_FunctionObject const *function) {
+#if PYTHON_VERSION < 0x3a0
+    // CPython switched from the code object's name to the function's qualified name in 3.10.
+    return Py_NewRef(function->m_code_object->co_name);
+#else
+    return Nuitka_CompiledObject_GetNameRef((PyObject *)function, &function->m_qualname);
+#endif
+}
+
+static void formatErrorTooManyArguments(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                        Py_ssize_t given, Py_ssize_t kw_only) {
+    Py_ssize_t top_level_parameter_count = function->m_args_positional_count;
+    Py_ssize_t defaults_given;
+    NUITKA_BEGIN_DEFAULTS_ACCESS(function);
+    defaults_given = getPositionalDefaultsCount(function->m_defaults);
+    NUITKA_END_DEFAULTS_ACCESS();
+
+    char const *plural = top_level_parameter_count == 1 && defaults_given == 0 ? "" : "s";
+    char const *verb = given == 1 && kw_only == 0 ? "was" : "were";
+    char keyword_only_part[100];
+
+    if (kw_only > 0) {
+        snprintf(keyword_only_part, sizeof(keyword_only_part) - 1,
+                 " positional argument%s (and %" PY_FORMAT_SIZE_T "d keyword-only argument%s)", given != 1 ? "s" : "",
+                 kw_only, kw_only != 1 ? "s" : "");
+    } else {
+        keyword_only_part[0] = 0;
+    }
+
+    PyObject *name = getArgumentErrorNameRef(function);
+    PyObject *message;
+    if (defaults_given == 0) {
+        message = Nuitka_String_FromFormat("%U() takes %zd positional argument%s but %zd%s %s given", name,
+                                           top_level_parameter_count, plural, given, keyword_only_part, verb);
+    } else {
+        message = Nuitka_String_FromFormat("%U() takes from %zd to %zd positional argument%s but %zd%s %s given", name,
+                                           top_level_parameter_count - defaults_given, top_level_parameter_count,
+                                           plural, given, keyword_only_part, verb);
+    }
+    Py_DECREF(name);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
+}
+#endif
+
+static void formatErrorUnexpectedKeyword(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                         PyObject *key, bool pos_only_error) {
+#if PYTHON_VERSION < 0x300
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    assert(!pos_only_error);
+    SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'",
+                                        Nuitka_String_AsString(function->m_code_object->co_name),
+                                        Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
+#else
+    assert(PyUnicode_Check(key));
+    PyObject *name = getArgumentErrorNameRef(function);
+    PyObject *message;
+    if (pos_only_error) {
+        message = Nuitka_String_FromFormat("%U() got some positional-only arguments passed as keyword arguments: '%U'",
+                                           name, key);
+    } else {
+        message = Nuitka_String_FromFormat("%U() got an unexpected keyword argument '%U'", name, key);
+    }
+
+    Py_DECREF(name);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
+#endif
+}
+
 static void formatErrorKeywordsMustBeString(PyThreadState *tstate, struct Nuitka_FunctionObject const *function) {
 #if PYTHON_VERSION < 0x390
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-    SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_TypeError, "%s() keywords must be strings", function_name);
+    SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_TypeError, "%s() keywords must be strings",
+                                        Nuitka_String_AsString(function->m_code_object->co_name));
 #else
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "keywords must be strings");
+    SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_TypeError, "keywords must be strings");
 #endif
 }
 
@@ -1876,14 +1934,7 @@ static void formatErrorNoArgumentAllowedKwSplit(PyThreadState *tstate, struct Nu
     }
 #endif
 
-#if PYTHON_VERSION < 0x3a0
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-    PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                 Nuitka_String_AsString(PyTuple_GET_ITEM(kw_names, 0)));
+    formatErrorUnexpectedKeyword(tstate, function, PyTuple_GET_ITEM(kw_names, 0), false);
 }
 #endif
 
@@ -1897,17 +1948,12 @@ static void formatErrorNoArgumentAllowed(
 #endif
     Py_ssize_t given) {
 #if PYTHON_VERSION < 0x300
-    char const *function_name = Nuitka_String_AsString(function->m_name);
+    char const *function_name = Nuitka_String_AsString(function->m_code_object->co_name);
 
     PyErr_Format(PyExc_TypeError, "%s() takes no arguments (%zd given)", function_name, given);
 #else
     if (kw == NULL) {
-#if PYTHON_VERSION < 0x3a0
-        char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-        char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-        PyErr_Format(PyExc_TypeError, "%s() takes 0 positional arguments but %zd was given", function_name, given);
+        formatErrorTooManyArguments(tstate, function, given, 0);
     } else {
         Py_ssize_t pos = 0;
         PyObject *key, *value;
@@ -1929,32 +1975,24 @@ static void formatErrorNoArgumentAllowed(
 
         assert(first_key != NULL);
 
-#if PYTHON_VERSION < 0x3a0
-        char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-        char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-        PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                     Nuitka_String_AsString(first_key));
+        formatErrorUnexpectedKeyword(tstate, function, first_key, false);
     }
 #endif
 }
 
-static void formatErrorMultipleValuesGiven(struct Nuitka_FunctionObject const *function, Py_ssize_t index) {
-#if PYTHON_VERSION < 0x390
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-    PyErr_Format(PyExc_TypeError,
+static void formatErrorMultipleValuesGiven(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                           Py_ssize_t index) {
 #if PYTHON_VERSION < 0x300
-                 "%s() got multiple values for keyword argument '%s'",
+    SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s() got multiple values for keyword argument '%s'",
+                                        Nuitka_String_AsString(function->m_code_object->co_name),
+                                        Nuitka_String_AsString(function->m_varnames[index]));
 #else
-                 "%s() got multiple values for argument '%s'",
+    PyObject *name = getArgumentErrorNameRef(function);
+    PyObject *message =
+        Nuitka_String_FromFormat("%U() got multiple values for argument '%U'", name, function->m_varnames[index]);
+    Py_DECREF(name);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
 #endif
-                 function_name, Nuitka_String_AsString(function->m_varnames[index]));
 }
 
 #if PYTHON_VERSION < 0x300
@@ -1963,21 +2001,17 @@ static void formatErrorTooFewArguments(PyThreadState *tstate, struct Nuitka_Func
                                        Py_ssize_t kw_size,
 #endif
                                        Py_ssize_t given) {
-    Py_ssize_t required_parameter_count = function->m_args_positional_count - function->m_defaults_given;
+    Py_ssize_t defaults_given = getPositionalDefaultsCount(function->m_defaults);
+    Py_ssize_t required_parameter_count = function->m_args_positional_count - defaults_given;
 
-#if PYTHON_VERSION < 0x390
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-    char const *violation =
-        (function->m_defaults != Py_None || function->m_args_star_list_index != -1) ? "at least" : "exactly";
+    char const *function_name = Nuitka_String_AsString(function->m_code_object->co_name);
+    char const *violation = (defaults_given != 0 || function->m_args_star_list_index != -1) ? "at least" : "exactly";
     char const *plural = required_parameter_count == 1 ? "" : "s";
 
 #if PYTHON_VERSION < 0x270
     if (kw_size > 0) {
         PyErr_Format(PyExc_TypeError, "%s() takes %s %zd non-keyword argument%s (%zd given)", function_name, violation,
-                     required_parameter_count, plural, given - function->m_defaults_given);
+                     required_parameter_count, plural, given - defaults_given);
     } else {
         PyErr_Format(PyExc_TypeError, "%s() takes %s %zd argument%s (%zd given)", function_name, violation,
                      required_parameter_count, plural, given);
@@ -1990,15 +2024,9 @@ static void formatErrorTooFewArguments(PyThreadState *tstate, struct Nuitka_Func
 #else
 static void formatErrorTooFewArguments(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                        PyObject **values) {
-#if PYTHON_VERSION < 0x3a0
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
     Py_ssize_t max_missing = 0;
 
-    for (Py_ssize_t i = function->m_args_positional_count - 1 - function->m_defaults_given; i >= 0; --i) {
+    for (Py_ssize_t i = function->m_args_positional_count - 1; i >= 0; --i) {
         if (values[i] == NULL) {
             max_missing += 1;
         }
@@ -2010,7 +2038,7 @@ static void formatErrorTooFewArguments(PyThreadState *tstate, struct Nuitka_Func
     PyObject *and_str = PyUnicode_FromString(max_missing == 2 ? " and " : ", and ");
 
     Py_ssize_t missing = 0;
-    for (Py_ssize_t i = function->m_args_positional_count - 1 - function->m_defaults_given; i >= 0; --i) {
+    for (Py_ssize_t i = function->m_args_positional_count - 1; i >= 0; --i) {
         if (values[i] == NULL) {
             PyObject *current_str = function->m_varnames[i];
 
@@ -2055,74 +2083,40 @@ static void formatErrorTooFewArguments(PyThreadState *tstate, struct Nuitka_Func
     Py_DECREF(comma_str);
     Py_DECREF(and_str);
 
-    PyErr_Format(PyExc_TypeError, "%s() missing %zd required positional argument%s: %s", function_name, max_missing,
-                 max_missing > 1 ? "s" : "", Nuitka_String_AsString(list_str));
-
+    PyObject *name = getArgumentErrorNameRef(function);
+    PyObject *message = Nuitka_String_FromFormat("%U() missing %zd required positional argument%s: %U", name,
+                                                 max_missing, max_missing > 1 ? "s" : "", list_str);
+    Py_DECREF(name);
     Py_DECREF(list_str);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
 }
 #endif
 
+#if PYTHON_VERSION < 0x300
 static void formatErrorTooManyArguments(struct Nuitka_FunctionObject const *function, Py_ssize_t given
 #if PYTHON_VERSION < 0x270
                                         ,
                                         Py_ssize_t kw_size
-
-#endif
-#if PYTHON_VERSION >= 0x300
-                                        ,
-                                        Py_ssize_t kw_only
 #endif
 ) {
     Py_ssize_t top_level_parameter_count = function->m_args_positional_count;
-
-#if PYTHON_VERSION < 0x3a0
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-#if PYTHON_VERSION < 0x300
-    char const *violation = function->m_defaults != Py_None ? "at most" : "exactly";
-#endif
+    char const *function_name = Nuitka_String_AsString(function->m_code_object->co_name);
+    char const *violation = getPositionalDefaultsCount(function->m_defaults) != 0 ? "at most" : "exactly";
     char const *plural = top_level_parameter_count == 1 ? "" : "s";
 
 #if PYTHON_VERSION < 0x270
     PyErr_Format(PyExc_TypeError, "%s() takes %s %zd%s argument%s (%zd given)", function_name, violation,
                  top_level_parameter_count, kw_size > 0 ? " non-keyword" : "", plural, given);
-#elif PYTHON_VERSION < 0x300
+#else
     PyErr_Format(PyExc_TypeError, "%s() takes %s %zd argument%s (%zd given)", function_name, violation,
                  top_level_parameter_count, plural, given);
-#else
-    char keyword_only_part[100];
-
-    if (kw_only > 0) {
-        snprintf(keyword_only_part, sizeof(keyword_only_part) - 1,
-                 " positional argument%s (and %" PY_FORMAT_SIZE_T "d keyword-only argument%s)", given != 1 ? "s" : "",
-                 kw_only, kw_only != 1 ? "s" : "");
-    } else {
-        keyword_only_part[0] = 0;
-    }
-
-    if (function->m_defaults_given == 0) {
-        PyErr_Format(PyExc_TypeError, "%s() takes %zd positional argument%s but %zd%s were given", function_name,
-                     top_level_parameter_count, plural, given, keyword_only_part);
-    } else {
-        PyErr_Format(PyExc_TypeError, "%s() takes from %zd to %zd positional argument%s but %zd%s were given",
-                     function_name, top_level_parameter_count - function->m_defaults_given, top_level_parameter_count,
-                     plural, given, keyword_only_part);
-    }
 #endif
 }
+#endif
 
 #if PYTHON_VERSION >= 0x300
 static void formatErrorTooFewKwOnlyArguments(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                              PyObject **kw_vars) {
-#if PYTHON_VERSION < 0x3a0
-    char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-    char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
     Py_ssize_t co_kwonlyargcount = function->m_code_object->co_kwonlyargcount;
 
     Py_ssize_t max_missing = 0;
@@ -2211,10 +2205,12 @@ static void formatErrorTooFewKwOnlyArguments(PyThreadState *tstate, struct Nuitk
     Py_DECREF(comma_str);
     Py_DECREF(and_str);
 
-    PyErr_Format(PyExc_TypeError, "%s() missing %zd required keyword-only argument%s: %s", function_name, max_missing,
-                 max_missing > 1 ? "s" : "", Nuitka_String_AsString(list_str));
-
+    PyObject *name = getArgumentErrorNameRef(function);
+    PyObject *message = Nuitka_String_FromFormat("%U() missing %zd required keyword-only argument%s: %U", name,
+                                                 max_missing, max_missing > 1 ? "s" : "", list_str);
+    Py_DECREF(name);
     Py_DECREF(list_str);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
 }
 #endif
 
@@ -2360,21 +2356,7 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
                 }
             }
 
-#if PYTHON_VERSION < 0x3a0
-            char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-            char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-            if (pos_only_error == true) {
-                PyErr_Format(PyExc_TypeError,
-                             "%s() got some positional-only arguments passed as keyword arguments: '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-
-            } else {
-                PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-            }
+            formatErrorUnexpectedKeyword(tstate, function, key, pos_only_error);
 
             Py_DECREF(key);
             Py_DECREF(value);
@@ -2390,7 +2372,7 @@ static Py_ssize_t handleKeywordArgs(PyThreadState *tstate, struct Nuitka_Functio
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     Py_DECREF(key);
     Py_DECREF(value);
     return -1;
@@ -2523,21 +2505,7 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
                 }
             }
 
-#if PYTHON_VERSION < 0x3a0
-            char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-            char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-            if (pos_only_error == true) {
-                PyErr_Format(PyExc_TypeError,
-                             "%s() got some positional-only arguments passed as keyword arguments: '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-
-            } else {
-                PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-            }
+            formatErrorUnexpectedKeyword(tstate, function, key, pos_only_error);
 
             Py_DECREF(value);
 
@@ -2550,7 +2518,7 @@ static Py_ssize_t handleKeywordArgsSplit(PyThreadState *tstate, struct Nuitka_Fu
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     Py_DECREF(value);
     return -1;
 }
@@ -2672,7 +2640,7 @@ static Py_ssize_t handleKeywordArgsWithStarDict(PyThreadState *tstate, struct Nu
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     return -1;
 }
 
@@ -2785,7 +2753,7 @@ static Py_ssize_t handleKeywordArgsSplitWithStarDict(PyThreadState *tstate,
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     return -1;
 }
 
@@ -2819,91 +2787,34 @@ static void makeStarListTupleCopyMethod(PyThreadState *tstate, struct Nuitka_Fun
     }
 }
 
-static bool _handleArgumentsPlainOnly(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
-                                      PyObject **python_pars, PyObject *const *args, Py_ssize_t args_size) {
-    Py_ssize_t arg_count = function->m_args_positional_count;
+static inline bool bindPositionalDefaults(struct Nuitka_FunctionObject const *function, PyObject **python_pars,
+                                          Py_ssize_t start, bool has_keywords) {
+    Py_ssize_t count = function->m_args_positional_count;
+    if (start >= count) {
+        return true;
+    }
 
-    // Check if too many arguments were given in case of non list star arg.
-    // For Python3 it's done only later, when more knowledge has
-    // been gained.
-#if PYTHON_VERSION < 0x300
-    if (function->m_args_star_list_index == -1) {
-        if (unlikely(args_size > arg_count)) {
-#if PYTHON_VERSION < 0x270
-            formatErrorTooManyArguments(function, args_size, 0);
-#else
-            formatErrorTooManyArguments(function, args_size);
-#endif
-            return false;
+    bool complete = true;
+    NUITKA_BEGIN_DEFAULTS_ACCESS(function);
+    PyObject *defaults = function->m_defaults;
+    Py_ssize_t required = count - getPositionalDefaultsCount(defaults);
+
+    Py_ssize_t i = start;
+    for (; i < required; i++) {
+        if (!has_keywords || python_pars[i] == NULL) {
+            python_pars[i] = NULL;
+            complete = false;
         }
     }
-#endif
 
-#if PYTHON_VERSION >= 0x300
-    bool parameter_error = false;
-#endif
-
-    Py_ssize_t defaults_given = function->m_defaults_given;
-
-    if (args_size + defaults_given < arg_count) {
-#if PYTHON_VERSION < 0x270
-        formatErrorTooFewArguments(tstate, function, 0, args_size);
-        return false;
-#elif PYTHON_VERSION < 0x300
-        formatErrorTooFewArguments(tstate, function, args_size);
-        return false;
-#else
-        parameter_error = true;
-#endif
-    }
-
-    for (Py_ssize_t i = 0; i < args_size; i++) {
-        if (i >= arg_count) {
-            break;
-        }
-
-        assert(python_pars[i] == NULL);
-
-        python_pars[i] = args[i];
-        Py_INCREF(python_pars[i]);
-    }
-
-#if PYTHON_VERSION >= 0x300
-    if (parameter_error == false) {
-#endif
-        PyObject *source = function->m_defaults;
-
-        for (Py_ssize_t i = args_size; i < arg_count; i++) {
-            assert(python_pars[i] == NULL);
-            assert(i + defaults_given >= arg_count);
-
-            python_pars[i] = PyTuple_GET_ITEM(source, defaults_given + i - arg_count);
-            Py_INCREF(python_pars[i]);
-        }
-#if PYTHON_VERSION >= 0x300
-    }
-#endif
-
-#if PYTHON_VERSION >= 0x300
-    if (unlikely(parameter_error)) {
-        formatErrorTooFewArguments(tstate, function, python_pars);
-        return false;
-    }
-
-    if (function->m_args_star_list_index == -1) {
-        // Check if too many arguments were given in case of non list star arg
-        if (unlikely(args_size > arg_count)) {
-            formatErrorTooManyArguments(function, args_size, 0);
-            return false;
+    for (; i < count; i++) {
+        if (!has_keywords || python_pars[i] == NULL) {
+            python_pars[i] = Py_NewRef(PyTuple_GET_ITEM(defaults, i - required));
         }
     }
-#endif
+    NUITKA_END_DEFAULTS_ACCESS();
 
-    if (function->m_args_star_list_index != -1) {
-        makeStarListTupleCopy(tstate, function, python_pars, args, args_size);
-    }
-
-    return true;
+    return complete;
 }
 
 static bool handleMethodArgumentsPlainOnly(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
@@ -2911,98 +2822,45 @@ static bool handleMethodArgumentsPlainOnly(PyThreadState *tstate, struct Nuitka_
                                            Py_ssize_t args_size) {
     Py_ssize_t arg_count = function->m_args_positional_count;
 
-    // There may be no self, otherwise we can directly assign it.
     if (arg_count >= 1) {
-        python_pars[0] = obj;
-        Py_INCREF(obj);
-    } else {
-        // Without self, there can only be star list to get the object as its
-        // first element. Or we complain about illegal arguments. The star list
-        // argument is then the one right after the keyword only arguments.
-        if (function->m_args_star_list_index == function->m_args_keywords_count) {
-            python_pars[function->m_args_keywords_count] = MAKE_TUPLE_EMPTY(tstate, args_size + 1);
-            PyTuple_SET_ITEM0(python_pars[function->m_args_keywords_count], 0, obj);
+        python_pars[0] = Py_NewRef(obj);
+    } else if (function->m_args_star_list_index != -1) {
+        PyObject *star_args = MAKE_TUPLE_EMPTY(tstate, args_size + 1);
+        PyTuple_SET_ITEM0(star_args, 0, obj);
 
-            for (Py_ssize_t i = 0; i < args_size; i++) {
-                PyTuple_SET_ITEM0(python_pars[function->m_args_keywords_count], i + 1, args[i]);
-            }
-
-            return true;
+        for (Py_ssize_t i = 0; i < args_size; i++) {
+            PyTuple_SET_ITEM0(star_args, i + 1, args[i]);
         }
+
+        python_pars[function->m_args_star_list_index] = star_args;
+        return true;
     }
 
-    // Check if too many arguments were given in case of non list star arg.
-    // For Python3 it's done only later, when more knowledge has
-    // been gained.
-#if PYTHON_VERSION < 0x300
-    if (function->m_args_star_list_index == -1) {
-        if (unlikely(args_size + 1 > arg_count)) {
+    if (unlikely(args_size + 1 > arg_count && function->m_args_star_list_index == -1)) {
 #if PYTHON_VERSION < 0x270
-            formatErrorTooManyArguments(function, args_size + 1, 0);
+        formatErrorTooManyArguments(function, args_size + 1, 0);
+#elif PYTHON_VERSION < 0x300
+        formatErrorTooManyArguments(function, args_size + 1);
 #else
-            formatErrorTooManyArguments(function, args_size + 1);
+        formatErrorTooManyArguments(tstate, function, args_size + 1, 0);
 #endif
-            return false;
-        }
+        return false;
     }
-#endif
 
-#if PYTHON_VERSION >= 0x300
-    bool parameter_error = false;
-#endif
-    Py_ssize_t defaults_given = function->m_defaults_given;
+    for (Py_ssize_t i = 0; i < args_size && i + 1 < arg_count; i++) {
+        python_pars[i + 1] = Py_NewRef(args[i]);
+    }
 
-    if (args_size + 1 + defaults_given < arg_count) {
+    if (unlikely(!bindPositionalDefaults(function, python_pars, args_size + 1, false))) {
 #if PYTHON_VERSION < 0x270
         formatErrorTooFewArguments(tstate, function, 0, args_size + 1);
-        return false;
 #elif PYTHON_VERSION < 0x300
         formatErrorTooFewArguments(tstate, function, args_size + 1);
-        return false;
 #else
-        parameter_error = true;
-#endif
-    }
-
-    for (Py_ssize_t i = 0; i < args_size; i++) {
-        if (i + 1 >= arg_count) {
-            break;
-        }
-
-        assert(python_pars[i + 1] == NULL);
-
-        python_pars[i + 1] = args[i];
-        Py_INCREF(python_pars[i + 1]);
-    }
-
-#if PYTHON_VERSION >= 0x300
-    if (parameter_error == false) {
-#endif
-        for (Py_ssize_t i = args_size + 1; i < arg_count; i++) {
-            assert(python_pars[i] == NULL);
-            assert(i + defaults_given >= arg_count);
-
-            python_pars[i] = PyTuple_GET_ITEM(function->m_defaults, defaults_given + i - arg_count);
-            Py_INCREF(python_pars[i]);
-        }
-#if PYTHON_VERSION >= 0x300
-    }
-#endif
-
-#if PYTHON_VERSION >= 0x300
-    if (unlikely(parameter_error)) {
         formatErrorTooFewArguments(tstate, function, python_pars);
+#endif
         return false;
     }
-
-    if (function->m_args_star_list_index == -1) {
-        // Check if too many arguments were given in case of non list star arg
-        if (unlikely(args_size + 1 > arg_count)) {
-            formatErrorTooManyArguments(function, args_size + 1, 0);
-            return false;
-        }
-    }
-#endif
 
     if (function->m_args_star_list_index != -1) {
         makeStarListTupleCopyMethod(tstate, function, python_pars, args, args_size);
@@ -3027,109 +2885,41 @@ static bool _handleArgumentsPlain(PyThreadState *tstate, struct Nuitka_FunctionO
 {
     Py_ssize_t arg_count = function->m_args_positional_count;
 
-    // Check if too many arguments were given in case of non list star arg.
-    // For Python3 it's done only later, when more knowledge has
-    // been gained.
 #if PYTHON_VERSION < 0x300
-    if (function->m_args_star_list_index == -1) {
-        if (unlikely(args_size > arg_count)) {
+    if (unlikely(args_size > arg_count && function->m_args_star_list_index == -1)) {
 #if PYTHON_VERSION < 0x270
-            formatErrorTooManyArguments(function, args_size, kw_size);
+        formatErrorTooManyArguments(function, args_size, kw_size);
 #else
-            formatErrorTooManyArguments(function, args_size + kw_found);
+        formatErrorTooManyArguments(function, args_size + kw_found);
 #endif
-            return false;
-        }
+        return false;
     }
 #endif
 
-#if PYTHON_VERSION >= 0x300
-    bool parameter_error = false;
-#endif
-
-    if (kw_found > 0) {
-        Py_ssize_t i;
-        for (i = 0; i < (args_size < arg_count ? args_size : arg_count); i++) {
-            if (unlikely(python_pars[i] != NULL)) {
-                formatErrorMultipleValuesGiven(function, i);
-                return false;
-            }
-
-            python_pars[i] = args[i];
-            Py_INCREF(python_pars[i]);
-        }
-
-        Py_ssize_t defaults_given = function->m_defaults_given;
-
-        for (; i < arg_count; i++) {
-            if (python_pars[i] == NULL) {
-
-                if (i + defaults_given >= arg_count) {
-                    python_pars[i] = PyTuple_GET_ITEM(function->m_defaults, defaults_given + i - arg_count);
-                    Py_INCREF(python_pars[i]);
-                } else {
-#if PYTHON_VERSION < 0x270
-                    formatErrorTooFewArguments(tstate, function, kw_size, args_size + kw_found);
-                    return false;
-#elif PYTHON_VERSION < 0x300
-                    formatErrorTooFewArguments(tstate, function, args_size + kw_found);
-                    return false;
-#else
-                    parameter_error = true;
-#endif
-                }
-            }
-        }
-    } else {
-        Py_ssize_t usable = (args_size < arg_count ? args_size : arg_count);
-        Py_ssize_t defaults_given = function->m_defaults_given;
-
-        if (defaults_given < arg_count - usable) {
-#if PYTHON_VERSION < 0x270
-            formatErrorTooFewArguments(tstate, function, kw_size, args_size + kw_found);
+    for (Py_ssize_t i = 0; i < args_size && i < arg_count; i++) {
+        if (unlikely(kw_found > 0 && python_pars[i] != NULL)) {
+            formatErrorMultipleValuesGiven(tstate, function, i);
             return false;
-#elif PYTHON_VERSION < 0x300
-            formatErrorTooFewArguments(tstate, function, args_size + kw_found);
-            return false;
-#else
-            parameter_error = true;
-#endif
         }
 
-        for (Py_ssize_t i = 0; i < usable; i++) {
-            assert(python_pars[i] == NULL);
-
-            python_pars[i] = args[i];
-            Py_INCREF(python_pars[i]);
-        }
-
-#if PYTHON_VERSION >= 0x300
-        if (parameter_error == false) {
-#endif
-            for (Py_ssize_t i = usable; i < arg_count; i++) {
-                assert(python_pars[i] == NULL);
-                assert(i + defaults_given >= arg_count);
-
-                python_pars[i] = PyTuple_GET_ITEM(function->m_defaults, defaults_given + i - arg_count);
-                Py_INCREF(python_pars[i]);
-            }
-#if PYTHON_VERSION >= 0x300
-        }
-#endif
+        python_pars[i] = Py_NewRef(args[i]);
     }
 
-#if PYTHON_VERSION >= 0x300
-    if (unlikely(parameter_error)) {
+    if (unlikely(!bindPositionalDefaults(function, python_pars, args_size, kw_found > 0))) {
+#if PYTHON_VERSION < 0x270
+        formatErrorTooFewArguments(tstate, function, kw_size, args_size + kw_found);
+#elif PYTHON_VERSION < 0x300
+        formatErrorTooFewArguments(tstate, function, args_size + kw_found);
+#else
         formatErrorTooFewArguments(tstate, function, python_pars);
+#endif
         return false;
     }
 
-    if (function->m_args_star_list_index == -1) {
-        // Check if too many arguments were given in case of non list star arg
-        if (unlikely(args_size > arg_count)) {
-            formatErrorTooManyArguments(function, args_size, kw_only_found);
-            return false;
-        }
+#if PYTHON_VERSION >= 0x300
+    if (unlikely(args_size > arg_count && function->m_args_star_list_index == -1)) {
+        formatErrorTooManyArguments(tstate, function, args_size, kw_only_found);
+        return false;
     }
 #endif
 
@@ -3199,7 +2989,11 @@ static bool parseArgumentsPos(PyThreadState *tstate, struct Nuitka_FunctionObjec
         return false;
     }
 
-    bool result = _handleArgumentsPlainOnly(tstate, function, python_pars, args, args_size);
+#if PYTHON_VERSION >= 0x270 && PYTHON_VERSION < 0x300
+    bool result = _handleArgumentsPlain(tstate, function, python_pars, args, args_size, 0);
+#else
+    bool result = _handleArgumentsPlain(tstate, function, python_pars, args, args_size, 0, 0);
+#endif
 
     if (result == false) {
         releaseParameters(function, python_pars);
@@ -3217,12 +3011,6 @@ static bool parseArgumentsPos(PyThreadState *tstate, struct Nuitka_FunctionObjec
     }
 
     return true;
-}
-
-// We leave it to partial inlining to specialize this.
-static bool parseArgumentsEmpty(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
-                                PyObject **python_pars) {
-    return parseArgumentsPos(tstate, function, python_pars, NULL, 0);
 }
 
 static bool parseArgumentsMethodPos(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
@@ -3392,15 +3180,31 @@ static bool parseArgumentsFull(PyThreadState *tstate, struct Nuitka_FunctionObje
     return true;
 }
 
-PyObject *Nuitka_CallFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function) {
-    NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-    memset(python_pars, 0, function->m_args_overall_count * sizeof(PyObject *));
+PyObject *Nuitka_CallFunctionWithDefaults(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                          PyObject **python_pars, Py_ssize_t given) {
+    assert(function->m_args_simple);
+    assert(given <= function->m_args_positional_count);
 
-    if (unlikely(!parseArgumentsEmpty(tstate, function, python_pars))) {
+    if (unlikely(!bindPositionalDefaults(function, python_pars, given, false))) {
+#if PYTHON_VERSION < 0x270
+        formatErrorTooFewArguments(tstate, function, 0, given);
+#elif PYTHON_VERSION < 0x300
+        formatErrorTooFewArguments(tstate, function, given);
+#else
+        formatErrorTooFewArguments(tstate, function, python_pars);
+#endif
+        releaseParameters(function, python_pars);
         return NULL;
     }
 
     return function->m_c_code(tstate, function, python_pars);
+}
+
+PyObject *Nuitka_CallLargeFunctionWithDefaults(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                               PyObject *obj, PyObject *const *args, Py_ssize_t args_size) {
+    NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
+    Py_ssize_t given = Nuitka_CopyPositionalArgs(python_pars, obj, args, args_size);
+    return Nuitka_CallFunctionWithDefaults(tstate, function, python_pars, given);
 }
 
 PyObject *Nuitka_CallFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
@@ -3440,20 +3244,12 @@ PyObject *Nuitka_CallFunctionPosArgsKwSplit(PyThreadState *tstate, struct Nuitka
     return function->m_c_code(tstate, function, python_pars);
 }
 
-PyObject *Nuitka_CallMethodFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
-                                          PyObject *obj) {
-    NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-    memset(python_pars, 0, function->m_args_overall_count * sizeof(PyObject *));
-
-    if (unlikely(!parseArgumentsMethodPos(tstate, function, python_pars, obj, NULL, 0))) {
-        return NULL;
-    }
-
-    return function->m_c_code(tstate, function, python_pars);
-}
-
 PyObject *Nuitka_CallMethodFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                            PyObject *obj, PyObject *const *args, Py_ssize_t args_size) {
+    if (function->m_args_simple && args_size < function->m_args_positional_count) {
+        return Nuitka_CallSimpleFunctionWithDefaults(tstate, function, obj, args, args_size);
+    }
+
     NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
     memset(python_pars, 0, function->m_args_overall_count * sizeof(PyObject *));
 
@@ -3599,21 +3395,7 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
                 }
             }
 
-#if PYTHON_VERSION < 0x3a0
-            char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-            char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-
-            if (pos_only_error == true) {
-                PyErr_Format(PyExc_TypeError,
-                             "%s() got some positional-only arguments passed as keyword arguments: '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-
-            } else {
-                PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                             Nuitka_String_Check(key) ? Nuitka_String_AsString(key) : "<non-string>");
-            }
+            formatErrorUnexpectedKeyword(tstate, function, key, pos_only_error);
 
             return -1;
         }
@@ -3624,7 +3406,7 @@ static Py_ssize_t _handleVectorcallKeywordArgs(PyThreadState *tstate, struct Nui
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     return -1;
 }
 
@@ -3722,7 +3504,7 @@ static Py_ssize_t handleVectorcallKeywordArgsWithStarDict(PyThreadState *tstate,
     return kw_found;
 
 duplicate_keyword_error:
-    formatErrorMultipleValuesGiven(function, duplicate_index);
+    formatErrorMultipleValuesGiven(tstate, function, duplicate_index);
     return -1;
 }
 
@@ -3743,13 +3525,7 @@ static bool parseArgumentsVectorcall(PyThreadState *tstate, struct Nuitka_Functi
         formatErrorNoArgumentAllowed(function, args_size + kw_size);
 #else
         if (kw_size == 0) {
-#if PYTHON_VERSION < 0x3a0
-            char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-            char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-            PyErr_Format(PyExc_TypeError, "%s() takes 0 positional arguments but %zd was given", function_name,
-                         args_size);
+            formatErrorTooManyArguments(tstate, function, args_size, 0);
         } else {
 #if PYTHON_VERSION >= 0x390
             for (Py_ssize_t i = 0; i < kw_size; i++) {
@@ -3767,13 +3543,7 @@ static bool parseArgumentsVectorcall(PyThreadState *tstate, struct Nuitka_Functi
             }
 #endif
 
-#if PYTHON_VERSION < 0x3a0
-            char const *function_name = Nuitka_String_AsString(function->m_name);
-#else
-            char const *function_name = Nuitka_String_AsString(function->m_qualname);
-#endif
-            PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", function_name,
-                         Nuitka_String_AsString(kw_names[0]));
+            formatErrorUnexpectedKeyword(tstate, function, kw_names[0], false);
         }
 #endif
 
@@ -3833,30 +3603,11 @@ PyObject *Nuitka_CallFunctionVectorcall(PyThreadState *tstate, struct Nuitka_Fun
             }
 
             return function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple &&
-                   args_size + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-            if (args_size > 0) {
-                memcpy(python_pars, args, args_size * sizeof(PyObject *));
-            }
-            memcpy(python_pars + args_size, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_overall_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            return function->m_c_code(tstate, function, python_pars);
-        } else {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-            memset(python_pars, 0, function->m_args_overall_count * sizeof(PyObject *));
-
-            if (parseArgumentsPos(tstate, function, python_pars, args, args_size)) {
-                return function->m_c_code(tstate, function, python_pars);
-            } else {
-                return NULL;
-            }
+        } else if (function->m_args_simple && args_size < function->m_args_positional_count) {
+            return Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, args_size);
         }
+
+        return Nuitka_CallFunctionPosArgs(tstate, function, args, args_size);
     }
 
     NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
@@ -3877,37 +3628,8 @@ static PyObject *Nuitka_Function_tp_call(PyObject *self, PyObject *tuple_args, P
     PyThreadState *tstate = PyThreadState_GET();
 
     if (kw == NULL) {
-        PyObject **args = &PyTuple_GET_ITEM(tuple_args, 0);
-        Py_ssize_t args_size = PyTuple_GET_SIZE(tuple_args);
-
-        if (function->m_args_simple && args_size == function->m_args_positional_count) {
-            for (Py_ssize_t i = 0; i < args_size; i++) {
-                Py_INCREF(args[i]);
-            }
-
-            return function->m_c_code(tstate, function, args);
-        } else if (function->m_args_simple &&
-                   args_size + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-            memcpy(python_pars, args, args_size * sizeof(PyObject *));
-            memcpy(python_pars + args_size, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_overall_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            return function->m_c_code(tstate, function, python_pars);
-        } else {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_overall_count);
-            memset(python_pars, 0, function->m_args_overall_count * sizeof(PyObject *));
-
-            if (parseArgumentsPos(tstate, function, python_pars, args, args_size)) {
-                return function->m_c_code(tstate, function, python_pars);
-            } else {
-                return NULL;
-            }
-        }
+        return Nuitka_CallFunctionVectorcall(tstate, function, &PyTuple_GET_ITEM(tuple_args, 0),
+                                             PyTuple_GET_SIZE(tuple_args), NULL, 0);
     } else {
         return Nuitka_CallFunctionPosArgsKwArgs(tstate, function, &PyTuple_GET_ITEM(tuple_args, 0),
                                                 PyTuple_GET_SIZE(tuple_args), kw);

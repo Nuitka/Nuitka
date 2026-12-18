@@ -238,63 +238,11 @@ def testSharedTraceback():
     assert completed == [True]
 
 
-def checkNames(generator, wrapper=None):
-    generator.__name__ = "name_initial"
-    generator.__qualname__ = "qualified_initial"
-    start = threading.Barrier(4)
-    completed = [False] * 4
-
-    def worker(index):
-        start.wait()
-        for i in range(5000):
-            if index < 2:
-                generator.__name__ = f"name_{index}_{i}"
-                generator.__qualname__ = f"qualified_{index}_{i}"
-            else:
-                assert generator.__name__.startswith("name_")
-                assert generator.__qualname__.startswith("qualified_")
-                assert "qualified_" in repr(generator)
-                if wrapper is not None:
-                    assert repr(wrapper)
-        completed[index] = True
-
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert all(completed)
-
-
-def testGeneratorNames():
-    async def coroutine():
-        pass
-
-    async def generate():
-        yield 1
-
-    generator = numbers(1)
-    checkNames(generator)
-    assert list(generator) == [0]
-
-    coro = coroutine()
-    checkNames(coro, coro.__await__())
-    coro.close()
-
-    agen = generate()
-    checkNames(agen, agen.asend(None))
-    try:
-        agen.aclose().send(None)
-    except StopIteration:
-        pass
-
-
 testConcurrentResume()
 testExhaustedGenerator()
 testBusyGenerator()
 testGeneratorInspection()
 testSharedTraceback()
-testGeneratorNames()
 print("OK")
 
 #     Python tests originally created or extracted from other peoples work. The

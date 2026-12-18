@@ -10,6 +10,7 @@
 // This file is included from another C file, help IDEs to still parse it on
 // its own.
 #ifdef __IDE_ONLY__
+#include "nuitka/compiled_types_common.h"
 #include "nuitka/prelude.h"
 
 #include "nuitka/freelists.h"
@@ -63,9 +64,18 @@ static PyObject *Nuitka_Method_reduce(PyObject *self, PyObject *unused) {
     SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "can't pickle instancemethod objects");
     return NULL;
 #else
+    if (unlikely(method->m_object == NULL)) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_TypeError,
+                                                     "cannot pickle unbound compiled_method objects");
+        return NULL;
+    }
+
     PyObject *result = MAKE_TUPLE_EMPTY(tstate, 2);
     PyTuple_SET_ITEM(result, 0, LOOKUP_BUILTIN1(tstate, const_str_plain_getattr));
-    PyObject *arg_tuple = MAKE_TUPLE2(tstate, method->m_object, method->m_function->m_name);
+    PyObject *arg_tuple = MAKE_TUPLE_EMPTY(tstate, 2);
+    PyTuple_SET_ITEM0(arg_tuple, 0, method->m_object);
+    PyTuple_SET_ITEM(arg_tuple, 1,
+                     Nuitka_CompiledObject_GetNameRef((PyObject *)method->m_function, &method->m_function->m_name));
     PyTuple_SET_ITEM(result, 1, arg_tuple);
 
     CHECK_OBJECT_DEEP(result);
@@ -161,11 +171,7 @@ static PyObject *Nuitka_Method_tp_vectorcall(PyObject *self, PyObject *const *st
 
     if (method->m_object == NULL) {
         if (unlikely(nargs < 1)) {
-            PyErr_Format(
-                PyExc_TypeError,
-                "unbound compiled_method %s%s must be called with %s instance as first argument (got nothing instead)",
-                GET_CALLABLE_NAME((PyObject *)method->m_function), GET_CALLABLE_DESC((PyObject *)method->m_function),
-                GET_CLASS_NAME(method->m_class));
+            Nuitka_Method_SetUnboundError(tstate, method, NULL);
             return NULL;
         } else {
             PyObject *self_arg = stack[0];
@@ -176,12 +182,7 @@ static PyObject *Nuitka_Method_tp_vectorcall(PyObject *self, PyObject *const *st
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, self_arg));
+                Nuitka_Method_SetUnboundError(tstate, method, self_arg);
 
                 return NULL;
             }
@@ -269,11 +270,7 @@ static PyObject *Nuitka_Method_tp_call(PyObject *self, PyObject *args, PyObject 
 
     if (method->m_object == NULL) {
         if (unlikely(arg_count < 1)) {
-            PyErr_Format(
-                PyExc_TypeError,
-                "unbound compiled_method %s%s must be called with %s instance as first argument (got nothing instead)",
-                GET_CALLABLE_NAME((PyObject *)method->m_function), GET_CALLABLE_DESC((PyObject *)method->m_function),
-                GET_CLASS_NAME(method->m_class));
+            Nuitka_Method_SetUnboundError(tstate, method, NULL);
             return NULL;
         } else {
             PyObject *self_arg = PyTuple_GET_ITEM(args, 0);
@@ -284,12 +281,7 @@ static PyObject *Nuitka_Method_tp_call(PyObject *self, PyObject *args, PyObject 
             if (unlikely(result < 0)) {
                 return NULL;
             } else if (unlikely(result == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, self_arg));
+                Nuitka_Method_SetUnboundError(tstate, method, self_arg);
 
                 return NULL;
             }
@@ -373,12 +365,10 @@ static PyObject *Nuitka_Method_tp_repr(PyObject *self) {
         return PyString_FromFormat("<unbound compiled_method %s.%s>", GET_CLASS_NAME(method->m_class),
                                    Nuitka_String_AsString(method->m_function->m_name));
 #else
-        return PyUnicode_FromFormat("<compiled_function %s at %p>", Nuitka_String_AsString(method->m_function->m_name),
-                                    method->m_function);
+        return Nuitka_CompiledObject_FormatRepr((PyObject *)method->m_function, &method->m_function->m_name,
+                                                "<compiled_function %U at %p>", (PyObject *)method->m_function);
 #endif
     } else {
-        // Note: CPython uses repr of the object, although a comment despises
-        // it, we do it for compatibility.
         PyObject *object_repr = PyObject_Repr(method->m_object);
 
         if (object_repr == NULL) {
@@ -403,7 +393,8 @@ static PyObject *Nuitka_Method_tp_repr(PyObject *self) {
                                      Nuitka_String_AsString_Unchecked(object_repr));
 #else
         PyObject *result =
-            PyUnicode_FromFormat("<bound compiled_method %U of %U>", method->m_function->m_qualname, object_repr);
+            Nuitka_CompiledObject_FormatRepr((PyObject *)method->m_function, &method->m_function->m_qualname,
+                                             "<bound compiled_method %U of %U>", object_repr);
 #endif
 
         Py_DECREF(object_repr);
@@ -681,11 +672,7 @@ PyObject *Nuitka_Method_New(struct Nuitka_FunctionObject *function, PyObject *ob
 
     allocateFromFreeListFixed(free_list_methods, struct Nuitka_MethodObject, Nuitka_Method_Type);
 
-    if (unlikely(result == NULL)) {
-        PyErr_Format(PyExc_RuntimeError, "cannot create method %s", Nuitka_String_AsString(function->m_name));
-
-        return NULL;
-    }
+    assert(result != NULL);
 
     Py_INCREF(function);
     result->m_function = function;

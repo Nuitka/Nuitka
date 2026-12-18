@@ -286,6 +286,12 @@ def test_nested_functions():
     print("called nested with default args", pickled_obj2())
     print("called nested with closure values", pickled_obj3())
 
+    nested2.__defaults__ = ()
+    restored = dill.loads(dill.dumps(nested2))
+    assert restored is not nested2
+    assert restored.__defaults__ == ()
+    assert restored(1, 2) == 1
+
     print("out")
 
 

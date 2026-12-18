@@ -147,7 +147,7 @@ static PyObject *Nuitka_Generator_tp_repr(PyObject *self) {
 #elif PYTHON_VERSION < 0x350
     return Nuitka_String_FromFormat("<compiled_generator object %U at %p>", generator->m_name, generator);
 #else
-    return Nuitka_Generator_FormatRepr(self, &generator->m_qualname, "<compiled_generator object %U at %p>", self);
+    return Nuitka_CompiledObject_FormatRepr(self, &generator->m_qualname, "<compiled_generator object %U at %p>", self);
 #endif
 }
 
@@ -1803,23 +1803,24 @@ static Py_hash_t Nuitka_Generator_tp_hash(PyObject *self) {
 
 static PyObject *Nuitka_Generator_get_name(PyObject *self, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &generator->m_name);
+    return Nuitka_CompiledObject_GetNameRef(self, &generator->m_name);
 }
 
 #if PYTHON_VERSION >= 0x350
 static int Nuitka_Generator_set_name(PyObject *self, PyObject *value, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    return Nuitka_Generator_SetName(self, &generator->m_name, value, "__name__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &generator->m_name, value, "__name__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Generator_get_qualname(PyObject *self, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &generator->m_qualname);
+    return Nuitka_CompiledObject_GetNameRef(self, &generator->m_qualname);
 }
 
 static int Nuitka_Generator_set_qualname(PyObject *self, PyObject *value, void *data) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
-    return Nuitka_Generator_SetName(self, &generator->m_qualname, value, "__qualname__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &generator->m_qualname, value,
+                                         "__qualname__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Generator_get_yield_from(PyObject *self, void *data) {

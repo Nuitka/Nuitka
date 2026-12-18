@@ -1,12 +1,13 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Exercise shared closure variables through both Python and compiled cell access."""
+"""Exercise concurrent access to closures, methods, defaults and mutable names."""
 
 import gc
 import sys
 import threading
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 
 
 def makeAccessors():
@@ -167,9 +168,114 @@ def testBoundMethods():
     assert all(method() is instance for method in methods)
 
 
+def testSharedNames():
+    class Owner:
+        def method(self, required):
+            return required
+
+    def numbers():
+        yield 0
+
+    async def coroutine():
+        pass
+
+    async def generate():
+        yield 1
+
+    method = Owner().method
+    generator = numbers()
+    coro = coroutine()
+    agen = generate()
+    wrappers = (coro.__await__(), agen.asend(None))
+    owners = (Owner.method, generator, coro, agen)
+
+    def rename(owner):
+        owner.__name__ = name
+        owner.__qualname__ = qualname
+
+    def check(owner):
+        assert owner.__name__ == name
+        assert owner.__qualname__ == qualname
+        assert qualname in repr(owner)
+        if owner is Owner.method:
+            assert qualname in repr(method)
+            assert method.__reduce__()[1][1] == name
+            try:
+                method()
+            except TypeError as error:
+                assert str(error).startswith(qualname + "()")
+            else:
+                raise AssertionError("Missing argument accepted")
+
+    # Free-threaded CPython can crash or deadlock if a name changes during access.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i in range(100):
+            name = f"name_{i}"
+            qualname = f"qualified_{i}"
+            list(pool.map(rename, owners))
+            list(pool.map(check, owners * 4))
+            for wrapper in wrappers:
+                assert repr(wrapper)
+
+    assert list(generator) == [0]
+    for wrapper in wrappers:
+        wrapper.close()
+    try:
+        agen.aclose().send(None)
+    except StopIteration:
+        pass
+
+
+def testSharedDefaults():
+    def target(a, b, c):
+        return a, b, c
+
+    marker = object()
+    target.__defaults__ = (marker, marker)
+    method = target.__get__(marker)
+    start = threading.Barrier(4)
+
+    def worker(index):
+        start.wait()
+        for i in range(500):
+            if index == 0:
+                value = object()
+                target.__defaults__ = (value,) * (2 + i % 2)
+            else:
+                defaults = target.__defaults__
+                assert defaults[-1] is defaults[-2]
+                for a, b, c in (target(marker), target(a=marker), method()):
+                    assert a is marker and b is c
+                try:
+                    a, b, c = target()
+                except TypeError as error:
+                    assert "missing 1 required positional argument: 'a'" in str(error)
+                else:
+                    assert a is b is c
+
+                try:
+                    target(1, 2, 3, 4)
+                except TypeError as error:
+                    assert str(error).endswith(
+                        (
+                            "takes from 0 to 3 positional arguments but 4 were given",
+                            "takes from 1 to 3 positional arguments but 4 were given",
+                        )
+                    )
+                else:
+                    raise AssertionError("Too many arguments accepted")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(worker, range(4)))
+
+
 testSharedCell()
 testEmptyCellRelease()
 testBoundMethods()
+testSharedNames()
+# CPython 3.13t can replace the defaults tuple during argument binding.
+if sys.version_info >= (3, 14) or sys._is_gil_enabled():
+    testSharedDefaults()
 print("OK")
 
 #     Python tests originally created or extracted from other peoples work. The

@@ -38,17 +38,11 @@ PyObject *CALL_FUNCTION_NO_ARGS(PyThreadState *tstate, PyObject *called) {
         PyObject *result;
 
         if (function->m_args_simple && 0 == function->m_args_positional_count) {
-            result = function->m_c_code(tstate, function, NULL);
-        } else if (function->m_args_simple && 0 + function->m_defaults_given == function->m_args_positional_count) {
-            PyObject **python_pars = &PyTuple_GET_ITEM(function->m_defaults, 0);
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+            result = function->m_c_code(tstate, function, (PyObject **)NULL);
+        } else if (function->m_args_simple && 0 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, NULL, 0);
         } else {
-            result = Nuitka_CallFunctionNoArgs(tstate, function);
+            result = Nuitka_CallFunctionPosArgs(tstate, function, NULL, 0);
         }
 
         Py_LeaveRecursiveCall();
@@ -60,11 +54,7 @@ PyObject *CALL_FUNCTION_NO_ARGS(PyThreadState *tstate, PyObject *called) {
         struct Nuitka_MethodObject *method = (struct Nuitka_MethodObject *)called;
 
         if (method->m_object == NULL) {
-            PyErr_Format(
-                PyExc_TypeError,
-                "unbound compiled_method %s%s must be called with %s instance as first argument (got nothing instead)",
-                GET_CALLABLE_NAME((PyObject *)method->m_function), GET_CALLABLE_DESC((PyObject *)method->m_function),
-                GET_CLASS_NAME(method->m_class));
+            Nuitka_Method_SetUnboundError(tstate, method, NULL);
             return NULL;
         } else {
             if (unlikely(Py_EnterRecursiveCall((char *)" while calling a Python object"))) {
@@ -82,23 +72,10 @@ PyObject *CALL_FUNCTION_NO_ARGS(PyThreadState *tstate, PyObject *called) {
                 Py_INCREF(method->m_object);
 
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       0 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1 + 0, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 0 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, NULL, 0);
             } else {
-                result = Nuitka_CallMethodFunctionNoArgs(tstate, function, method->m_object);
+                result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, NULL, 0);
             }
 
             Py_LeaveRecursiveCall();
@@ -451,18 +428,8 @@ PyObject *CALL_FUNCTION_WITH_SINGLE_ARG(PyThreadState *tstate, PyObject *called,
         if (function->m_args_simple && 1 == function->m_args_positional_count) {
             Py_INCREF(args[0]);
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 1 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 1 * sizeof(PyObject *));
-            memcpy(python_pars + 1, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 1 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 1);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 1);
         }
@@ -483,12 +450,7 @@ PyObject *CALL_FUNCTION_WITH_SINGLE_ARG(PyThreadState *tstate, PyObject *called,
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -522,22 +484,8 @@ PyObject *CALL_FUNCTION_WITH_SINGLE_ARG(PyThreadState *tstate, PyObject *called,
                 python_pars[1] = args[0];
                 Py_INCREF(args[0]);
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       1 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 1 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 1, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 1 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 1);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 1);
             }
@@ -924,18 +872,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS1(PyThreadState *tstate, PyObject *called, 
         if (function->m_args_simple && 1 == function->m_args_positional_count) {
             Py_INCREF(args[0]);
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 1 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 1 * sizeof(PyObject *));
-            memcpy(python_pars + 1, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 1 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 1);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 1);
         }
@@ -956,12 +894,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS1(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -995,22 +928,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS1(PyThreadState *tstate, PyObject *called, 
                 python_pars[1] = args[0];
                 Py_INCREF(args[0]);
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       1 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 1 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 1, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 1 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 1);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 1);
             }
@@ -1371,18 +1290,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS2(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 2 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 2 * sizeof(PyObject *));
-            memcpy(python_pars + 2, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 2 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 2);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 2);
         }
@@ -1403,12 +1312,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS2(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -1444,22 +1348,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS2(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       2 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 2 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 2, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 2 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 2);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 2);
             }
@@ -1828,18 +1718,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS2(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 2 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 2 * sizeof(PyObject *));
-            memcpy(python_pars + 2, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 2 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 2);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 2);
         }
@@ -1860,12 +1740,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS2(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -1901,22 +1776,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS2(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       2 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 2 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 2, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 2 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 2);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 2);
             }
@@ -2257,18 +2118,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS3(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 3 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 3 * sizeof(PyObject *));
-            memcpy(python_pars + 3, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 3 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 3);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 3);
         }
@@ -2289,12 +2140,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS3(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -2330,22 +2176,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS3(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       3 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 3 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 3, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 3 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 3);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 3);
             }
@@ -2714,18 +2546,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS3(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 3 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 3 * sizeof(PyObject *));
-            memcpy(python_pars + 3, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 3 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 3);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 3);
         }
@@ -2746,12 +2568,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS3(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -2787,22 +2604,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS3(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       3 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 3 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 3, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 3 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 3);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 3);
             }
@@ -3143,18 +2946,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS4(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 4 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 4 * sizeof(PyObject *));
-            memcpy(python_pars + 4, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 4 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 4);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 4);
         }
@@ -3175,12 +2968,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS4(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -3216,22 +3004,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS4(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       4 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 4 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 4, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 4 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 4);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 4);
             }
@@ -3600,18 +3374,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS4(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 4 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 4 * sizeof(PyObject *));
-            memcpy(python_pars + 4, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 4 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 4);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 4);
         }
@@ -3632,12 +3396,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS4(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -3673,22 +3432,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS4(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       4 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 4 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 4, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 4 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 4);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 4);
             }
@@ -4029,18 +3774,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS5(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 5 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 5 * sizeof(PyObject *));
-            memcpy(python_pars + 5, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 5 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 5);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 5);
         }
@@ -4061,12 +3796,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS5(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -4102,22 +3832,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS5(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       5 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 5 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 5, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 5 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 5);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 5);
             }
@@ -4486,18 +4202,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS5(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 5 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 5 * sizeof(PyObject *));
-            memcpy(python_pars + 5, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 5 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 5);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 5);
         }
@@ -4518,12 +4224,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS5(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -4559,22 +4260,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS5(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       5 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 5 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 5, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 5 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 5);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 5);
             }
@@ -4915,18 +4602,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS6(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 6 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 6 * sizeof(PyObject *));
-            memcpy(python_pars + 6, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 6 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 6);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 6);
         }
@@ -4947,12 +4624,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS6(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -4988,22 +4660,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS6(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       6 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 6 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 6, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 6 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 6);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 6);
             }
@@ -5372,18 +5030,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS6(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 6 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 6 * sizeof(PyObject *));
-            memcpy(python_pars + 6, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 6 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 6);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 6);
         }
@@ -5404,12 +5052,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS6(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -5445,22 +5088,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS6(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       6 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 6 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 6, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 6 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 6);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 6);
             }
@@ -5801,18 +5430,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS7(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 7 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 7 * sizeof(PyObject *));
-            memcpy(python_pars + 7, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 7 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 7);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 7);
         }
@@ -5833,12 +5452,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS7(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -5874,22 +5488,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS7(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       7 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 7 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 7, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 7 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 7);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 7);
             }
@@ -6258,18 +5858,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS7(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 7 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 7 * sizeof(PyObject *));
-            memcpy(python_pars + 7, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 7 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 7);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 7);
         }
@@ -6290,12 +5880,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS7(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -6331,22 +5916,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS7(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       7 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 7 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 7, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 7 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 7);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 7);
             }
@@ -6687,18 +6258,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS8(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 8 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 8 * sizeof(PyObject *));
-            memcpy(python_pars + 8, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 8 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 8);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 8);
         }
@@ -6719,12 +6280,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS8(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -6760,22 +6316,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS8(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       8 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 8 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 8, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 8 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 8);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 8);
             }
@@ -7144,18 +6686,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS8(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 8 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 8 * sizeof(PyObject *));
-            memcpy(python_pars + 8, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 8 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 8);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 8);
         }
@@ -7176,12 +6708,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS8(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -7217,22 +6744,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS8(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       8 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 8 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 8, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 8 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 8);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 8);
             }
@@ -7573,18 +7086,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS9(PyThreadState *tstate, PyObject *called, PyOb
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 9 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 9 * sizeof(PyObject *));
-            memcpy(python_pars + 9, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 9 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 9);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 9);
         }
@@ -7605,12 +7108,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS9(PyThreadState *tstate, PyObject *called, PyOb
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -7646,22 +7144,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS9(PyThreadState *tstate, PyObject *called, PyOb
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       9 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 9 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 9, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 9 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 9);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 9);
             }
@@ -8030,18 +7514,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS9(PyThreadState *tstate, PyObject *called, 
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 9 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 9 * sizeof(PyObject *));
-            memcpy(python_pars + 9, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 9 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 9);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 9);
         }
@@ -8062,12 +7536,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS9(PyThreadState *tstate, PyObject *called, 
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -8103,22 +7572,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS9(PyThreadState *tstate, PyObject *called, 
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       9 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 9 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 9, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 9 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 9);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 9);
             }
@@ -8459,18 +7914,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS10(PyThreadState *tstate, PyObject *called, PyO
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 10 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 10 * sizeof(PyObject *));
-            memcpy(python_pars + 10, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 10 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 10);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 10);
         }
@@ -8491,12 +7936,7 @@ PyObject *CALL_FUNCTION_WITH_ARGS10(PyThreadState *tstate, PyObject *called, PyO
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -8532,22 +7972,8 @@ PyObject *CALL_FUNCTION_WITH_ARGS10(PyThreadState *tstate, PyObject *called, PyO
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       10 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 10 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 10, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 10 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 10);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 10);
             }
@@ -8916,18 +8342,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS10(PyThreadState *tstate, PyObject *called,
                 Py_INCREF(args[i]);
             }
             result = function->m_c_code(tstate, function, (PyObject **)args);
-        } else if (function->m_args_simple && 10 + function->m_defaults_given == function->m_args_positional_count) {
-            NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-            memcpy(python_pars, args, 10 * sizeof(PyObject *));
-            memcpy(python_pars + 10, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                   function->m_defaults_given * sizeof(PyObject *));
-
-            for (Py_ssize_t i = 0; i < function->m_args_positional_count; i++) {
-                Py_INCREF(python_pars[i]);
-            }
-
-            result = function->m_c_code(tstate, function, python_pars);
+        } else if (function->m_args_simple && 10 < function->m_args_positional_count) {
+            result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, NULL, args, 10);
         } else {
             result = Nuitka_CallFunctionPosArgs(tstate, function, args, 10);
         }
@@ -8948,12 +8364,7 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS10(PyThreadState *tstate, PyObject *called,
             if (unlikely(res < 0)) {
                 return NULL;
             } else if (unlikely(res == 0)) {
-                PyErr_Format(PyExc_TypeError,
-                             "unbound compiled_method %s%s must be called with %s instance as first argument (got %s "
-                             "instance instead)",
-                             GET_CALLABLE_NAME((PyObject *)method->m_function),
-                             GET_CALLABLE_DESC((PyObject *)method->m_function), GET_CLASS_NAME(method->m_class),
-                             GET_INSTANCE_CLASS_NAME(tstate, (PyObject *)self));
+                Nuitka_Method_SetUnboundError(tstate, method, self);
 
                 return NULL;
             }
@@ -8989,22 +8400,8 @@ PyObject *CALL_FUNCTION_WITH_POS_ARGS10(PyThreadState *tstate, PyObject *called,
                     Py_INCREF(args[i]);
                 }
                 result = function->m_c_code(tstate, function, python_pars);
-            } else if (function->m_args_simple &&
-                       10 + 1 + function->m_defaults_given == function->m_args_positional_count) {
-                NUITKA_DYNAMIC_ARRAY_DECL(python_pars, PyObject *, function->m_args_positional_count);
-
-                python_pars[0] = method->m_object;
-                Py_INCREF(method->m_object);
-
-                memcpy(python_pars + 1, args, 10 * sizeof(PyObject *));
-                memcpy(python_pars + 1 + 10, &PyTuple_GET_ITEM(function->m_defaults, 0),
-                       function->m_defaults_given * sizeof(PyObject *));
-
-                for (Py_ssize_t i = 1; i < function->m_args_overall_count; i++) {
-                    Py_INCREF(python_pars[i]);
-                }
-
-                result = function->m_c_code(tstate, function, python_pars);
+            } else if (function->m_args_simple && 10 + 1 < function->m_args_positional_count) {
+                result = Nuitka_CallSimpleFunctionWithDefaults(tstate, function, method->m_object, args, 10);
             } else {
                 result = Nuitka_CallMethodFunctionPosArgs(tstate, function, method->m_object, args, 10);
             }

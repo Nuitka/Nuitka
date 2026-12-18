@@ -4,9 +4,8 @@
 #ifndef __NUITKA_COMPILED_TYPES_COMMON_H__
 #define __NUITKA_COMPILED_TYPES_COMMON_H__
 
-/* Shared helpers used across the compiled generator/coroutine/asyncgen/frame
- * implementation files. Those are all chained into one compilation unit, and
- * therefore the helpers are "static" to it.
+/* The compiled object implementations share a compilation unit, so these
+ * helpers can be static.
  *
  * This file is included from that compilation unit, and from the individual
  * files on their own, to help IDEs to parse them.
@@ -44,7 +43,7 @@ static inline PyObject *Nuitka_GeneratorStateName(uint8_t state, PyObject *creat
 }
 #endif
 
-static inline PyObject *Nuitka_Generator_GetNameRef(PyObject *self, PyObject *const *field) {
+static inline PyObject *Nuitka_CompiledObject_GetNameRef(PyObject *self, PyObject *const *field) {
     PyObject *result;
     Py_BEGIN_CRITICAL_SECTION(self);
     result = Py_NewRef(*field);
@@ -52,10 +51,9 @@ static inline PyObject *Nuitka_Generator_GetNameRef(PyObject *self, PyObject *co
     return result;
 }
 
-#if PYTHON_VERSION >= 0x350
-static inline int Nuitka_Generator_SetName(PyObject *self, PyObject **field, PyObject *value, char const *error) {
-    if (unlikely(value == NULL || !PyUnicode_Check(value))) {
-        SET_CURRENT_EXCEPTION_TYPE0_STR(PyThreadState_GET(), PyExc_TypeError, error);
+static inline int Nuitka_CompiledObject_SetName(PyObject *self, PyObject **field, PyObject *value, char const *error) {
+    if (unlikely(value == NULL || !Nuitka_String_Check(value))) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(PyThreadState_GET(), PyExc_TypeError, error);
         return -1;
     }
 
@@ -66,21 +64,22 @@ static inline int Nuitka_Generator_SetName(PyObject *self, PyObject **field, PyO
     *field = value;
     Py_END_CRITICAL_SECTION();
 
-    // A str subclass can run a finalizer that renames the generator.
+    // A string subclass can run a finalizer that renames the same object.
     Py_DECREF(old);
     return 0;
 }
 
-static inline PyObject *Nuitka_Generator_FormatRepr(PyObject *owner, PyObject *const *field, char const *format,
-                                                    PyObject *self) {
+#if PYTHON_VERSION >= 0x300
+static inline PyObject *Nuitka_CompiledObject_FormatRepr(PyObject *owner, PyObject *const *field, char const *format,
+                                                         PyObject *argument) {
 #ifdef Py_GIL_DISABLED
-    PyObject *qualname = Nuitka_Generator_GetNameRef(owner, field);
-    PyObject *result = Nuitka_String_FromFormat(format, qualname, self);
-    Py_DECREF(qualname);
+    PyObject *name = Nuitka_CompiledObject_GetNameRef(owner, field);
+    PyObject *result = Nuitka_String_FromFormat(format, name, argument);
+    Py_DECREF(name);
     return result;
 #else
     NUITKA_UNREFERENCED_PARAMETER(owner);
-    return Nuitka_String_FromFormat(format, *field, self);
+    return Nuitka_String_FromFormat(format, *field, argument);
 #endif
 }
 #endif

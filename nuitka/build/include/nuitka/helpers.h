@@ -52,10 +52,8 @@ extern void stopProfiling(void);
 #include "nuitka/helper/sequences.h"
 
 static inline bool Nuitka_Function_Check(PyObject *obj);
-static inline PyObject *Nuitka_Function_GetName(PyObject *obj);
 
 struct Nuitka_FunctionObject;
-extern PyObject *Nuitka_CallFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function);
 extern PyObject *Nuitka_CallFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                             PyObject *const *args, Py_ssize_t args_size);
 

@@ -617,6 +617,47 @@ try:
 except (ValueError, TypeError) as e:
     print("Caught as", repr(e))
 
+
+def testInvalidCallResults():
+    try:
+        from _testcapi import (
+            return_null_without_error,
+            return_result_with_error,
+        )
+    except ImportError:
+        return
+
+    try:
+        raise LookupError("outer")
+    except LookupError as outer:
+        try:
+            return_result_with_error()
+        except SystemError as error:
+            assert isinstance(error.__context__, ValueError)
+            assert error.__context__.__context__ is outer
+            if sys.version_info >= (3, 6):
+                assert error.__cause__ is error.__context__
+                assert error.__suppress_context__
+            else:
+                assert error.__cause__ is None
+                assert not error.__suppress_context__
+        else:
+            raise AssertionError("Result with an exception set accepted")
+
+        try:
+            return_null_without_error()
+        except SystemError as error:
+            assert error.__context__ is outer
+            assert error.__cause__ is None
+            assert not error.__suppress_context__
+        else:
+            raise AssertionError("NULL result without an exception accepted")
+
+
+# CPython debug builds abort the process on invalid C call results.
+if sys.version_info >= (3, 5) and not hasattr(sys, "gettotalrefcount"):
+    testInvalidCallResults()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

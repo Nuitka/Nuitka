@@ -163,10 +163,20 @@ static PyObject *_Nuitka_Err_CreateException(PyThreadState *tstate, PyObject *ex
     }
 
     if (exc != NULL && !PyExceptionInstance_Check(exc)) {
-        PyErr_Format(PyExc_TypeError,
-                     "calling %s should have returned an instance of "
-                     "BaseException, not %s",
-                     GET_CALLABLE_NAME(exception_type), Py_TYPE(exc)->tp_name);
+#if PYTHON_VERSION < 0x300
+        SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError,
+                                            "calling %s should have returned an instance of BaseException, not %s",
+                                            Py_TYPE(exception_type)->tp_name, Py_TYPE(exc)->tp_name);
+#else
+        PyObject *type_repr = PyObject_Repr(exception_type);
+        if (likely(type_repr != NULL)) {
+            PyObject *message =
+                Nuitka_String_FromFormat("calling %U should have returned an instance of BaseException, not %s",
+                                         type_repr, Py_TYPE(exc)->tp_name);
+            Py_DECREF(type_repr);
+            SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
+        }
+#endif
         Py_DECREF(exc);
 
         return NULL;

@@ -1550,19 +1550,29 @@ NUITKA_MAY_BE_UNUSED static inline void ADD_CURRENT_EXCEPTION_CONTEXT(PyThreadSt
 // Our replacement for "PyException_SetCause", consumes a reference.
 NUITKA_MAY_BE_UNUSED static inline void Nuitka_Exception_SetCause(PyObject *self, PyObject *cause) {
     PyBaseExceptionObject *base_self = _Nuitka_PyBaseExceptionObject_cast(self);
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old = base_self->cause;
     base_self->suppress_context = 1;
-    Py_XSETREF(base_self->cause, cause);
+    base_self->cause = cause;
+    Py_END_CRITICAL_SECTION();
+    Py_XDECREF(old);
 }
 
 #endif
 
 NUITKA_MAY_BE_UNUSED static inline void
-SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(PyThreadState *tstate, PyObject *exception_type, char const *value) {
-    SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, exception_type, value);
+SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(PyThreadState *tstate, PyObject *exception_type, PyObject *value) {
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1(tstate, exception_type, value);
 
 #if PYTHON_VERSION >= 0x300
     ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
 #endif
+}
+
+NUITKA_MAY_BE_UNUSED static inline void
+SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(PyThreadState *tstate, PyObject *exception_type, char const *value) {
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, exception_type, Nuitka_String_FromString(value));
 }
 
 #endif

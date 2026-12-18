@@ -505,6 +505,18 @@ extern PyThreadState *_PyThreadState_Current;
 #define Py_MAX(x, y) (((x) > (y)) ? (x) : (y))
 #endif
 
+#ifndef Py_ALWAYS_INLINE
+#if defined(Py_DEBUG)
+#define Py_ALWAYS_INLINE
+#elif defined(__GNUC__) || defined(__clang__)
+#define Py_ALWAYS_INLINE __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define Py_ALWAYS_INLINE __forceinline
+#else
+#define Py_ALWAYS_INLINE
+#endif
+#endif
+
 #ifndef Py_SET_SIZE
 #define Py_SET_SIZE(op, size) ((PyVarObject *)(op))->ob_size = size
 #endif

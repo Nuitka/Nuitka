@@ -3,6 +3,7 @@
 // This file is included from another C file, help IDEs to still parse it on
 // its own.
 #ifdef __IDE_ONLY__
+#include "nuitka/compiled_types_common.h"
 #include "nuitka/prelude.h"
 #endif
 
@@ -242,6 +243,81 @@ PyObject *CALL_METHOD_WITH_POS_ARGS(PyThreadState *tstate, PyObject *source, PyO
     }
 }
 
+void Nuitka_SetCallResultSystemError(PyThreadState *tstate, PyObject *callable, PyObject *result) {
+#if PYTHON_VERSION < 0x350
+    NUITKA_UNREFERENCED_PARAMETER(callable);
+
+    if (result != NULL) {
+        CLEAR_ERROR_OCCURRED(tstate);
+        Py_DECREF(result);
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_SystemError, "result with error set from call");
+    } else {
+        SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_SystemError, "NULL result without error from call");
+    }
+#else
+    struct Nuitka_ExceptionPreservationItem cause = Empty_Nuitka_ExceptionPreservationItem;
+    char const *error;
+
+    if (result != NULL) {
+        FETCH_ERROR_OCCURRED_STATE(tstate, &cause);
+        Py_DECREF(result);
+
+#if PYTHON_VERSION < 0x3c0
+        NORMALIZE_EXCEPTION_STATE(tstate, &cause);
+        if (cause.exception_tb != NULL) {
+            ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(cause.exception_value, cause.exception_tb);
+        }
+#endif
+
+#if PYTHON_VERSION < 0x3a0
+        error = "returned a result with an error set";
+#else
+        error = "returned a result with an exception set";
+#endif
+    } else {
+#if PYTHON_VERSION < 0x3a0
+        error = "returned NULL without setting an error";
+#else
+        error = "returned NULL without setting an exception";
+#endif
+    }
+
+    PyObject *message;
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION < 0x3e0
+    // CPython 3.13t can replace a native function's name while its repr or a bound method's repr reads it.
+    if (PyFunction_Check(callable) || PyMethod_Check(callable)) {
+        message = Nuitka_String_FromFormat("%s %s", Py_TYPE(callable)->tp_name, error);
+    } else
+#endif
+    {
+        message = Nuitka_String_FromFormat("%R %s", callable, error);
+    }
+
+    if (likely(message != NULL)) {
+        SET_CURRENT_EXCEPTION_TYPE0_VALUE1(tstate, PyExc_SystemError, message);
+        if (cause.exception_value == NULL) {
+            ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
+        }
+    }
+
+    // CPython also chains the original error if the callable's repr raises.
+    if (cause.exception_value != NULL) {
+        struct Nuitka_ExceptionPreservationItem exception_state;
+        FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
+#if PYTHON_VERSION < 0x3c0
+        NORMALIZE_EXCEPTION_STATE(tstate, &exception_state);
+#endif
+#if PYTHON_VERSION >= 0x360
+        Nuitka_Exception_SetCause(exception_state.exception_value, Py_NewRef(cause.exception_value));
+#endif
+        Nuitka_Exception_SetContext(exception_state.exception_value, cause.exception_value);
+        RELEASE_ERROR_OCCURRED_STATE(&cause);
+        RESTORE_ERROR_OCCURRED_STATE(tstate, &exception_state);
+    }
+#endif
+}
+
+#if PYTHON_VERSION < 0x300
 static char const *_getStringAsCstrOrFallback(PyObject *name_obj, char const *fallback) {
     if (likely(name_obj != NULL)) {
         PyThreadState *tstate = PyThreadState_GET();
@@ -263,45 +339,7 @@ static char const *_getStringAsCstrOrFallback(PyObject *name_obj, char const *fa
 
     return fallback;
 }
-
-char const *GET_CALLABLE_NAME(PyObject *obj) {
-    if (Nuitka_Function_Check(obj)) {
-        return _getStringAsCstrOrFallback(Nuitka_Function_GetName(obj), Py_TYPE(obj)->tp_name);
-    } else if (PyMethod_Check(obj)) {
-        return GET_CALLABLE_NAME(PyMethod_GET_FUNCTION(obj));
-    } else if (PyFunction_Check(obj)) {
-        return _getStringAsCstrOrFallback(((PyFunctionObject *)obj)->func_name, Py_TYPE(obj)->tp_name);
-    }
-#if PYTHON_VERSION < 0x300
-    else if (PyInstance_Check(obj)) {
-        return _getStringAsCstrOrFallback(((PyInstanceObject *)obj)->in_class->cl_name, Py_TYPE(obj)->tp_name);
-    } else if (PyClass_Check(obj)) {
-        return _getStringAsCstrOrFallback(((PyClassObject *)obj)->cl_name, Py_TYPE(obj)->tp_name);
-    }
 #endif
-    else if (PyCFunction_Check(obj)) {
-        return ((PyCFunctionObject *)obj)->m_ml->ml_name;
-    } else {
-        return Py_TYPE(obj)->tp_name;
-    }
-}
-
-char const *GET_CALLABLE_DESC(PyObject *obj) {
-    if (Nuitka_Function_Check(obj) || Nuitka_Generator_Check(obj) || PyMethod_Check(obj) || PyFunction_Check(obj) ||
-        PyCFunction_Check(obj)) {
-        return "()";
-    }
-#if PYTHON_VERSION < 0x300
-    else if (PyClass_Check(obj)) {
-        return " constructor";
-    } else if (PyInstance_Check(obj)) {
-        return " instance";
-    }
-#endif
-    else {
-        return " object";
-    }
-}
 
 char const *GET_CLASS_NAME(PyObject *class_object) {
     if (class_object == NULL) {
@@ -321,21 +359,40 @@ char const *GET_CLASS_NAME(PyObject *class_object) {
     }
 }
 
-char const *GET_INSTANCE_CLASS_NAME(PyThreadState *tstate, PyObject *instance) {
-    PyObject *class_object = LOOKUP_ATTRIBUTE(tstate, instance, const_str_plain___class__);
-
-    if (class_object == NULL) {
-        CLEAR_ERROR_OCCURRED(tstate);
-
-        class_object = (PyObject *)Py_TYPE(instance);
-        Py_INCREF(class_object);
+void Nuitka_Method_SetUnboundError(PyThreadState *tstate, struct Nuitka_MethodObject *method, PyObject *instance) {
+    PyObject *instance_class = NULL;
+    if (instance != NULL) {
+        instance_class = LOOKUP_ATTRIBUTE(tstate, instance, const_str_plain___class__);
+        if (instance_class == NULL) {
+            CLEAR_ERROR_OCCURRED(tstate);
+            instance_class = Py_NewRef((PyObject *)Py_TYPE(instance));
+        }
     }
 
-    char const *result = GET_CLASS_NAME(class_object);
+    PyObject *name = Nuitka_CompiledObject_GetNameRef((PyObject *)method->m_function, &method->m_function->m_name);
+    char const *class_name = GET_CLASS_NAME(method->m_class);
+    char const *actual_name;
+    char const *suffix;
 
-    Py_DECREF(class_object);
+    if (instance_class == NULL) {
+        actual_name = "nothing";
+        suffix = "";
+    } else {
+        actual_name = GET_CLASS_NAME(instance_class);
+        suffix = " instance";
+    }
 
-    return result;
+    PyObject *message = Nuitka_String_FromFormat(
+#if PYTHON_VERSION < 0x300
+        "unbound compiled_method %s() must be called with %s instance as first argument (got %s%s instead)",
+        Nuitka_String_AsString(name),
+#else
+        "unbound compiled_method %U() must be called with %s instance as first argument (got %s%s instead)", name,
+#endif
+        class_name, actual_name, suffix);
+    Py_DECREF(name);
+    Py_XDECREF(instance_class);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_TypeError, message);
 }
 
 static PyObject *_getTypeAbstractMethods(PyThreadState *tstate, PyTypeObject *type) {

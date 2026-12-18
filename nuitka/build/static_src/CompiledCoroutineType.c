@@ -45,7 +45,7 @@ static PyObject *Nuitka_Coroutine_get_name(PyObject *self, void *data) {
     CHECK_OBJECT(self);
 
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &coroutine->m_name);
+    return Nuitka_CompiledObject_GetNameRef(self, &coroutine->m_name);
 }
 
 static int Nuitka_Coroutine_set_name(PyObject *self, PyObject *value, void *data) {
@@ -53,14 +53,14 @@ static int Nuitka_Coroutine_set_name(PyObject *self, PyObject *value, void *data
     CHECK_OBJECT_X(value);
 
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
-    return Nuitka_Generator_SetName(self, &coroutine->m_name, value, "__name__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &coroutine->m_name, value, "__name__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Coroutine_get_qualname(PyObject *self, void *data) {
     CHECK_OBJECT(self);
 
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &coroutine->m_qualname);
+    return Nuitka_CompiledObject_GetNameRef(self, &coroutine->m_qualname);
 }
 
 static int Nuitka_Coroutine_set_qualname(PyObject *self, PyObject *value, void *data) {
@@ -68,7 +68,8 @@ static int Nuitka_Coroutine_set_qualname(PyObject *self, PyObject *value, void *
     CHECK_OBJECT_X(value);
 
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
-    return Nuitka_Generator_SetName(self, &coroutine->m_qualname, value, "__qualname__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &coroutine->m_qualname, value,
+                                         "__qualname__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Coroutine_get_cr_await(PyObject *self, void *data) {
@@ -379,7 +380,7 @@ static void Nuitka_Coroutine_SetReuseError(PyThreadState *tstate, struct Nuitka_
     NUITKA_UNREFERENCED_PARAMETER(coroutine);
     SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(tstate, PyExc_RuntimeError, "cannot reuse already awaited coroutine");
 #else
-    PyObject *qualname = Nuitka_Generator_GetNameRef((PyObject *)coroutine, &coroutine->m_qualname);
+    PyObject *qualname = Nuitka_CompiledObject_GetNameRef((PyObject *)coroutine, &coroutine->m_qualname);
     PyObject *message = Nuitka_String_FromFormat("cannot reuse already awaited compiled_coroutine %U", qualname);
     Py_DECREF(qualname);
     if (message != NULL) {
@@ -959,7 +960,7 @@ static PyObject *Nuitka_Coroutine_tp_repr(PyObject *self) {
 
     CHECK_OBJECT(self);
 
-    return Nuitka_Generator_FormatRepr(self, &coroutine->m_qualname, "<compiled_coroutine object %U at %p>", self);
+    return Nuitka_CompiledObject_FormatRepr(self, &coroutine->m_qualname, "<compiled_coroutine object %U at %p>", self);
 }
 
 static int Nuitka_Coroutine_tp_traverse(PyObject *self, visitproc visit, void *arg) {
@@ -1321,8 +1322,8 @@ static PyObject *Nuitka_CoroutineWrapper_tp_repr(PyObject *self) {
     CHECK_OBJECT(self);
     CHECK_OBJECT(cw->m_coroutine);
 
-    return Nuitka_Generator_FormatRepr((PyObject *)cw->m_coroutine, &cw->m_coroutine->m_qualname,
-                                       "<compiled_coroutine_wrapper object %U at %p>", self);
+    return Nuitka_CompiledObject_FormatRepr((PyObject *)cw->m_coroutine, &cw->m_coroutine->m_qualname,
+                                            "<compiled_coroutine_wrapper object %U at %p>", self);
 }
 
 static PyMethodDef Nuitka_CoroutineWrapper_methods[] = {

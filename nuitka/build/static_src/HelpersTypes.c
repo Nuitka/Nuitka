@@ -3,6 +3,7 @@
 // This file is included from another C file, help IDEs to still parse it on
 // its own.
 #ifdef __IDE_ONLY__
+#include "nuitka/compiled_types_common.h"
 #include "nuitka/prelude.h"
 #endif
 
@@ -925,13 +926,12 @@ PyObject *MAKE_TYPE_ALIAS(PyObject *name, PyObject *type_params, PyObject *compu
     // only code, so we can use it here.
     ta->name = Py_NewRef(name);
 #if PYTHON_VERSION >= 0x3f0
-    // Since Python 3.15, the qualified name is stored in the type alias
-    // object. Match CPython that takes it from the code object of the
-    // function that computes the value.
     if (Nuitka_Function_Check(compute_value)) {
-        ta->qualname = Py_NewRef(((struct Nuitka_FunctionObject *)compute_value)->m_qualname);
+        ta->qualname = Nuitka_CompiledObject_GetNameRef(compute_value,
+                                                        &((struct Nuitka_FunctionObject *)compute_value)->m_qualname);
     } else if (PyFunction_Check(compute_value)) {
-        ta->qualname = Py_NewRef(((PyFunctionObject *)compute_value)->func_qualname);
+        ta->qualname =
+            Nuitka_CompiledObject_GetNameRef(compute_value, &((PyFunctionObject *)compute_value)->func_qualname);
     } else {
         ta->qualname = Py_NewRef(name);
     }

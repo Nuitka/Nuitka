@@ -18,10 +18,9 @@
 extern PyObject *callPythonFunction(PyObject *func, PyObject *const *args, int count);
 #endif
 
-extern char const *GET_CALLABLE_NAME(PyObject *obj);
-extern char const *GET_CALLABLE_DESC(PyObject *obj);
+extern void Nuitka_SetCallResultSystemError(PyThreadState *tstate, PyObject *callable, PyObject *result);
+
 extern char const *GET_CLASS_NAME(PyObject *class_object);
-extern char const *GET_INSTANCE_CLASS_NAME(PyThreadState *tstate, PyObject *instance);
 
 NUITKA_MAY_BE_UNUSED static inline bool Nuitka_PyCheckCallable(PyObject *obj) {
     CHECK_OBJECT(obj);
@@ -37,35 +36,12 @@ NUITKA_MAY_BE_UNUSED static inline bool Nuitka_PyCheckCallable(PyObject *obj) {
 
 NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_CheckFunctionResult(PyThreadState *tstate, PyObject *callable,
                                                                         PyObject *result) {
-    if (result == NULL) {
-        if (unlikely(!HAS_ERROR_OCCURRED(tstate))) {
-#if PYTHON_VERSION < 0x3b0
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_SystemError, "NULL result without error from call");
-#else
-            PyErr_Format(PyExc_SystemError, "%R returned NULL without setting an exception", callable);
-#endif
-        }
-
+    if (unlikely((result == NULL) != HAS_ERROR_OCCURRED(tstate))) {
+        Nuitka_SetCallResultSystemError(tstate, callable, result);
         return NULL;
-    } else {
-        // Some buggy C functions do this, and Nuitka inner workings can get
-        // upset from it.
-        if (unlikely(DROP_ERROR_OCCURRED(tstate))) {
-            Py_DECREF(result);
-
-#if PYTHON_VERSION < 0x3a0
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_SystemError, "result with error set from call");
-#elif PYTHON_VERSION < 0x3b0
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_SystemError, "result with exception set from call");
-#else
-            SET_CURRENT_EXCEPTION_TYPE0_FORMAT1(PyExc_SystemError, "%s() returned a result with an exception set",
-                                                GET_CALLABLE_NAME(callable));
-#endif
-            return NULL;
-        }
-
-        return result;
     }
+
+    return result;
 }
 
 NUITKA_MAY_BE_UNUSED static PyObject *CALL_FUNCTION(PyThreadState *tstate, PyObject *function_object,

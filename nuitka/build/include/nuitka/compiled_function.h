@@ -44,9 +44,8 @@ struct Nuitka_FunctionObject {
     PyObject *m_dict;
     PyObject *m_weakrefs;
 
-    // Tuple of positional defaults (__defaults__).
+    // Tuple of positional defaults (__defaults__), or Py_None.
     PyObject *m_defaults;
-    Py_ssize_t m_defaults_given;
 
 #if PYTHON_VERSION >= 0x300
     // Dict of keyword-only defaults (__kwdefaults__), or NULL.
@@ -115,9 +114,48 @@ extern PyObject *Nuitka_Function_ExtractCodeObjectDescription(PyThreadState *tst
 
 static inline bool Nuitka_Function_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Function_Type; }
 
-static inline PyObject *Nuitka_Function_GetName(PyObject *obj) { return ((struct Nuitka_FunctionObject *)obj)->m_name; }
+PyObject *Nuitka_CallLargeFunctionWithDefaults(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                               PyObject *obj, PyObject *const *args, Py_ssize_t args_size);
 
-PyObject *Nuitka_CallFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function);
+PyObject *Nuitka_CallFunctionWithDefaults(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                          PyObject **python_pars, Py_ssize_t given);
+
+// MSVC reports C4789 after inlining even when the small array is unreachable.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4789)
+#endif
+static inline Py_ssize_t Nuitka_CopyPositionalArgs(PyObject **python_pars, PyObject *obj, PyObject *const *args,
+                                                   Py_ssize_t args_size) {
+    Py_ssize_t offset = obj != NULL;
+    if (obj != NULL) {
+        python_pars[0] = Py_NewRef(obj);
+    }
+
+    for (Py_ssize_t i = 0; i < args_size; i++) {
+        python_pars[i + offset] = Py_NewRef(args[i]);
+    }
+
+    return args_size + offset;
+}
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
+static inline Py_ALWAYS_INLINE PyObject *
+Nuitka_CallSimpleFunctionWithDefaults(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
+                                      PyObject *obj, PyObject *const *args, Py_ssize_t args_size) {
+    assert(function->m_args_simple);
+    assert(args_size + (obj != NULL) <= function->m_args_positional_count);
+
+    if (unlikely(function->m_args_positional_count > _PY_FASTCALL_SMALL_STACK)) {
+        return Nuitka_CallLargeFunctionWithDefaults(tstate, function, obj, args, args_size);
+    }
+
+    PyObject *python_pars[_PY_FASTCALL_SMALL_STACK];
+    Py_ssize_t given = Nuitka_CopyPositionalArgs(python_pars, obj, args, args_size);
+    return Nuitka_CallFunctionWithDefaults(tstate, function, python_pars, given);
+}
 
 PyObject *Nuitka_CallFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                      PyObject *const *args, Py_ssize_t args_size);
@@ -131,10 +169,14 @@ PyObject *Nuitka_CallFunctionPosArgsKwSplit(PyThreadState *tstate, struct Nuitka
                                             PyObject *const *args, Py_ssize_t args_size, PyObject *const *kw_values,
                                             PyObject *kw_names);
 
-PyObject *Nuitka_CallMethodFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
-                                          PyObject *obj);
 PyObject *Nuitka_CallMethodFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                            PyObject *obj, PyObject *const *args, Py_ssize_t args_size);
+
+static inline PyObject *Nuitka_CallMethodFunctionNoArgs(PyThreadState *tstate,
+                                                        struct Nuitka_FunctionObject const *function, PyObject *obj) {
+    return Nuitka_CallMethodFunctionPosArgs(tstate, function, obj, NULL, 0);
+}
+
 PyObject *Nuitka_CallMethodFunctionPosArgsKwArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                                  PyObject *obj, PyObject *const *args, Py_ssize_t args_size,
                                                  PyObject *kw);

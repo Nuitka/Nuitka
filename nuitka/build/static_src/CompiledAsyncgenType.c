@@ -46,7 +46,7 @@ static PyObject *Nuitka_Asyncgen_get_name(PyObject *self, void *data) {
     CHECK_OBJECT(self);
 
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &asyncgen->m_name);
+    return Nuitka_CompiledObject_GetNameRef(self, &asyncgen->m_name);
 }
 
 static int Nuitka_Asyncgen_set_name(PyObject *self, PyObject *value, void *data) {
@@ -54,14 +54,14 @@ static int Nuitka_Asyncgen_set_name(PyObject *self, PyObject *value, void *data)
     CHECK_OBJECT_X(value);
 
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
-    return Nuitka_Generator_SetName(self, &asyncgen->m_name, value, "__name__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &asyncgen->m_name, value, "__name__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Asyncgen_get_qualname(PyObject *self, void *data) {
     CHECK_OBJECT(self);
 
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
-    return Nuitka_Generator_GetNameRef(self, &asyncgen->m_qualname);
+    return Nuitka_CompiledObject_GetNameRef(self, &asyncgen->m_qualname);
 }
 
 static int Nuitka_Asyncgen_set_qualname(PyObject *self, PyObject *value, void *data) {
@@ -69,7 +69,8 @@ static int Nuitka_Asyncgen_set_qualname(PyObject *self, PyObject *value, void *d
     CHECK_OBJECT_X(value);
 
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
-    return Nuitka_Generator_SetName(self, &asyncgen->m_qualname, value, "__qualname__ must be set to a string object");
+    return Nuitka_CompiledObject_SetName(self, &asyncgen->m_qualname, value,
+                                         "__qualname__ must be set to a string object");
 }
 
 static PyObject *Nuitka_Asyncgen_get_ag_await(PyObject *self, void *data) {
@@ -854,7 +855,8 @@ static PyObject *Nuitka_Asyncgen_tp_repr(PyObject *self) {
 
     CHECK_OBJECT(self);
 
-    return Nuitka_Generator_FormatRepr(self, &asyncgen->m_qualname, "<compiled_async_generator object %U at %p>", self);
+    return Nuitka_CompiledObject_FormatRepr(self, &asyncgen->m_qualname, "<compiled_async_generator object %U at %p>",
+                                            self);
 }
 
 static int Nuitka_Asyncgen_tp_traverse(PyObject *self, visitproc visit, void *arg) {
@@ -1494,8 +1496,8 @@ static PyObject *Nuitka_AsyncgenAsend_close(PyObject *self, PyObject *args) {
 static PyObject *Nuitka_AsyncgenAsend_tp_repr(PyObject *self) {
     struct Nuitka_AsyncgenAsendObject *asyncgen_asend = (struct Nuitka_AsyncgenAsendObject *)self;
 
-    return Nuitka_Generator_FormatRepr((PyObject *)asyncgen_asend->m_gen, &asyncgen_asend->m_gen->m_qualname,
-                                       "<compiled_async_generator_asend of %U at %p>", self);
+    return Nuitka_CompiledObject_FormatRepr((PyObject *)asyncgen_asend->m_gen, &asyncgen_asend->m_gen->m_qualname,
+                                            "<compiled_async_generator_asend of %U at %p>", self);
 }
 
 static PyMethodDef Nuitka_AsyncgenAsend_methods[] = {
