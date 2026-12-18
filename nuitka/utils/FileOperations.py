@@ -30,6 +30,7 @@ from nuitka.__past__ import (  # pylint: disable=redefined-builtin
     FileNotFoundError,
     PermissionError,
     basestring,
+    fcntl,
     unicode,
 )
 from nuitka.containers.Decisions import makeDecisionClass
@@ -2134,8 +2135,57 @@ def getLinkTarget(filename):
     return is_link, filename
 
 
-# Late import and optional to be there.
-atomicwrites = None
+def _replaceFileAtomicWindows(source_path, dest_path):
+    import ctypes.wintypes
+
+    MoveFileEx = ctypes.windll.kernel32.MoveFileExW
+    MoveFileEx.argtypes = (
+        ctypes.wintypes.LPCWSTR,
+        ctypes.wintypes.LPCWSTR,
+        ctypes.wintypes.DWORD,
+    )
+    MoveFileEx.restype = ctypes.wintypes.BOOL
+
+    MOVEFILE_REPLACE_EXISTING = 0x1
+    MOVEFILE_WRITE_THROUGH = 0x8
+
+    if hasattr(os, "fspath"):
+        source_path = os.fspath(source_path)
+        dest_path = os.fspath(dest_path)
+
+    if hasattr(os, "fsdecode"):
+        source_path = os.fsdecode(source_path)
+        dest_path = os.fsdecode(dest_path)
+    else:
+        if not isinstance(source_path, unicode):
+            source_path = source_path.decode(sys.getfilesystemencoding() or "utf8")
+        if not isinstance(dest_path, unicode):
+            dest_path = dest_path.decode(sys.getfilesystemencoding() or "utf8")
+
+    if not MoveFileEx(
+        source_path,
+        dest_path,
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+    ):
+        raiseWindowsError("Failed to replace file atomically")
+
+
+def _replaceFileAtomicPosix(source_path, dest_path):
+    if python_version >= 0x300:
+        os.replace(source_path, dest_path)
+    else:
+        os.rename(source_path, dest_path)
+
+    directory_fd = os.open(getNormalizedPath(os.path.dirname(dest_path)), os.O_RDONLY)
+    try:
+        # On macOS, 'os.fsync' does not flush the drive cache, but
+        # 'F_FULLFSYNC' does.
+        if fcntl is not None and hasattr(fcntl, "F_FULLFSYNC"):
+            fcntl.fcntl(directory_fd, fcntl.F_FULLFSYNC)
+        else:
+            os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
 
 
 def replaceFileAtomic(source_path, dest_path):
@@ -2145,19 +2195,41 @@ def replaceFileAtomic(source_path, dest_path):
 
     Both paths must reside on the same filesystem for the operation to be
     atomic.
-
-    spellchecker: ignore atomicwrites
     """
 
-    if python_version >= 0x300:
-        os.replace(source_path, dest_path)
+    if isWin32Windows():
+        _replaceFileAtomicWindows(source_path=source_path, dest_path=dest_path)
     else:
-        global atomicwrites  # singleton, pylint: disable=global-statement
+        _replaceFileAtomicPosix(source_path=source_path, dest_path=dest_path)
 
-        if atomicwrites is None:
-            atomicwrites = importFromInlineCopy("atomicwrites", must_exist=True)
 
-        atomicwrites.replace_atomic(source_path, dest_path)
+@contextmanager
+def withAtomicWrite(path):
+    """Open a temporary file, flushing it atomically to 'path' on success.
+
+    Args:
+        path: Destination filename, overwritten if it exists.
+
+    Yields:
+        file: Temporary text file to write to.
+    """
+
+    file_descriptor, temp_path = tempfile.mkstemp(
+        dir=getNormalizedPath(os.path.dirname(path))
+    )
+    os.close(file_descriptor)
+    try:
+        with io.open(temp_path, "w", encoding="utf8") as output_file:
+            yield output_file
+            output_file.flush()
+            os.fsync(output_file.fileno())
+        replaceFileAtomic(source_path=temp_path, dest_path=path)
+    except BaseException:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+        raise
 
 
 def resolveShellPatternToFilenames(pattern):

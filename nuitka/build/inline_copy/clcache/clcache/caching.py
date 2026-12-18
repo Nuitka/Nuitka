@@ -26,12 +26,11 @@ import time
 from collections import defaultdict, namedtuple
 from copy import copy
 from ctypes import windll, wintypes
+from io import open
 from shutil import copyfile, copyfileobj, rmtree
 from tempfile import TemporaryFile
 
-from atomicwrites import atomic_write
-from io import open
-
+from nuitka.utils.FileOperations import withAtomicWrite
 from nuitka.utils.Utils import decoratorRetries
 from nuitka.Tracing import general
 
@@ -295,7 +294,7 @@ class ManifestSection(object):
             )
         )
         ensureDirectoryExists(self.manifestSectionDir)
-        with atomic_write(manifestPath, overwrite=True) as outFile:
+        with withAtomicWrite(manifestPath) as outFile:
             # Converting namedtuple to JSON via OrderedDict preserves key names and keys order
             entries = [e._asdict() for e in manifest.entries()]
             jsonobject = {"entries": entries}
@@ -970,7 +969,7 @@ class PersistentJSONDict(object):
 
     def save(self):
         if self._dirty:
-            with atomic_write(self._fileName, overwrite=True) as f:
+            with withAtomicWrite(self._fileName) as f:
                 json.dump(self._dict, f, sort_keys=True, indent=4)
 
     def __setitem__(self, key, value):
@@ -1885,7 +1884,7 @@ def cleanCacheByAge(cache):
         return
 
     try:
-        with atomic_write(markerFilename, overwrite=True) as markerFile:
+        with withAtomicWrite(markerFilename) as markerFile:
             markerFile.write(str(int(currentTime)))
     except IOError:
         pass

@@ -251,6 +251,11 @@ try:
 except ImportError:
     selectors = None
 
+try:
+    import fcntl  # pylint: disable=unused-import
+except ImportError:
+    fcntl = None
+
 # For PyLint to be happy.
 assert long
 assert unicode

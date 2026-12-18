@@ -10,7 +10,7 @@ scons with mismatching Python major versions. Also a binary distribution
 is enforced, to avoid being cached with wrong inline copies for the
 Python version.
 
-spellchecker: ignore chdir,pythonw,tqdm,distutil,atomicwrites,markupsafe
+spellchecker: ignore chdir,pythonw,tqdm,distutil,markupsafe
 spellchecker: ignore wininst,distclass,Containerfile,orderedset
 """
 
@@ -113,9 +113,6 @@ addInlineCopy("optcomplete")
 addInlineCopy("tqdm")
 
 addInlineCopy("stubgen")
-
-if os.name == "nt" or sys.version_info < (3,) or sdist_mode:
-    addInlineCopy("atomicwrites")
 
 if os.name == "nt" or sdist_mode:
     addInlineCopy("clcache")

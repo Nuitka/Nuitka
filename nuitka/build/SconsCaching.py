@@ -308,8 +308,6 @@ def enableClcache(env, source_dir):
     if sys.version_info < (3, 5):
         return
 
-    # spell-checker: ignore atomicwrites
-    importFromInlineCopy("atomicwrites", must_exist=True)
     importFromInlineCopy("clcache", must_exist=True)
 
     # Avoid importing this in threads, triggers CPython 3.9 importing bugs at least,
