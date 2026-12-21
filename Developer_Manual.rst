@@ -3611,6 +3611,35 @@ These new nodes, present the evaluation of the left value, checking for
 its truth value, and depending on it, to pick it, or use the right
 value.
 
+None-coalescing expressions ``??``
+----------------------------------
+
+Python 3.16 evaluates the operands of ``??`` from left to right and
+returns the first value that is not ``None``. If all operands are
+``None``, the result is ``None``. The operator tests identity, so ``0 ??
+fallback()`` returns ``0`` without calling ``fallback``.
+
+CPython represents ``a() ?? b() ?? c()`` as a single ``BoolOp`` with the
+operator ``Coalesce``. In ``ReformulationBooleanExpressions.py``, Nuitka
+builds an ``ExpressionOutlineBody`` equivalent to the following
+sequence.
+
+.. code:: python
+
+   value = a()
+   if value is not None:
+       return value
+
+   value = b()
+   if value is not None:
+       return value
+
+   return c()
+
+The temporary holds each intermediate result so that selecting it does
+not repeat the call. Each ``return`` exits only the outline and supplies
+the value of the expression.
+
 Simple Calls
 ------------
 

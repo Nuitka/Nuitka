@@ -32,6 +32,8 @@ from nuitka.utils.PrivatePipSpace import (
 from .FileFormatting import _dash_characters, cleanupWindowsNewlines
 
 BLACK_SKIP_LIST = [
+    # Black cannot parse the Python 3.16 ?? operator yet.
+    "tests/basics/CoalesceTest316.py",
     "tests/benchmarks/binary-trees.py",
     "tests/benchmarks/comparisons/GeneratorFunctionVsGeneratorExpression.py",
     "tests/programs/syntax_errors/IndentationErroring.py",

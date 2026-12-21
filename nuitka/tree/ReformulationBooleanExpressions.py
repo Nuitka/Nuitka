@@ -1,18 +1,31 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Reformulation of boolean and/or expressions."""
+"""Reformulation of boolean and None-coalescing expressions."""
 
 from nuitka.nodes.BuiltinTypeNodes import ExpressionBuiltinBool
+from nuitka.nodes.ComparisonNodes import makeComparisonExpression
 from nuitka.nodes.ConditionalNodes import (
     ExpressionConditionalAnd,
     ExpressionConditionalOr,
+    makeStatementConditional,
 )
+from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.OperatorNodesUnary import makeExpressionOperationUnary
+from nuitka.nodes.OutlineNodes import ExpressionOutlineBody
+from nuitka.nodes.ReturnNodes import makeStatementReturn
+from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
+from nuitka.nodes.VariableRefNodes import ExpressionTempVariableRef
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 
-from .TreeHelpers import buildNode, buildNodeList, getKind
+from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
+from .TreeHelpers import (
+    buildNode,
+    buildNodeList,
+    getKind,
+    makeStatementsSequenceFromStatement,
+)
 
 
 def buildBranchCondition(provider, node, source_ref):
@@ -37,6 +50,7 @@ def buildBranchCondition(provider, node, source_ref):
 
     if kind == "BoolOp" and getKind(node.op) in ("And", "Or"):
         return _makeBoolOpNode(
+            provider=provider,
             bool_op=getKind(node.op),
             values=[
                 buildBranchCondition(
@@ -59,17 +73,22 @@ def buildBranchCondition(provider, node, source_ref):
 
 def buildBoolOpNode(provider, node, source_ref):
     return _makeBoolOpNode(
+        provider=provider,
         bool_op=getKind(node.op),
         values=buildNodeList(provider, node.values, source_ref),
         source_ref=source_ref,
     )
 
 
-def _makeBoolOpNode(bool_op, values, source_ref):
+def _makeBoolOpNode(provider, bool_op, values, source_ref):
     if bool_op == "Or":
         return makeOrNode(values=values, source_ref=source_ref)
     elif bool_op == "And":
         return makeAndNode(values=values, source_ref=source_ref)
+    elif bool_op == "Coalesce":
+        return _makeCoalesceNode(
+            provider=provider, values=values, source_ref=source_ref
+        )
     else:
         assert False, bool_op
 
@@ -109,6 +128,61 @@ def makeAndNode(values, source_ref):
     return _makeBooleanChain(
         values=values, source_ref=source_ref, node_class=ExpressionConditionalAnd
     )
+
+
+def _makeCoalesceNode(provider, values, source_ref):
+    outline_body = ExpressionOutlineBody(
+        provider=provider, name="coalesce", source_ref=source_ref
+    )
+    tmp_value = outline_body.allocateTempVariable(
+        temp_scope=None, name="value", temp_type="object"
+    )
+
+    statements = []
+
+    for value in values[:-1]:
+        value_ref = value.getSourceReference()
+
+        statements.append(
+            makeStatementAssignmentVariable(
+                variable=tmp_value, source=value, source_ref=value_ref
+            )
+        )
+        statements.append(
+            makeStatementConditional(
+                condition=makeComparisonExpression(
+                    left=ExpressionTempVariableRef(
+                        variable=tmp_value, source_ref=value_ref
+                    ),
+                    right=makeConstantRefNode(constant=None, source_ref=value_ref),
+                    comparator="IsNot",
+                    source_ref=value_ref,
+                ),
+                yes_branch=makeStatementReturn(
+                    expression=ExpressionTempVariableRef(
+                        variable=tmp_value, source_ref=value_ref
+                    ),
+                    source_ref=value_ref,
+                ),
+                no_branch=None,
+                source_ref=value_ref,
+            )
+        )
+
+    statements.append(makeStatementReturn(expression=values[-1], source_ref=source_ref))
+
+    outline_body.setChildBody(
+        makeStatementsSequenceFromStatement(
+            statement=makeTryFinallyReleaseStatement(
+                provider=outline_body,
+                tried=statements,
+                variables=(tmp_value,),
+                source_ref=source_ref,
+            )
+        )
+    )
+
+    return outline_body
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
