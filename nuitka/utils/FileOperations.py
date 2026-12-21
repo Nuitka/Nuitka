@@ -2715,6 +2715,13 @@ def encodeToFilesystemEncoding(path):
     return path
 
 
+def getFilesystemEncodedSize(value):
+    if str is bytes:
+        return len(encodeToFilesystemEncoding(value))
+    else:
+        return len(os.fsencode(value))
+
+
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
 #     integrates with CPython, but also works on its own.
 #

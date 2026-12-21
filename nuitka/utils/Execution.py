@@ -19,7 +19,11 @@ from nuitka.__past__ import iterItems, selectors, subprocess
 from nuitka.containers.Namedtuples import makeNamedtupleClass
 from nuitka.Tracing import general
 
-from .FileOperations import getExternalUsePath, hasFilenameExtension
+from .FileOperations import (
+    getExternalUsePath,
+    getFilesystemEncodedSize,
+    hasFilenameExtension,
+)
 from .Utils import (
     getArchCommandPrefix,
     isMacOS,
@@ -659,15 +663,27 @@ def splitCommandArguments(command, arguments):
     except (AttributeError, ValueError, OSError):
         arg_max = 262144
 
+    def getArgumentByteSize(value):
+        if isWin32Windows():
+            return len(value)
+
+        # POSIX uses encoded bytes, not the character count used on Win32.
+        return getFilesystemEncodedSize(value)
+
     # The environment counts against the limit too, and leave some slack.
-    budget = arg_max - sum(len(k) + len(v) + 2 for k, v in os.environ.items())
-    budget = max(budget // 2, 32768) - sum(len(part) + 1 for part in command)
+    budget = arg_max - sum(
+        getArgumentByteSize(k) + getArgumentByteSize(v) + 2
+        for k, v in os.environ.items()
+    )
+    budget = max(budget // 2, 32768) - sum(
+        getArgumentByteSize(part) + 1 for part in command
+    )
 
     batches = []
     batch = []
     size = 0
     for argument in arguments:
-        argument_size = len(argument) + 1
+        argument_size = getArgumentByteSize(argument) + 1
         if batch and size + argument_size > budget:
             batches.append(batch)
             batch = []
