@@ -163,7 +163,10 @@ from .ReformulationAssignmentStatements import (
     buildTypeVarNode,
     buildTypeVarTupleNode,
 )
-from .ReformulationBooleanExpressions import buildBoolOpNode
+from .ReformulationBooleanExpressions import (
+    buildBoolOpNode,
+    buildBranchCondition,
+)
 from .ReformulationCallExpressions import buildCallNode
 from .ReformulationClasses import buildClassNode
 from .ReformulationComparisonExpressions import buildComparisonNode
@@ -278,7 +281,7 @@ def buildConditionNode(provider, node, source_ref):
     # into nested conditional statements. spell-checker: ignore orelse
 
     return makeStatementConditional(
-        condition=buildNode(provider, node.test, source_ref),
+        condition=buildBranchCondition(provider, node.test, source_ref),
         yes_branch=buildStatementsNode(
             provider=provider, nodes=node.body, source_ref=source_ref
         ),
@@ -637,7 +640,7 @@ def buildReprNode(provider, node, source_ref):
 
 def buildConditionalExpressionNode(provider, node, source_ref):
     return ExpressionConditional(
-        condition=buildNode(provider, node.test, source_ref),
+        condition=buildBranchCondition(provider, node.test, source_ref),
         expression_yes=buildNode(provider, node.body, source_ref),
         expression_no=buildNode(provider, node.orelse, source_ref),
         source_ref=source_ref,

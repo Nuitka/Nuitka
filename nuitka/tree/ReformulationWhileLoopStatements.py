@@ -7,13 +7,12 @@ from nuitka.nodes.ComparisonNodes import ExpressionComparisonIs
 from nuitka.nodes.ConditionalNodes import makeStatementConditional
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.LoopNodes import StatementLoop, StatementLoopBreak
-from nuitka.nodes.OperatorNodesUnary import ExpressionOperationNot
 from nuitka.nodes.StatementNodes import StatementsSequence
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableRefNodes import ExpressionTempVariableRef
 
+from .ReformulationBooleanExpressions import buildBranchCondition
 from .TreeHelpers import (
-    buildNode,
     buildStatementsNode,
     makeStatementsSequenceFromStatements,
     makeStatementsSequenceWithNone,
@@ -56,14 +55,11 @@ def buildWhileLoopNode(provider, node, source_ref):
     loop_body = makeStatementsSequenceWithNone(
         statements=(
             makeStatementConditional(
-                condition=ExpressionOperationNot(
-                    operand=buildNode(provider, node.test, source_ref),
-                    source_ref=source_ref,
-                ),
-                yes_branch=StatementsSequence(
+                condition=buildBranchCondition(provider, node.test, source_ref),
+                yes_branch=None,
+                no_branch=StatementsSequence(
                     statements=statements, source_ref=source_ref
                 ),
-                no_branch=None,
                 source_ref=source_ref,
             ),
             loop_statements,
