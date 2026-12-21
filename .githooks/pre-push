@@ -15,6 +15,77 @@ fi
 # checked, e.g. Nuitka-Website.
 has_codespell_check=1
 
+nl='
+'
+
+run_chunked() {
+    _files="$1"
+    shift
+
+    # Windows CreateProcess limits command lines to 32767 characters.
+    _max_len=20000
+    _cmd_len=0
+    for _arg in "$@"
+    do
+        _cmd_len=$((_cmd_len + ${#_arg} + 3))
+    done
+
+    _chunk=""
+    _cur_len=$_cmd_len
+    _rc=0
+
+    if [ "${IFS+set}" = "set" ]
+    then
+        _old_ifs="$IFS"
+        _had_ifs=1
+    else
+        _had_ifs=0
+    fi
+
+    IFS="$nl"
+    set -f
+    for _file in $_files
+    do
+        if [ -z "$_file" ]
+        then
+            continue
+        fi
+
+        _arg_len=$((${#_file} + 3))
+        if [ -n "$_chunk" ] && [ $((_cur_len + _arg_len)) -gt $_max_len ]
+        then
+            "$@" $_chunk
+            if [ $? -ne 0 ]; then _rc=1; fi
+            _chunk=""
+            _cur_len=$_cmd_len
+        fi
+
+        if [ -n "$_chunk" ]
+        then
+            _chunk="${_chunk}${nl}${_file}"
+        else
+            _chunk="$_file"
+        fi
+        _cur_len=$((_cur_len + _arg_len))
+    done
+
+    if [ -n "$_chunk" ]
+    then
+        "$@" $_chunk
+        if [ $? -ne 0 ]; then _rc=1; fi
+    fi
+
+    set +f
+    if [ "$_had_ifs" = "1" ]
+    then
+        IFS="$_old_ifs"
+    else
+        unset IFS
+    fi
+
+    return $_rc
+}
+
 has_errors=0
 
 while read local_ref local_oid remote_ref remote_oid
@@ -59,12 +130,22 @@ do
     fi
 
     python_files=""
-    c_j2_files=""
-    py_j2_files=""
+    has_c_j2=0
+    has_py_j2=0
     spell_files=""
     all_files=""
     has_specialize_tool=0
 
+    if [ "${IFS+set}" = "set" ]
+    then
+        old_ifs="$IFS"
+        had_ifs=1
+    else
+        had_ifs=0
+    fi
+
+    IFS="$nl"
+    set -f
     for file in $files
     do
         if ! [ -f "$file" ]
@@ -72,17 +153,17 @@ do
             continue
         fi
 
-        all_files="$all_files $file"
+        all_files="${all_files}${file}${nl}"
 
         case "$file" in
             *.py)
-                python_files="$python_files $file"
+                python_files="${python_files}${file}${nl}"
                 ;;
             *.c.j2)
-                c_j2_files="$c_j2_files $file"
+                has_c_j2=1
                 ;;
             *.py.j2)
-                py_j2_files="$py_j2_files $file"
+                has_py_j2=1
                 ;;
         esac
 
@@ -94,10 +175,17 @@ do
 
         case "$file" in
             *.py | *.scons | *.rst | *.txt | *.j2 | *.md | *.c | *.h)
-                spell_files="$spell_files $file"
+                spell_files="${spell_files}${file}${nl}"
                 ;;
         esac
     done
+    set +f
+    if [ "$had_ifs" = "1" ]
+    then
+        IFS="$old_ifs"
+    else
+        unset IFS
+    fi
 
     if [ -n "$all_files" ]
     then
@@ -105,10 +193,10 @@ do
 
         if [ -f "bin/autoformat-nuitka-source" ]
         then
-            ./bin/autoformat-nuitka-source $OPTIONS $all_files
+            run_chunked "$all_files" ./bin/autoformat-nuitka-source $OPTIONS
             if [ $? -ne 0 ]; then has_errors=1; fi
         else
-            python -m pipenv run python Nuitka-develop/bin/autoformat-nuitka-source $OPTIONS $all_files
+            run_chunked "$all_files" python -m pipenv run python Nuitka-develop/bin/autoformat-nuitka-source $OPTIONS
             if [ $? -ne 0 ]; then has_errors=1; fi
         fi
     fi
@@ -117,10 +205,10 @@ do
     then
         if [ -f "bin/check-nuitka-with-pylint" ]
         then
-            ./bin/check-nuitka-with-pylint --assume-yes-for-downloads $python_files
+            run_chunked "$python_files" ./bin/check-nuitka-with-pylint --assume-yes-for-downloads
             if [ $? -ne 0 ]; then has_errors=1; fi
         else
-            python -m pipenv run python Nuitka-develop/bin/check-nuitka-with-pylint --assume-yes-for-downloads $python_files
+            run_chunked "$python_files" python -m pipenv run python Nuitka-develop/bin/check-nuitka-with-pylint --assume-yes-for-downloads
             if [ $? -ne 0 ]; then has_errors=1; fi
         fi
     fi
@@ -129,48 +217,34 @@ do
     then
         if [ -f "bin/check-nuitka-with-codespell" ]
         then
-            ./bin/check-nuitka-with-codespell --assume-yes-for-downloads $spell_files
+            run_chunked "$spell_files" ./bin/check-nuitka-with-codespell --assume-yes-for-downloads
             if [ $? -ne 0 ]; then has_errors=1; fi
         else
-            python -m pipenv run python Nuitka-develop/bin/check-nuitka-with-codespell --assume-yes-for-downloads $spell_files
+            run_chunked "$spell_files" python -m pipenv run python Nuitka-develop/bin/check-nuitka-with-codespell --assume-yes-for-downloads
             if [ $? -ne 0 ]; then has_errors=1; fi
         fi
     fi
 
-    if [ -n "$c_j2_files" ] || [ "$has_specialize_tool" = "1" ]
+    if [ "$has_c_j2" = "1" ] || [ "$has_specialize_tool" = "1" ]
     then
-        if [ "$has_specialize_tool" = "1" ]
-        then
-            c_args=""
-        else
-            c_args="$c_j2_files"
-        fi
-
         if [ -f "bin/generate-specialized-c-code" ]
         then
-            ./bin/generate-specialized-c-code --check $c_args
+            ./bin/generate-specialized-c-code --check
             if [ $? -ne 0 ]; then has_errors=1; fi
         else
-            python -m pipenv run python Nuitka-develop/bin/generate-specialized-c-code --check $c_args
+            python -m pipenv run python Nuitka-develop/bin/generate-specialized-c-code --check
             if [ $? -ne 0 ]; then has_errors=1; fi
         fi
     fi
 
-    if [ -n "$py_j2_files" ] || [ "$has_specialize_tool" = "1" ]
+    if [ "$has_py_j2" = "1" ] || [ "$has_specialize_tool" = "1" ]
     then
-        if [ "$has_specialize_tool" = "1" ]
-        then
-            py_args=""
-        else
-            py_args="$py_j2_files"
-        fi
-
         if [ -f "bin/generate-specialized-python-code" ]
         then
-            ./bin/generate-specialized-python-code --check $py_args
+            ./bin/generate-specialized-python-code --check
             if [ $? -ne 0 ]; then has_errors=1; fi
         else
-            python -m pipenv run python Nuitka-develop/bin/generate-specialized-python-code --check $py_args
+            python -m pipenv run python Nuitka-develop/bin/generate-specialized-python-code --check
             if [ $? -ne 0 ]; then has_errors=1; fi
         fi
     fi
