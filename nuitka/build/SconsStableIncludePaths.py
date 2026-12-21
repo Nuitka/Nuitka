@@ -56,7 +56,14 @@ def _createIncludeLink(stable_includes_dir, link_name, target_path):
 
 
 def _getIncludeRoots(env):
-    roots = [("nuitka", os.path.dirname(env.nuitka_src))]
+    roots = []
+
+    # The cache directory includes the Nuitka version. Keep it out of compiler
+    # paths without changing which cached headers the compiler reads.
+    if env.adapted_python_header_files_dir:
+        roots.append(("adapted_python", env.adapted_python_header_files_dir))
+
+    roots.append(("nuitka", os.path.dirname(env.nuitka_src)))
 
     if env.python_include_path:
         roots.append(("python", env.python_include_path))
