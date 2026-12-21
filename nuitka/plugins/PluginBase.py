@@ -1683,13 +1683,15 @@ Unwanted import of '%(unwanted)s' that %(problem)s '%(binding_name)s' encountere
             return self._runtime_information_cache[info_name]
 
         keys = []
-        query_codes = ['print("-*-" * 15)']
+        query_codes = ['_result_stdout.write("-*-" * 15 + "\\n")']
 
         for key, value_expression in values:
             keys.append(key)
 
-            query_codes.append("print(repr(%s))" % value_expression)
-            query_codes.append('print("-" * 27)')
+            query_codes.append(
+                '_result_stdout.write(repr(%s) + "\\n")' % value_expression
+            )
+            query_codes.append('_result_stdout.write("-" * 27 + "\\n")')
 
         if type(setup_codes) is str:
             setup_codes = setup_codes.splitlines()
@@ -1703,6 +1705,13 @@ from __future__ import print_function
 from __future__ import absolute_import
 import os,sys
 
+_result_stdout = sys.stdout
+if sys.version_info[0] >= 3:
+    _dummy_file = open(os.devnull, "w", encoding="utf8", errors="ignore")
+else:
+    _dummy_file = open(os.devnull, "w")
+sys.stdout = _dummy_file
+
 try:
 %(setup_codes)s
 except ImportError as e:
@@ -1715,8 +1724,6 @@ else:
     import __builtin__ as builtins
 
 _orig_import = builtins.__import__
-
-_dummy_file = open(os.devnull, "w")
 
 def _import_hook(*args, **kwargs):
     old_stdout = sys.stdout
