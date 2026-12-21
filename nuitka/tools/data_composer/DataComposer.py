@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import sys
+from itertools import islice
 from math import copysign, isinf, isnan
 
 from nuitka.__past__ import BytesIO, frozendict, long, to_byte, unicode, xrange
@@ -79,6 +80,27 @@ def _isAttributeName(value):
     return _match_attribute_names.match(value) or value == ".0"
 
 
+def _getTupleAlphaSuffixLength(values):
+    """Return the length of a trailing sequence of Unicode strings 'a', 'b', ... up to 'z'."""
+    if not values:
+        return 0
+
+    last = values[-1]
+    if type(last) is not unicode or len(last) != 1:
+        return 0
+
+    count = ord(last) - ord("a") + 1
+    if not 1 <= count <= 26 or count > len(values):
+        return 0
+
+    for index in xrange(count - 1):
+        element = values[index - count]
+        if type(element) is not unicode or element != chr(ord("a") + index):
+            return 0
+
+    return count
+
+
 _last_written = None
 
 
@@ -100,11 +122,23 @@ def _writeConstantValue(output, constant_value, blob_spec):
     elif constant_value is False:
         output.write(blob_spec.tag_false)
     elif constant_type is tuple:
-        output.write(blob_spec.tag_tuple + _encodeVariableLength(len(constant_value)))
+        suffix_count = _getTupleAlphaSuffixLength(constant_value)
+        if suffix_count:
+            prefix_count = len(constant_value) - suffix_count
+            output.write(
+                blob_spec.tag_tuple_alpha_suffix
+                + _encodeVariableLength((prefix_count << 5) | suffix_count)
+            )
+            elements = islice(constant_value, prefix_count)
+        else:
+            output.write(
+                blob_spec.tag_tuple + _encodeVariableLength(len(constant_value))
+            )
+            elements = constant_value
 
         _last_written = None
 
-        for element in constant_value:
+        for element in elements:
             _writeConstantValue(output, element, blob_spec)
     elif constant_type is list:
         output.write(blob_spec.tag_list + _encodeVariableLength(len(constant_value)))

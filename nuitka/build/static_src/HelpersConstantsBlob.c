@@ -711,9 +711,28 @@ static unsigned char const *_unpackBlobConstantObjectPrevious(PyThreadState *tst
     return data;
 }
 
+static unsigned char const *_unpackBlobConstantObjectTextSingle(PyThreadState *tstate, void **output,
+                                                                unsigned char const *data) {
+    PyObject *u = _Nuitka_Unicode_ImmortalFromStringAndSize(tstate, (const char *)data, 1, true);
+    data += 1;
+
+    _finalizeUnpackedConstantObject(output, u);
+
+    return data;
+}
+
 static unsigned char const *_unpackBlobConstantObjectTuple(PyThreadState *tstate, void **output,
-                                                           unsigned char const *data) {
-    int size = (int)_unpackVariableLength(&data);
+                                                           unsigned char const *data, unsigned char c) {
+    uint64_t count = _unpackVariableLength(&data);
+    int suffix_count = 0;
+    if (c == NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX) {
+        suffix_count = (int)(count & 31);
+        assert(suffix_count > 0 && suffix_count <= 26);
+        count >>= 5;
+    }
+
+    int prefix_count = (int)count;
+    int size = prefix_count + suffix_count;
 
     PyObject *t;
 
@@ -721,7 +740,13 @@ static unsigned char const *_unpackBlobConstantObjectTuple(PyThreadState *tstate
         t = MAKE_TUPLE_EMPTY(tstate, size);
         CHECK_OBJECT(t);
 
-        data = _unpackBlobConstantsAt(tstate, &PyTuple_GET_ITEM(t, 0), data, size);
+        void *items = &PyTuple_GET_ITEM(t, 0);
+        data = _unpackBlobConstants(tstate, &items, data, prefix_count);
+
+        for (int i = 0; i < suffix_count; i++) {
+            unsigned char letter = (unsigned char)('a' + i);
+            _unpackBlobConstantObjectTextSingle(tstate, &items, &letter);
+        }
 
         CHECK_OBJECTS(&PyTuple_GET_ITEM(t, 0), size);
     } else {
@@ -1046,16 +1071,6 @@ static unsigned char const *_unpackBlobConstantObjectBytesSingle(PyThreadState *
     data += 1;
     _finalizeUnpackedConstantObject(output, b);
 #endif
-
-    return data;
-}
-
-static unsigned char const *_unpackBlobConstantObjectTextSingle(PyThreadState *tstate, void **output,
-                                                                unsigned char const *data) {
-    PyObject *u = _Nuitka_Unicode_ImmortalFromStringAndSize(tstate, (const char *)data, 1, true);
-    data += 1;
-
-    _finalizeUnpackedConstantObject(output, u);
 
     return data;
 }
@@ -1530,8 +1545,9 @@ static unsigned char const *_unpackBlobConstant(PyThreadState *tstate, void **ou
         data = _unpackBlobConstantObjectPrevious(tstate, output, data);
         break;
     }
-    case NUITKA_CONSTANT_BLOB_TAG_TUPLE: {
-        data = _unpackBlobConstantObjectTuple(tstate, output, data);
+    case NUITKA_CONSTANT_BLOB_TAG_TUPLE:
+    case NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX: {
+        data = _unpackBlobConstantObjectTuple(tstate, output, data, c);
         break;
     }
     case NUITKA_CONSTANT_BLOB_TAG_LIST: {

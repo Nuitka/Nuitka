@@ -13,6 +13,7 @@
 #define NUITKA_CONSTANT_BLOB_TAG_TRUE 0x74                             /* 't' */
 #define NUITKA_CONSTANT_BLOB_TAG_FALSE 0x46                            /* 'F' */
 #define NUITKA_CONSTANT_BLOB_TAG_TUPLE 0x54                            /* 'T' */
+#define NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX 0x56               /* 'V' */
 #define NUITKA_CONSTANT_BLOB_TAG_LIST 0x4c                             /* 'L' */
 #define NUITKA_CONSTANT_BLOB_TAG_DICT 0x44                             /* 'D' */
 #define NUITKA_CONSTANT_BLOB_TAG_DICT_UNICODE 0x4e                     /* 'N' */
