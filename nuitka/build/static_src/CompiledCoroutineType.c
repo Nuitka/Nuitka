@@ -1652,7 +1652,7 @@ static void FORMAT_AWAIT_ERROR(PyThreadState *tstate, PyObject *value, int await
 }
 #endif
 
-PyObject *ASYNC_AWAIT(PyThreadState *tstate, PyObject *awaitable, int await_kind) {
+PyObject *ASYNC_AWAIT(PyThreadState *tstate, PyObject *awaitable, Await_Kind await_kind) {
     CHECK_OBJECT(awaitable);
 
 #if _DEBUG_COROUTINE
