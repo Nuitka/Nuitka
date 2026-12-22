@@ -1166,28 +1166,80 @@ int _dowildcard = 0;
 #endif
 
 #ifdef _WIN32
-static void setStdFileHandleNumber(PyThreadState *tstate, DWORD std_handle_id, PyObject *file_handle) {
+static HANDLE getPythonFileHandle(PyThreadState *tstate, PyObject *file_handle, PyObject **msvcrt_module) {
     PyObject *file_no_value = CALL_METHOD_NO_ARGS(tstate, file_handle, const_str_plain_fileno);
 
     if (unlikely(file_no_value == NULL)) {
-        CLEAR_ERROR_OCCURRED(tstate);
-        return;
+        return INVALID_HANDLE_VALUE;
     }
 
-    long file_number = PyLong_AsLong(file_no_value);
+#if defined(__MINGW32__)
+    // MinGW and CPython can use different C runtimes and therefore different
+    // file descriptor tables. Query the one that owns the Python file object.
+    if (*msvcrt_module == NULL) {
+        PyObject *module_name = Nuitka_String_FromString("msvcrt");
+        if (unlikely(module_name == NULL)) {
+            Py_DECREF(file_no_value);
+            return INVALID_HANDLE_VALUE;
+        }
 
+        *msvcrt_module = IMPORT_MODULE1(tstate, module_name);
+        Py_DECREF(module_name);
+
+        if (unlikely(*msvcrt_module == NULL)) {
+            Py_DECREF(file_no_value);
+            return INVALID_HANDLE_VALUE;
+        }
+    }
+
+    PyObject *method_name = Nuitka_String_FromString("get_osfhandle");
+    if (unlikely(method_name == NULL)) {
+        Py_DECREF(file_no_value);
+        return INVALID_HANDLE_VALUE;
+    }
+
+    PyObject *handle_value = CALL_METHOD_WITH_SINGLE_ARG(tstate, *msvcrt_module, method_name, file_no_value);
+    Py_DECREF(method_name);
     Py_DECREF(file_no_value);
 
-    if (unlikely(file_number == -1 && DROP_ERROR_OCCURRED(tstate))) {
+    if (unlikely(handle_value == NULL)) {
+        return INVALID_HANDLE_VALUE;
+    }
+
+    // msvcrt.get_osfhandle uses PyLong_FromVoidPtr; preserve the full HANDLE.
+    HANDLE os_handle = (HANDLE)PyLong_AsVoidPtr(handle_value);
+    Py_DECREF(handle_value);
+
+    return os_handle;
+#else
+    int overflow;
+    long file_number = Nuitka_PyLong_AsLongAndOverflow(file_no_value, &overflow);
+    Py_DECREF(file_no_value);
+
+    if (unlikely(file_number < 0 || overflow != 0)) {
+        return INVALID_HANDLE_VALUE;
+    }
+
+    return (HANDLE)_get_osfhandle((int)file_number);
+#endif
+}
+
+static void setStdFileHandleNumber(PyThreadState *tstate, DWORD std_handle_id, PyObject *file_handle,
+                                   PyObject **msvcrt_module) {
+    if (std_handle_id == STD_INPUT_HANDLE) {
         return;
     }
 
-    if (std_handle_id != STD_INPUT_HANDLE) {
-        HANDLE os_handle = (HANDLE)_get_osfhandle((int)file_number);
+    struct Nuitka_ExceptionPreservationItem saved_exception;
+    FETCH_ERROR_OCCURRED_STATE(tstate, &saved_exception);
 
-        if (os_handle != INVALID_HANDLE_VALUE) {
-            SetStdHandle(std_handle_id, os_handle);
-        }
+    HANDLE os_handle = getPythonFileHandle(tstate, file_handle, msvcrt_module);
+
+    CLEAR_ERROR_OCCURRED(tstate);
+    RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception);
+
+    if (os_handle != INVALID_HANDLE_VALUE && os_handle != NULL && os_handle != (HANDLE)(intptr_t)-2) {
+        SetStdHandle(std_handle_id, os_handle);
     }
 }
 #endif
@@ -1230,32 +1282,32 @@ static bool shallSetStandardHandleToNull(char const *name) {
     return false;
 }
 
-static void setStdinHandle(PyThreadState *tstate, PyObject *stdin_file) {
+static void setStdinHandle(PyThreadState *tstate, PyObject *stdin_file, PyObject **msvcrt_module) {
 
     CHECK_OBJECT(stdin_file);
     Nuitka_SysSetObject("stdin", stdin_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_INPUT_HANDLE, stdin_file);
+    setStdFileHandleNumber(tstate, STD_INPUT_HANDLE, stdin_file, msvcrt_module);
 #endif
 }
 
-static void setStdoutHandle(PyThreadState *tstate, PyObject *stdout_file) {
+static void setStdoutHandle(PyThreadState *tstate, PyObject *stdout_file, PyObject **msvcrt_module) {
     CHECK_OBJECT(stdout_file);
     Nuitka_SysSetObject("stdout", stdout_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_OUTPUT_HANDLE, stdout_file);
+    setStdFileHandleNumber(tstate, STD_OUTPUT_HANDLE, stdout_file, msvcrt_module);
 #endif
 }
 
-static void setStderrHandle(PyThreadState *tstate, PyObject *stderr_file) {
+static void setStderrHandle(PyThreadState *tstate, PyObject *stderr_file, PyObject **msvcrt_module) {
     CHECK_OBJECT(stderr_file);
 
     Nuitka_SysSetObject("stderr", stderr_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_ERROR_HANDLE, stderr_file);
+    setStdFileHandleNumber(tstate, STD_ERROR_HANDLE, stderr_file, msvcrt_module);
 #endif
 }
 
@@ -1290,6 +1342,9 @@ static PyObject *getExpandedTemplatePath(char const *template_path) {
 #endif
 
 static void setInputOutputHandles(PyThreadState *tstate) {
+    // Lazily keep the Python CRT module for this initialization only.
+    PyObject *msvcrt_module = NULL;
+
     // We support disabling the stdout/stderr through options as well as
     // building for GUI on Windows, which has inputs disabled by default, this
     // code repairs that by setting or forcing them to "os.devnull"
@@ -1368,7 +1423,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             Py_Exit(1);
         }
 
-        setStdoutHandle(tstate, stdout_file);
+        setStdoutHandle(tstate, stdout_file, &msvcrt_module);
     }
 #endif
 
@@ -1385,7 +1440,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             Py_Exit(1);
         }
 
-        setStderrHandle(tstate, stderr_file);
+        setStderrHandle(tstate, stderr_file, &msvcrt_module);
     }
 #endif
 #endif
@@ -1407,7 +1462,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stdin_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "r", true, encoding);
             CHECK_OBJECT(stdin_file);
 
-            setStdinHandle(tstate, stdin_file);
+            setStdinHandle(tstate, stdin_file, &msvcrt_module);
         }
 
         NUITKA_PRINT_TRACE("setInputOutputHandles(): Considering stdout.");
@@ -1418,7 +1473,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stdout_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "w", false, encoding);
             CHECK_OBJECT(stdout_file);
 
-            setStdoutHandle(tstate, stdout_file);
+            setStdoutHandle(tstate, stdout_file, &msvcrt_module);
         }
 
         NUITKA_PRINT_TRACE("setInputOutputHandles(): Considering stderr.");
@@ -1429,7 +1484,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stderr_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "w", false, encoding);
             CHECK_OBJECT(stderr_file);
 
-            setStderrHandle(tstate, stderr_file);
+            setStderrHandle(tstate, stderr_file, &msvcrt_module);
         }
 
         Py_DECREF(devnull_filename);
@@ -1437,14 +1492,15 @@ static void setInputOutputHandles(PyThreadState *tstate) {
 
 #if NUITKA_FORCED_STDOUT_NONE_BOOL
     NUITKA_PRINT_TRACE("setInputOutputHandles(): Forcing stdout to None.");
-    setStdoutHandle(tstate, Py_None);
+    setStdoutHandle(tstate, Py_None, &msvcrt_module);
 #endif
 
 #if NUITKA_FORCED_STDERR_NONE_BOOL
     NUITKA_PRINT_TRACE("setInputOutputHandles(): Forcing stderr to None.");
-    setStderrHandle(tstate, Py_None);
+    setStderrHandle(tstate, Py_None, &msvcrt_module);
 #endif
 
+    Py_XDECREF(msvcrt_module);
     Py_XDECREF(encoding);
 }
 
