@@ -250,6 +250,11 @@ extern PyObject *BUILTIN_LEN(PyThreadState *tstate, PyObject *boundary);
 extern PyObject *BUILTIN_ANY(PyThreadState *tstate, PyObject *value);
 extern PyObject *BUILTIN_SUPER2(PyThreadState *tstate, PyDictObject *module_dict, PyObject *type, PyObject *obj);
 extern PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObject *type, PyObject *obj);
+#if PYTHON_VERSION >= 0x300
+extern bool Nuitka_IsSuperCallable(PyObject *value);
+extern PyObject *CALL_SUPER0(PyThreadState *tstate, PyObject *called, PyObject *type, PyObject *obj);
+extern PyObject *CALL_SUPER0_ERROR(PyThreadState *tstate, PyObject *error_message);
+#endif
 extern PyObject *BUILTIN_ALL(PyThreadState *tstate, PyObject *value);
 extern PyObject *BUILTIN_GETATTR(PyThreadState *tstate, PyObject *obj, PyObject *attribute, PyObject *default_value);
 extern PyObject *BUILTIN_SETATTR(PyObject *obj, PyObject *attribute, PyObject *value);

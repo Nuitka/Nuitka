@@ -78,6 +78,7 @@ from .ClassCodes import (
     generateBuiltinSuperCode,
     generateCallClassPrepareCode,
     generateCallMetaclassCode,
+    generateCallSuper0Code,
     generateSelectMetaclassCode,
     generateTypeOperationPrepareCode,
 )
@@ -763,6 +764,7 @@ addExpressionDispatchDict(
         "EXPRESSION_BUILTIN_SUPER0": generateBuiltinSuperCode,
         "EXPRESSION_BUILTIN_SUPER2": generateBuiltinSuperCode,
         "EXPRESSION_BUILTIN_SUPER1": generateBuiltinSuper1Code,
+        "EXPRESSION_CALL_SUPER0": generateCallSuper0Code,
         "EXPRESSION_BUILTIN_ISINSTANCE": generateBuiltinIsinstanceCode,
         "EXPRESSION_BUILTIN_ISSUBCLASS": generateBuiltinIssubclassCode,
         "EXPRESSION_TYPE_CHECK": generateTypeCheckCode,

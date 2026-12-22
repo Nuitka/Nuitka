@@ -30,6 +30,7 @@ from .ErrorCodes import (
     getAssertionCode,
     getLocalVariableReferenceErrorCode,
     getNameReferenceErrorCode,
+    getSuperRuntimeErrorCode,
 )
 from .LineNumberCodes import emitLineNumberUpdateCode
 from .PythonAPICodes import getCAPIObjectCode
@@ -188,6 +189,51 @@ def getNonModuleVariableReferenceCode(
         emit=emit,
         context=context,
     )
+
+
+def generateVariableReferenceCodeForSuperArgument(
+    to_name, expression, error_message, emit, context
+):
+    variable = expression.getVariable()
+    variable_trace = expression.getVariableTrace()
+
+    assert not variable.isModuleVariable()
+    assert expression.mayRaiseException(BaseException)
+
+    variable_declaration = getLocalVariableDeclaration(
+        context, variable, variable_trace
+    )
+
+    value_name, owns_reference = variable_declaration.getCType().emitValueAccessCode(
+        value_name=variable_declaration, emit=emit, context=context
+    )
+
+    condition = value_name.getCType().getInitTestConditionCode(
+        value_name, inverted=True
+    )
+
+    getSuperRuntimeErrorCode(
+        condition=condition, error_message=error_message, emit=emit, context=context
+    )
+
+    if owns_reference:
+        context.addCleanupTempName(value_name)
+
+    to_name.getCType().emitAssignConversionCode(
+        to_name=to_name,
+        value_name=value_name,
+        needs_check=decideConversionCheckNeeded(to_name, expression),
+        emit=emit,
+        context=context,
+    )
+
+    if (
+        variable.writers
+        and to_name.code_name.startswith("tmp_")
+        and isObjectReferenceValue(to_name)
+        and not context.needsCleanup(to_name)
+    ):
+        context.registerBorrowedValue(variable=variable, tmp_name=to_name)
 
 
 def generateVariableCellReferenceCode(to_name, expression, emit, context):

@@ -836,7 +836,11 @@ PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObj
     // CPython only supplies the implicit arguments to the actual 'super'
     // built-in. If the name was shadowed dynamically, it is called without
     // arguments instead.
+#if PYTHON_VERSION >= 0x300
+    if (!Nuitka_IsSuperCallable(super_value)) {
+#else
     if (super_value != (PyObject *)&PySuper_Type) {
+#endif
         result = CALL_FUNCTION_NO_ARGS(tstate, super_value);
 #if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
         Py_DECREF(super_value);
@@ -858,6 +862,59 @@ PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObj
 #endif
     return result;
 }
+
+#if PYTHON_VERSION >= 0x300
+bool Nuitka_IsSuperCallable(PyObject *value) {
+    CHECK_OBJECT(value);
+
+    if (!PyType_Check(value)) {
+        return false;
+    }
+
+    PyTypeObject *type = (PyTypeObject *)value;
+
+    if (type == &PySuper_Type) {
+        return true;
+    }
+
+    if (Py_TYPE(type)->tp_call != PyType_Type.tp_call) {
+        return false;
+    }
+
+    return Nuitka_Type_IsSubtype(type, &PySuper_Type) && type->tp_init == PySuper_Type.tp_init &&
+           type->tp_new == PySuper_Type.tp_new;
+}
+
+// CPython's zero-argument 'super' reads the first argument and '__class__'
+// cell from the caller frame. Compiled frames do not keep those in CPython's
+// localsplus layout, so pass the implicit arguments explicitly for classes
+// inheriting the actual 'super' initialization.
+PyObject *CALL_SUPER0(PyThreadState *tstate, PyObject *called, PyObject *type, PyObject *obj) {
+    CHECK_OBJECT(called);
+    CHECK_OBJECT(type);
+    CHECK_OBJECT_X(obj);
+
+    if (obj == Py_None) {
+        obj = NULL;
+    }
+
+    if (obj != NULL) {
+        PyObject *args[] = {type, obj};
+
+        return CALL_FUNCTION_WITH_ARGS2(tstate, called, args);
+    }
+
+    return CALL_FUNCTION_WITH_SINGLE_ARG(tstate, called, type);
+}
+
+PyObject *CALL_SUPER0_ERROR(PyThreadState *tstate, PyObject *error_message) {
+    CHECK_OBJECT(error_message);
+
+    Py_INCREF(error_message);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_RuntimeError, error_message);
+    return NULL;
+}
+#endif
 
 PyObject *BUILTIN_CALLABLE(PyObject *value) {
     int res = Nuitka_PyCheckCallable(value);

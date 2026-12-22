@@ -34,6 +34,7 @@ from .ExpressionBases import (
     ExpressionNoSideEffectsMixin,
 )
 from .ExpressionBasesGenerated import (
+    ExpressionCallSuper0Base,
     ExpressionParameterSpecificationSince313Base,
     ExpressionSubtypeCheckBase,
     ExpressionTypeVariableBefore313Base,
@@ -230,6 +231,44 @@ class ExpressionBuiltinSuper0(ChildrenExpressionBuiltinSuper0Mixin, ExpressionBa
         trace_collection.onExceptionRaiseExit(BaseException)
 
         # TODO: Quite some cases should be possible to predict.
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionCallSuper0(ExpressionCallSuper0Base):
+    """Zero-argument call to a shadowed 'super' name."""
+
+    kind = "EXPRESSION_CALL_SUPER0"
+
+    named_children = ("called", "type_arg|optional", "object_arg|optional")
+    node_attributes = ("error_message",)
+
+    @staticmethod
+    def isExpressionCall():
+        return True
+
+    @classmethod
+    def fromXML(cls, provider, source_ref, **args):
+        # XML serializes node attributes to text, so restore absent values.
+        if args.get("error_message") == "None":
+            args["error_message"] = None
+
+        return cls(source_ref=source_ref, **args)
+
+    def computeExpression(self, trace_collection):
+        self.subnode_called.onContentEscapes(trace_collection)
+
+        if self.subnode_type_arg is not None:
+            self.subnode_type_arg.onContentEscapes(trace_collection)
+        if self.subnode_object_arg is not None:
+            self.subnode_object_arg.onContentEscapes(trace_collection)
+
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
         return self, None, None
 
     @staticmethod

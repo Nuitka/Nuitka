@@ -75,6 +75,12 @@ extern void RAISE_CURRENT_EXCEPTION_NAME_ERROR(PyThreadState *tstate,
                                                struct Nuitka_ExceptionPreservationItem *exception_state,
                                                PyObject *variable_name);
 
+#if PYTHON_VERSION >= 0x300
+extern void Nuitka_SetSuperRuntimeErrorState(PyThreadState *tstate,
+                                             struct Nuitka_ExceptionPreservationItem *exception_state,
+                                             PyObject *error_message);
+#endif
+
 #if PYTHON_VERSION < 0x300
 extern void RAISE_CURRENT_EXCEPTION_GLOBAL_NAME_ERROR(PyThreadState *tstate,
                                                       struct Nuitka_ExceptionPreservationItem *exception_state,

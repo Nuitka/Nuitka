@@ -1274,6 +1274,166 @@ ExpressionCallClassPrepareCommonBaseGeneratedBase = (
 )
 
 
+class _ChildrenHavingCalledTypeArgOptionalObjectArgOptionalErrorMessageMixin(
+    ExpressionBase
+):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, called, type_arg, object_arg, error_message, source_ref):
+        called.parent = self
+
+        self.subnode_called = called
+
+        if type_arg is not None:
+            type_arg.parent = self
+
+        self.subnode_type_arg = type_arg
+
+        if object_arg is not None:
+            object_arg.parent = self
+
+        self.subnode_object_arg = object_arg
+
+        self.error_message = error_message
+
+        ExpressionBase.__init__(self, source_ref)
+
+    def getDetails(self):
+        return {
+            "error_message": self.error_message,
+        }
+
+    def getVisitableNodes(self):
+        result = [
+            self.subnode_called,
+        ]
+        if self.subnode_type_arg is not None:
+            result.append(self.subnode_type_arg)
+        if self.subnode_object_arg is not None:
+            result.append(self.subnode_object_arg)
+        return result
+
+    def getVisitableNodesNamed(self):
+        return (
+            ("called", self.subnode_called),
+            ("type_arg", self.subnode_type_arg),
+            ("object_arg", self.subnode_object_arg),
+        )
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_called
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_called = new_node
+
+            return
+
+        value = self.subnode_type_arg
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_type_arg = new_node
+
+            return
+
+        value = self.subnode_object_arg
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_object_arg = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "called": self.subnode_called.makeClone(),
+            "type_arg": (
+                self.subnode_type_arg.makeClone()
+                if self.subnode_type_arg is not None
+                else None
+            ),
+            "object_arg": (
+                self.subnode_object_arg.makeClone()
+                if self.subnode_object_arg is not None
+                else None
+            ),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_called.finalize()
+        del self.subnode_called
+        if self.subnode_type_arg is not None:
+            self.subnode_type_arg.finalize()
+        del self.subnode_type_arg
+        if self.subnode_object_arg is not None:
+            self.subnode_object_arg.finalize()
+        del self.subnode_object_arg
+
+    def computeExpressionRaw(self, trace_collection):
+        for count, sub_expression in enumerate(self.getVisitableNodes()):
+            expression = trace_collection.onExpression(sub_expression)
+
+            if expression.willRaiseAnyException():
+                sub_expressions = self.getVisitableNodes()
+
+                wrapped_expression = wrapExpressionWithSideEffects(
+                    side_effects=sub_expressions[:count],
+                    old_node=sub_expression,
+                    new_node=expression,
+                )
+
+                return (
+                    wrapped_expression,
+                    "new_raise",
+                    lambda: "For '%s' the child expression '%s' will raise."
+                    % (self.getChildNameNice(), expression.getChildNameNice()),
+                )
+
+        return self.computeExpression(trace_collection)
+
+    @abstractmethod
+    def computeExpression(self, trace_collection):
+        pass
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_called.collectVariableAccesses(emit_variable)
+        subnode_type_arg = self.subnode_type_arg
+
+        if subnode_type_arg is not None:
+            self.subnode_type_arg.collectVariableAccesses(emit_variable)
+        subnode_object_arg = self.subnode_object_arg
+
+        if subnode_object_arg is not None:
+            self.subnode_object_arg.collectVariableAccesses(emit_variable)
+
+
+ExpressionCallSuper0Base = (
+    _ChildrenHavingCalledTypeArgOptionalObjectArgOptionalErrorMessageMixin
+)
+
+
 class _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()

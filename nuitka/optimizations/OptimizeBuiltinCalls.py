@@ -140,6 +140,7 @@ from nuitka.nodes.TypeNodes import (
     ExpressionBuiltinSuper1,
     ExpressionBuiltinSuper2,
     ExpressionBuiltinType1,
+    ExpressionCallSuper0,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableRefNodes import (
@@ -1214,148 +1215,142 @@ def _getContractionIteratorVariable(node_provider, provider):
     return None
 
 
+def _prepareZeroArgSuperArguments(node, provider, trace_collection, source_ref):
+    # pylint: disable=too-many-branches,too-many-return-statements
+    node_provider = node.getParentVariableProvider()
+
+    enclosing_provider = node_provider
+    while (
+        enclosing_provider.isExpressionOutlineFunction()
+        and enclosing_provider.hasFlag("contraction")
+    ):
+        enclosing_provider = enclosing_provider.getParentVariableProvider()
+
+    if enclosing_provider.isExpressionClassBodyBase():
+        # Class bodies have no positional arguments; before Python 3.12
+        # a comprehension inside a class body is a nested function whose
+        # '__class__' cell is still empty during class creation.
+        if python_version < 0x3C0 and enclosing_provider is not node_provider:
+            return None, None, "super(): empty __class__ cell"
+
+        return None, None, "super(): no arguments"
+
+    if enclosing_provider.isExpressionOutlineFunction() and enclosing_provider.hasFlag(
+        "type_params"
+    ):
+        # PEP 695 type-parameter scopes are separate 0-argument scopes in CPython.
+        return None, None, "super(): no arguments"
+
+    if provider.isCompiledPythonModule():
+        return None, None, "super(): no arguments"
+
+    object_trace = None
+
+    object_variable = _getContractionIteratorVariable(
+        node_provider=node_provider,
+        provider=provider,
+    )
+
+    if object_variable is not None:
+        object_trace = trace_collection.getVariableCurrentTrace(object_variable)
+        assert not object_trace.mustNotHaveValue(), object_variable
+
+        object_arg = ExpressionTempVariableRef(
+            variable=object_variable,
+            source_ref=source_ref,
+        )
+    else:
+        if (
+            provider.isExpressionGeneratorObjectBody()
+            or provider.isExpressionCoroutineObjectBody()
+            or provider.isExpressionAsyncgenObjectBody()
+        ):
+            parameter_provider = provider.getParentVariableProvider()
+        else:
+            parameter_provider = provider
+
+        if parameter_provider.getParameters().getArgumentCount() == 0:
+            return None, None, "super(): no arguments"
+
+        par1_name = parameter_provider.getParameters().getArgumentNames()[0]
+
+        object_variable = provider.getVariableForReference(variable_name=par1_name)
+
+        object_trace = trace_collection.getVariableCurrentTrace(object_variable)
+
+        if object_trace.mustNotHaveValue():
+            return None, None, "super(): arg[0] deleted"
+
+        if not object_variable.isParameterVariable():
+            return None, None, "super(): __class__ cell not found"
+
+        object_arg = ExpressionVariableRef(
+            variable=object_variable, source_ref=source_ref
+        )
+
+    class_variable = provider.getVariableForReference(variable_name="__class__")
+
+    class_trace = trace_collection.getVariableCurrentTrace(class_variable)
+
+    if class_trace.mustNotHaveValue():
+        return None, None, "super(): empty __class__ cell"
+
+    type_arg_owner = class_variable.getOwner()
+    if type_arg_owner is provider or not (
+        type_arg_owner.isExpressionFunctionBody()
+        or type_arg_owner.isExpressionClassBodyBase()
+    ):
+        return None, None, "super(): __class__ cell not found"
+
+    class_trace.addUsage()
+    if object_trace is not None:
+        object_trace.addUsage()
+
+    return (
+        ExpressionVariableRef(variable=class_variable, source_ref=source_ref),
+        object_arg,
+        None,
+    )
+
+
+def makeShadowedSuperCall(call_node, called_node, trace_collection):
+    provider = call_node.getParentVariableProvider().getEntryPoint()
+
+    type_arg, object_arg, error_message = _prepareZeroArgSuperArguments(
+        node=call_node,
+        provider=provider,
+        trace_collection=trace_collection,
+        source_ref=call_node.getSourceReference(),
+    )
+
+    return ExpressionCallSuper0(
+        called=called_node,
+        type_arg=type_arg,
+        object_arg=object_arg,
+        error_message=error_message,
+        source_ref=call_node.getSourceReference(),
+    )
+
+
 def super_extractor(node, trace_collection):
+    def makeRaiseException(error_message):
+        return makeRaiseExceptionReplacementExpression(
+            expression=node,
+            exception_type="RuntimeError",
+            exception_value=error_message,
+        )
+
     def wrapSuperBuiltin(type_arg, object_arg, source_ref):
-        # pylint: disable=too-many-branches,too-many-return-statements
-
         if type_arg is None and python_version >= 0x300:
-            node_provider = node.getParentVariableProvider()
-
-            enclosing_provider = node_provider
-            while (
-                enclosing_provider.isExpressionOutlineFunction()
-                and enclosing_provider.hasFlag("contraction")
-            ):
-                enclosing_provider = enclosing_provider.getParentVariableProvider()
-
-            if enclosing_provider.isExpressionClassBodyBase():
-                # Class bodies have no positional arguments; before Python 3.12
-                # a comprehension inside a class body is a nested function whose
-                # '__class__' cell is still empty during class creation.
-                if python_version < 0x3C0 and enclosing_provider is not node_provider:
-                    return makeRaiseExceptionReplacementExpression(
-                        expression=node,
-                        exception_type="RuntimeError",
-                        exception_value="super(): empty __class__ cell",
-                    )
-
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): no arguments",
-                )
-
-            if (
-                enclosing_provider.isExpressionOutlineFunction()
-                and enclosing_provider.hasFlag("type_params")
-            ):
-                # PEP 695 type-parameter scopes are separate 0-argument scopes in CPython.
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): no arguments",
-                )
-
-            if provider.isCompiledPythonModule():
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): no arguments",
-                )
-
-            object_trace = None
-
-            if object_arg is None:
-                object_variable = _getContractionIteratorVariable(
-                    node_provider=node_provider,
-                    provider=provider,
-                )
-
-                if object_variable is not None:
-                    object_trace = trace_collection.getVariableCurrentTrace(
-                        object_variable
-                    )
-                    assert not object_trace.mustNotHaveValue(), object_variable
-
-                    object_arg = ExpressionTempVariableRef(
-                        variable=object_variable,
-                        source_ref=source_ref,
-                    )
-                else:
-                    if (
-                        provider.isExpressionGeneratorObjectBody()
-                        or provider.isExpressionCoroutineObjectBody()
-                        or provider.isExpressionAsyncgenObjectBody()
-                    ):
-                        parameter_provider = provider.getParentVariableProvider()
-                    else:
-                        parameter_provider = provider
-
-                    if parameter_provider.getParameters().getArgumentCount() == 0:
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type="RuntimeError",
-                            exception_value="super(): no arguments",
-                        )
-
-                    par1_name = parameter_provider.getParameters().getArgumentNames()[0]
-
-                    object_variable = provider.getVariableForReference(
-                        variable_name=par1_name
-                    )
-
-                    object_trace = trace_collection.getVariableCurrentTrace(
-                        object_variable
-                    )
-
-                    if object_trace.mustNotHaveValue():
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type="RuntimeError",
-                            exception_value="super(): arg[0] deleted",
-                        )
-
-                    if not object_variable.isParameterVariable():
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type="RuntimeError",
-                            exception_value="super(): __class__ cell not found",
-                        )
-
-                    object_arg = ExpressionVariableRef(
-                        variable=object_variable, source_ref=source_ref
-                    )
-
-            class_variable = provider.getVariableForReference(variable_name="__class__")
-
-            class_trace = trace_collection.getVariableCurrentTrace(class_variable)
-
-            if class_trace.mustNotHaveValue():
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): empty __class__ cell",
-                )
-
-            type_arg_owner = class_variable.getOwner()
-            if type_arg_owner is provider or not (
-                type_arg_owner.isExpressionFunctionBody()
-                or type_arg_owner.isExpressionClassBodyBase()
-            ):
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): __class__ cell not found",
-                )
-
-            class_trace.addUsage()
-            if object_trace is not None:
-                object_trace.addUsage()
-
-            type_arg = ExpressionVariableRef(
-                variable=class_variable,
+            type_arg, object_arg, error_message = _prepareZeroArgSuperArguments(
+                node=node,
+                provider=provider,
+                trace_collection=trace_collection,
                 source_ref=source_ref,
             )
+
+            if error_message is not None:
+                return makeRaiseException(error_message)
 
             return ExpressionBuiltinSuper0(
                 type_arg=type_arg,

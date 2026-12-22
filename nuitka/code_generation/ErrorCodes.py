@@ -366,6 +366,24 @@ def getLocalVariableReferenceErrorCode(variable, condition, emit, context):
     )
 
 
+def getSuperRuntimeErrorCode(condition, error_message, emit, context):
+    (
+        exception_state_name,
+        _exception_lineno,
+    ) = context.getExceptionVariableDescriptions()
+
+    getErrorExitRaiseCode(
+        condition=condition,
+        set_exception="Nuitka_SetSuperRuntimeErrorState(tstate, &%s, %s);"
+        % (
+            exception_state_name,
+            context.getConstantCode(error_message),
+        ),
+        emit=emit,
+        context=context,
+    )
+
+
 # TODO: Get rid of this function entirely.
 def getNameReferenceErrorCode(variable_name, condition, emit, context):
     helper_code = "RAISE_CURRENT_EXCEPTION_NAME_ERROR"

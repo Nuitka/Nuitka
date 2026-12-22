@@ -1106,6 +1106,14 @@ def _generateFunctionCallSource(expression):
     return "%s(%s)" % (called_source, ", ".join(arg_sources)), _PREC_POSTFIX
 
 
+def _generateCallSuper0Source(expression):
+    called_source = _generateSubExpressionSource(
+        expression.subnode_called, _PREC_POSTFIX
+    )
+
+    return "%s()" % called_source, _PREC_POSTFIX
+
+
 def _generateCallSource(expression):
     called_source = _generateSubExpressionSource(
         expression.subnode_called, _PREC_POSTFIX
@@ -3392,6 +3400,7 @@ _expression_source_dispatch = {
     "EXPRESSION_CALL_NO_KEYWORDS": _generateCallSource,
     "EXPRESSION_CALL_KEYWORDS_ONLY": _generateCallSource,
     "EXPRESSION_CALL_EMPTY": _generateCallSource,
+    "EXPRESSION_CALL_SUPER0": _generateCallSuper0Source,
     "EXPRESSION_MAKE_TUPLE": _generateTupleSource,
     "EXPRESSION_MAKE_LIST": _generateListSource,
     "EXPRESSION_MAKE_SET": _generateMakeSetSource,

@@ -601,6 +601,43 @@ Replaced read-only module attribute '__spec__' with module attribute reference."
         self.variable_trace.removeUsage()
 
     def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
+        if (
+            python_version >= 0x300
+            and self.variable.getName() == "super"
+            and call_node.isExpressionCallEmpty()
+            and (
+                not self.variable.isModuleVariable()
+                or self.variable.hasDefiniteWrites() is True
+            )
+        ):
+            from nuitka.optimizations.OptimizeBuiltinCalls import (
+                makeShadowedSuperCall,
+            )
+
+            new_node = makeShadowedSuperCall(
+                call_node=call_node,
+                called_node=self,
+                trace_collection=trace_collection,
+            )
+
+            self.onContentEscapes(trace_collection)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
+
+            if (
+                self.variable.getName() in _hard_names
+                and self.variable.isIncompleteModuleVariable()
+            ):
+                trace_collection.onLocalsUsage(
+                    locals_scope=self.getFunctionsLocalsScope()
+                )
+
+            return (
+                new_node,
+                "new_expression",
+                "Call to shadowed 'super' handled with implicit arguments.",
+            )
+
         if self.variable_trace is not None:
             attribute_node = self.variable_trace.getAttributeNode()
 

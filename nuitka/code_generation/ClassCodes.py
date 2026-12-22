@@ -8,9 +8,15 @@ from nuitka.PythonVersions import python_version
 from .AttributeCodes import getAttributeLookupCode
 from .CodeHelpers import (
     decideConversionCheckNeeded,
+    generateChildExpressionCode,
     generateChildExpressionsCode,
     generateExpressionCode,
+    promoteBorrowedValueForControlFlowEscape,
+    withBorrowedValueScope,
+    withObjectCodeTemporaryAssignment,
 )
+from .ErrorCodes import getErrorExitCode, getReleaseCode
+from .LineNumberCodes import emitLineNumberUpdateCode
 from .LocalsDictCodes import assignDictOrMappingItem
 from .PgoCodes import checkPGOValueShape
 from .PythonAPICodes import (
@@ -19,7 +25,10 @@ from .PythonAPICodes import (
     getCAPIObjectCode,
     makeArgDescFromExpression,
 )
-from .VariableCodes import getLocalVariableDeclaration
+from .VariableCodes import (
+    generateVariableReferenceCodeForSuperArgument,
+    getLocalVariableDeclaration,
+)
 
 
 def generateSelectMetaclassCode(to_name, expression, emit, context):
@@ -73,6 +82,97 @@ def generateBuiltinSuperCode(to_name, expression, emit, context):
         emit=emit,
         context=context,
     )
+
+
+def _generateSuperImplicitArgumentCode(expression, error_message, emit, context):
+    argument_name = context.allocateTempName("super_argument")
+
+    if (
+        expression.isExpressionVariableRefOrTempVariableRef()
+        and not expression.getVariable().isModuleVariable()
+        and expression.mayRaiseException(BaseException)
+    ):
+        generateVariableReferenceCodeForSuperArgument(
+            to_name=argument_name,
+            expression=expression,
+            error_message=error_message,
+            emit=emit,
+            context=context,
+        )
+    else:
+        generateExpressionCode(
+            to_name=argument_name, expression=expression, emit=emit, context=context
+        )
+
+    return argument_name
+
+
+def generateCallSuper0Code(to_name, expression, emit, context):
+    with withBorrowedValueScope(context):
+        called_name = generateChildExpressionCode(
+            expression=expression.subnode_called, emit=emit, context=context
+        )
+        promoteBorrowedValueForControlFlowEscape(
+            value_name=called_name, emit=emit, context=context
+        )
+
+        emitLineNumberUpdateCode(expression, emit, context)
+
+        with withObjectCodeTemporaryAssignment(
+            to_name, "super_call_result", expression, emit, context
+        ) as result_name:
+            emit("if (Nuitka_IsSuperCallable(%s)) {" % called_name)
+
+            if expression.error_message is not None:
+                emit(
+                    "%s = CALL_SUPER0_ERROR(tstate, %s);"
+                    % (
+                        result_name,
+                        context.getConstantCode(expression.error_message),
+                    )
+                )
+            else:
+                object_name = _generateSuperImplicitArgumentCode(
+                    expression=expression.subnode_object_arg,
+                    error_message="super(): arg[0] deleted",
+                    emit=emit,
+                    context=context,
+                )
+                type_name = _generateSuperImplicitArgumentCode(
+                    expression=expression.subnode_type_arg,
+                    error_message="super(): empty __class__ cell",
+                    emit=emit,
+                    context=context,
+                )
+
+                promoteBorrowedValueForControlFlowEscape(
+                    value_name=object_name, emit=emit, context=context
+                )
+                promoteBorrowedValueForControlFlowEscape(
+                    value_name=type_name, emit=emit, context=context
+                )
+
+                emit(
+                    "%s = CALL_SUPER0(tstate, %s, %s, %s);"
+                    % (result_name, called_name, type_name, object_name)
+                )
+
+                getReleaseCode(object_name, emit, context)
+                getReleaseCode(type_name, emit, context)
+
+            emit("} else {")
+            emit("%s = CALL_FUNCTION_NO_ARGS(tstate, %s);" % (result_name, called_name))
+            emit("}")
+
+            getErrorExitCode(
+                check_name=result_name,
+                release_name=called_name,
+                needs_check=expression.mayRaiseExceptionOperation(),
+                emit=emit,
+                context=context,
+            )
+
+            context.addCleanupTempName(result_name)
 
 
 def generateTypeOperationPrepareCode(to_name, expression, emit, context):
