@@ -1122,7 +1122,11 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
                 GetTempPathW((DWORD)buffer_size, target);
                 is_path = true;
             } else if (wcsicmp(var_name, L"PROGRAM") == 0) {
-#if _NUITKA_ONEFILE_TEMP_BOOL
+#if _NUITKA_ONEFILE_TEMP_BOOL && _NUITKA_ONEFILE_DLL_MODE
+                // The DLL payload runs in the original executable.
+                appendWStringSafeW(target, getBinaryPath(), buffer_size);
+#elif _NUITKA_ONEFILE_TEMP_BOOL
+                // The extracted executable receives the original program path as argv[0].
                 appendWStringSafeW(target, __wargv[0], buffer_size);
 #else
                 if (!GetModuleFileNameW(NULL, target, (DWORD)buffer_size)) {
