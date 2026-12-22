@@ -41,7 +41,7 @@ from .FileOperations import (
 )
 from .Hashing import HashCRC32
 from .Importing import withTemporarySysPathExtension
-from .Utils import getArchitecture, getOS, isMacOS, isWin32Windows
+from .Utils import getArchitecture, getOS, isWin32Windows
 
 
 def _getCandidateBinPaths(site_packages):
@@ -956,7 +956,7 @@ def getZigBinaryPath(logger, download_mode, reject_message):
         logger=logger,
         package_name="ziglang",
         module_name="ziglang",
-        package_version="0.17.1" if isMacOS() else None,
+        package_version="0.17.1",
         force_update=False,
         download_mode=download_mode,
         reject_message=reject_message,
