@@ -40,7 +40,11 @@ from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.nodes.ExpressionBases import ExpressionBase
 from nuitka.nodes.ImportNodes import hard_modules_non_stdlib
 from nuitka.nodes.NodeBases import StatementBase
-from nuitka.nodes.NodeMetaClasses import NodeCheckMetaClass, NodeMetaClassBase
+from nuitka.nodes.NodeMetaClasses import (
+    NodeCheckMetaClass,
+    NodeMetaClassBase,
+    getNamedChildParameterName,
+)
 from nuitka.nodes.shapes.BuiltinTypeShapes import (
     tshape_bool,
     tshape_bytes,
@@ -1255,10 +1259,7 @@ from .Checkers import (
                 base_class=base_class,
                 mixin_class_name=mixin_class_name,
                 init_args_spec=tuple(
-                    (
-                        named_child,
-                        "object_arg" if named_child == "object" else named_child,
-                    )
+                    (named_child, getNamedChildParameterName(named_child))
                     for named_child in named_children
                 ),
                 named_children=named_children,
@@ -1393,10 +1394,7 @@ from nuitka.nodes.HardImportNodes import addHardImportNodeClass, addBuiltinRefNo
                         argument_names = spec.getArgumentNames()[:variation]
 
                     init_args_spec = tuple(
-                        (
-                            arg_name,
-                            "object_arg" if arg_name == "object" else arg_name,
-                        )
+                        (arg_name, getNamedChildParameterName(arg_name))
                         for arg_name in parameter_names
                     )
 

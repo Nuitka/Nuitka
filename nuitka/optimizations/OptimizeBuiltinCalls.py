@@ -258,12 +258,17 @@ def type_extractor(node, trace_collection):
 
 
 def iter_extractor(node, trace_collection):
-    def wrapIterCreation(callable_arg, sentinel, source_ref):
-        if sentinel is None:
-            return ExpressionBuiltinIter1(value=callable_arg, source_ref=source_ref)
+    def wrapIterCreation(callable_arg, sentinel_arg, source_ref):
+        if sentinel_arg is None:
+            return ExpressionBuiltinIter1(
+                value=callable_arg,
+                source_ref=source_ref,
+            )
         else:
             return ExpressionBuiltinIter2(
-                callable_arg=callable_arg, sentinel=sentinel, source_ref=source_ref
+                callable_arg=callable_arg,
+                sentinel_arg=sentinel_arg,
+                source_ref=source_ref,
             )
 
     return BuiltinParameterSpecs.extractBuiltinArgs(

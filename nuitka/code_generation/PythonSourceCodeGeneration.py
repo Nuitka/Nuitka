@@ -12,7 +12,13 @@ import os
 import re
 import types
 
-from nuitka.__past__ import GenericAlias, UnionType, frozendict, re_sub, xrange
+from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
+    GenericAlias,
+    UnionType,
+    frozendict,
+    re_sub,
+    xrange,
+)
 from nuitka.Constants import EllipsisType, NoneType, NotImplementedType
 from nuitka.Errors import NuitkaCodeDeficit
 from nuitka.nodes.AttributeNodesGenerated import (

@@ -40,6 +40,19 @@ def _getUnboundFunction(method):
     return getattr(method, "__func__", method)
 
 
+def getNamedChildParameterName(named_child):
+    """Return the constructor parameter name for a named child.
+
+    The 'object' and 'sentinel' built-in names get an '_arg' suffix.
+    """
+    named_child = named_child.split("|", 1)[0]
+
+    if named_child in ("object", "sentinel"):
+        return named_child + "_arg"
+
+    return named_child
+
+
 def _collectCloningSpec(cls):
     named_children = ()
     node_attributes = []
@@ -51,10 +64,7 @@ def _collectCloningSpec(cls):
         if "node_attributes" in base.__dict__:
             node_attributes.extend(base.__dict__["node_attributes"])
 
-    child_param_names = set(
-        "object_arg" if nc.split("|", 1)[0] == "object" else nc.split("|", 1)[0]
-        for nc in named_children
-    )
+    child_param_names = set(getNamedChildParameterName(nc) for nc in named_children)
 
     return named_children, child_param_names, tuple(node_attributes)
 

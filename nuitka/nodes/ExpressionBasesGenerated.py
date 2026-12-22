@@ -1083,14 +1083,14 @@ class _ChildrenHavingCallableArgSentinelFinalMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
 
-    def __init__(self, callable_arg, sentinel, source_ref):
+    def __init__(self, callable_arg, sentinel_arg, source_ref):
         callable_arg.parent = self
 
         self.subnode_callable_arg = callable_arg
 
-        sentinel.parent = self
+        sentinel_arg.parent = self
 
-        self.subnode_sentinel = sentinel
+        self.subnode_sentinel = sentinel_arg
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -1128,7 +1128,7 @@ class _ChildrenHavingCallableArgSentinelFinalMixin(ExpressionBase):
     def getCloneArgs(self):
         values = {
             "callable_arg": self.subnode_callable_arg.makeClone(),
-            "sentinel": self.subnode_sentinel.makeClone(),
+            "sentinel_arg": self.subnode_sentinel.makeClone(),
         }
 
         values.update(self.getDetails())
