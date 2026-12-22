@@ -1577,8 +1577,8 @@ void Nuitka_Frame_FormatUnboundClosureError(PyThreadState *tstate,
 
 static void _Nuitka_ReleaseLocalsWithDescription(char const *type_description, void *storage, int locals_count) {
     assert(type_description != NULL);
-    assert(type_description[0] != 0);
-    assert(locals_count != 0);
+    assert(locals_count >= 0);
+    assert((locals_count == 0) == (type_description[0] == 0));
 
     unsigned char const *w = (unsigned char const *)type_description;
     size_t offset = 0;

@@ -65,6 +65,62 @@ def testFrameCell():
 testFrameCell()
 
 
+def exerciseEmptyFrameLocals(frame):
+    assert frame.f_code.co_nlocals == 0
+    first = frame.f_locals
+    second = frame.f_locals
+
+    assert type(first).__name__.endswith("FrameLocalsProxy")
+    assert type(first) is type(second)
+    assert first is not second
+    assert first == second
+    assert len(first) == 0
+
+    try:
+        [] in first
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("Unhashable key accepted by empty frame locals proxy")
+
+    first["extra"] = 42
+    assert second["extra"] == 42
+    assert first.copy() == {"extra": 42}
+
+    if sys.version_info >= (3, 13, 1):
+        del second["extra"]
+        assert "extra" not in first
+
+    first["retained"] = 123
+
+    return first
+
+
+def makeEmptyFrameLocals():
+    return exerciseEmptyFrameLocals(sys._getframe())
+
+
+def discardEmptyFrameLocals():
+    exerciseEmptyFrameLocals(sys._getframe())
+
+
+def testEmptyFrameLocals():
+    first = makeEmptyFrameLocals()
+    second = makeEmptyFrameLocals()
+    assert first != second
+    assert first["retained"] == second["retained"] == 123
+
+    first["retained"] = 456
+    assert second["retained"] == 123
+
+    # Check that an idle cached frame does not retain extra locals between calls.
+    discardEmptyFrameLocals()
+    discardEmptyFrameLocals()
+
+
+testEmptyFrameLocals()
+
+
 def test_frame_locals_proxy_update():
     a = 1
     flp = sys._getframe().f_locals

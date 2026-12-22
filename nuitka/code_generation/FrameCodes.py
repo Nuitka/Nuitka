@@ -276,15 +276,18 @@ Nuitka_Frame_ClearLocals(%(frame_identifier)s);
 def _getFrameGuardHeavyFunctionCode(
     frame_node, code_identifier, frame_identifier, context
 ):
-    frame_init_code = ""
-    frame_exit_code = ""
+    # pylint: disable=global-statement
+    global _frame_locals_proxy_used
 
-    if context.variable_storage.makeCStructLevelDeclarations():
+    code_object = frame_node.getCodeObject()
+    struct_declarations = context.variable_storage.makeCStructLevelDeclarations()
+
+    if struct_declarations:
         indicators = _getFrameVariableIndicators(context)
 
         # The runtime walkers use the code object's co_nlocals as the
         # description length, so they must agree at build time already.
-        assert len(indicators) == len(frame_node.getCodeObject().getVarNames())
+        assert len(indicators) == len(code_object.getVarNames())
 
         # A struct with only outline variables has no frame variables and
         # would produce an empty type description, which is invalid C.
@@ -292,52 +295,65 @@ def _getFrameGuardHeavyFunctionCode(
             "empty type description",
             frame_node,
             context.getOwner(),
-            context.variable_storage.makeCStructLevelDeclarations(),
+            struct_declarations,
         )
 
         locals_size = "sizeof(%s)" % context.variable_storage.struct_name
-        type_description_name = context.getTypeDescriptionCode("".join(indicators))
+        type_description = context.getTypeDescriptionCode("".join(indicators))
+        locals_pointer = "&%s" % context.variable_storage.struct_name
+    else:
+        locals_size = "0"
+        type_description = '""'
+        locals_pointer = "NUITKA_FRAME_LOCALS_STORAGE(%s)" % frame_identifier
 
-        if frame_node.needsFrameLocals():
-            if frame_node.needsFrameLocalsProxy():
-                assert python_version >= 0x3D0
+    frame_init_code = ""
+    frame_exit_code = ""
+    attach_locals_code = ""
+    frame_type_description = "NULL"
 
-                # pylint: disable=global-statement
-                global _frame_locals_proxy_used
-                _frame_locals_proxy_used = True
+    # Python 3.13+ has a locals proxy even for empty function frames.
+    # Lack of a struct alone is not sufficient, e.g. for pass-through closures.
+    if frame_node.needsFrameLocals() and (
+        struct_declarations
+        or (
+            frame_node.needsFrameLocalsProxy()
+            and not code_object.getVarNames()
+            and not code_object.getFreeVarNames()
+        )
+    ):
+        frame_type_description = type_description
 
-            attach_locals_code = getFrameAttachLocalsCode(frame_identifier)
-            # A cached frame can have been cleared in the meantime, e.g.
-            # by "frame.clear()", which resets the type description and
-            # writability, so publish them again, not only the pointer
-            # to the stack struct.
-            frame_init_code = """\
+        if frame_node.needsFrameLocalsProxy():
+            assert python_version >= 0x3D0
+            _frame_locals_proxy_used = True
+
+        # A cached frame can have been cleared in the meantime, e.g.
+        # by "frame.clear()", which resets the type description and
+        # writability, so publish them again, not only the storage pointer.
+        frame_init_code = """\
 %(frame_identifier)s->m_type_description = %(type_description)s;
 %(frame_identifier)s->m_locals_writable = %(locals_writable)d;
-%(frame_identifier)s->m_locals_ptr = &%(struct_name)s;""" % {
-                "frame_identifier": frame_identifier,
-                "type_description": type_description_name,
-                "locals_writable": frame_node.needsFrameLocalsProxy(),
-                "struct_name": context.variable_storage.struct_name,
-            }
+%(frame_identifier)s->m_locals_ptr = %(locals_pointer)s;""" % {
+            "frame_identifier": frame_identifier,
+            "type_description": type_description,
+            "locals_writable": frame_node.needsFrameLocalsProxy(),
+            "locals_pointer": locals_pointer,
+        }
+
+        if struct_declarations:
+            attach_locals_code = getFrameAttachLocalsCode(frame_identifier)
+
             # On normal exit the frame is cached and nobody reads the stack
             # struct anymore; on the exception path the attach above has
             # already copied the values into the frame heap buffer.
             frame_exit_code = "%s->m_locals_ptr = NULL;" % frame_identifier
-            frame_type_description = type_description_name
-        else:
-            # Same struct, but its address is not published on the normal
-            # path, so the C compiler can keep the locals in registers. At
-            # the exception exit the struct is copied by value, which is
-            # not an address escape either.
-            attach_locals_code = getFrameAttachLocalsCopyCode(
-                context, frame_identifier, type_description_name
-            )
-            frame_type_description = "NULL"
-    else:
-        attach_locals_code = ""
-        frame_type_description = "NULL"
-        locals_size = "0"
+    elif struct_declarations:
+        # The address is not published on the normal path, so the C
+        # compiler can keep the locals in registers. At the exception exit
+        # the struct is copied by value, which is not an address escape either.
+        attach_locals_code = getFrameAttachLocalsCopyCode(
+            context, frame_identifier, type_description
+        )
 
     make_frame_code = """MAKE_FUNCTION_FRAME(tstate, %(code_identifier)s, %(module_identifier)s, %(locals_size)s, \
 %(type_description)s)""" % {
