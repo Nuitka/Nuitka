@@ -1607,61 +1607,81 @@ static void changeStandardHandleTarget(int std_handle_id, FILE *std_handle, file
         abort();
     }
 
-    if (GetStdHandle(std_handle_id) == 0) {
-        FILE *file_handle;
+    bool is_input = std_handle_id == STD_INPUT_HANDLE;
+    int file_number = fileno(std_handle);
 
-        if (std_handle_id == STD_INPUT_HANDLE) {
-            file_handle = _wfreopen(filename_buffer, L"rb", std_handle);
-        } else {
-            file_handle = _wfreopen(filename_buffer, L"wb", std_handle);
-        }
+    // A valid CRT file descriptor must be retained, even if its Win32 slot is empty.
+    if (file_number < 0) {
+        FILE *file_handle = _wfreopen(filename_buffer, is_input ? L"rb" : L"wb", std_handle);
 
         if (file_handle == NULL) {
             perror("_wfreopen");
             abort();
         }
 
-        BOOL r = SetStdHandle(std_handle_id, (HANDLE)_get_osfhandle(fileno(file_handle)));
-        assert(r);
-
         *std_handle = *file_handle;
 
-        assert(fileno(file_handle) == fileno(std_handle));
+        file_number = fileno(std_handle);
+        assert(fileno(file_handle) == file_number);
 
-        int stdout_dup = dup(fileno(std_handle));
-        if (stdout_dup >= 0) {
-            close(stdout_dup);
+        if (file_number < 0) {
+            perror("fileno");
+            abort();
         }
 
         DWORD mode = 0;
-        if (GetConsoleMode((HANDLE)_get_osfhandle(fileno(std_handle)), &mode)) {
+        if (GetConsoleMode((HANDLE)_get_osfhandle(file_number), &mode)) {
             exit(66);
         }
     } else {
-        HANDLE w = CreateFileW(filename_buffer, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                               CREATE_ALWAYS, 0, NULL);
+        HANDLE new_handle =
+            CreateFileW(filename_buffer, is_input ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, is_input ? OPEN_EXISTING : CREATE_ALWAYS, 0, NULL);
 
-        if (w == INVALID_HANDLE_VALUE) {
+        if (new_handle == INVALID_HANDLE_VALUE) {
             printOSErrorMessage("standard handle failed to create", GetLastError());
             abort();
         }
-        BOOL r = SetStdHandle(std_handle_id, w);
-        assert(r);
 
-        int os_handle = _open_osfhandle((intptr_t)GetStdHandle(std_handle_id), O_WRONLY | O_TEXT);
-        if (os_handle == -1) {
+        // _open_osfhandle transfers ownership of the Win32 handle to the CRT descriptor.
+        int new_fd = _open_osfhandle((intptr_t)new_handle, is_input ? _O_RDONLY | _O_BINARY : _O_WRONLY | _O_TEXT);
+
+        if (new_fd == -1) {
             perror("_open_osfhandle");
+            CloseHandle(new_handle);
             abort();
         }
 
-        int _int_res = dup2(os_handle, fileno(std_handle));
+        if (new_fd != file_number) {
+            if (dup2(new_fd, file_number) == -1) {
+                perror("dup2");
+                close(new_fd);
+                abort();
+            }
 
-        if (_int_res == -1) {
-            // Note: Without a console, this is normal to get no file number to
-            // work with.
+            close(new_fd);
         }
+    }
 
-        close(os_handle);
+    // The standard handle must refer to the final CRT descriptor, not to the
+    // temporary descriptor's handle that was closed after dup2.
+    HANDLE os_handle = (HANDLE)_get_osfhandle(file_number);
+
+    if (os_handle == INVALID_HANDLE_VALUE || os_handle == (HANDLE)(intptr_t)-2 || os_handle == NULL) {
+        perror("_get_osfhandle");
+        abort();
+    }
+
+    // dup2 normally makes the target inheritable. Ensure the same when the
+    // newly opened descriptor was already the desired standard descriptor.
+    if (SetHandleInformation(os_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0) {
+        printOSErrorMessage("standard handle inheritance failed to update", GetLastError());
+        abort();
+    }
+
+    if (SetStdHandle(std_handle_id, os_handle) == 0) {
+        printOSErrorMessage("standard handle failed to update", GetLastError());
+        abort();
     }
 
     setvbuf(std_handle, NULL, _IOLBF, 4096);
