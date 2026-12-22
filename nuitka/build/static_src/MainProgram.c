@@ -17,11 +17,12 @@
 #include <windows.h>
 #endif
 
+#include "nuitka/prelude.h"
+
 #if defined(__APPLE__)
 #include <unistd.h>
 #endif
 
-#include "nuitka/prelude.h"
 #include "nuitka/unfreezing.h"
 
 #if !defined(_WIN32)
