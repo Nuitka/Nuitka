@@ -20,7 +20,6 @@
 #include "nuitka/prelude.h"
 
 #if defined(__APPLE__)
-// MonolithPy's VFS shim must be included before the macOS POSIX declarations.
 #include <unistd.h>
 #endif
 
