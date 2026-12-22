@@ -3862,7 +3862,7 @@
       replacements_plain:
         'type(attr) is types.MethodType': 'isinstance(attr, types.MethodType)'
 
-- module-name: 'numpy' # checksum: 20e7a56e
+- module-name: 'numpy' # checksum: e4e4fbb9
   dlls:
     - from_filenames:
         relative_path: '.libs'
@@ -3872,11 +3872,17 @@
       when: 'win32'
     - by_code:
         setup_code: |
-          import os, sys
+          import glob, os, sys
           library_path = os.path.join("Library", "bin") if os.name == "nt" else "lib"
           library_path = os.path.join(sys.prefix, library_path)
           library_filenames = ("libblas.dll", "libcblas.dll", "liblapack.dll") if os.name == "nt" else ()
           library_prefixes = ("mkl_",) if os.name == "nt" else ("libmkl_",)
+          if os.name == "nt":
+              conda_meta_path = os.path.join(sys.prefix, "conda-meta")
+              if glob.glob(os.path.join(conda_meta_path, "libblas-*_mkl.json")) and glob.glob(
+                  os.path.join(conda_meta_path, "llvm-openmp-*.json")
+              ):
+                  library_filenames += ("libiomp5md.dll", "libomp.dll")
         filename_code: |
           [os.path.join(library_path, filename)
            for filename in os.listdir(library_path)
