@@ -1663,6 +1663,41 @@ static void changeStandardHandleTarget(int std_handle_id, FILE *std_handle, file
         abort();
     }
 
+    // The CRT may temporarily allocate one of descriptors 0, 1 or 2 and
+    // publish or clear its corresponding Win32 standard handle. Preserve
+    // unrelated slots, which may have been set independently of the CRT.
+    struct {
+        DWORD id;
+        HANDLE original;
+        HANDLE backup;
+        bool valid;
+    } saved_std_handles[] = {{STD_INPUT_HANDLE, NULL, NULL, false},
+                             {STD_OUTPUT_HANDLE, NULL, NULL, false},
+                             {STD_ERROR_HANDLE, NULL, NULL, false}};
+
+    for (size_t i = 0; i < sizeof(saved_std_handles) / sizeof(saved_std_handles[0]); i++) {
+        if (saved_std_handles[i].id == std_handle_id) {
+            continue;
+        }
+
+        HANDLE original = GetStdHandle(saved_std_handles[i].id);
+        saved_std_handles[i].original = original;
+
+        DWORD flags;
+        if (original != NULL && original != INVALID_HANDLE_VALUE && GetHandleInformation(original, &flags)) {
+            saved_std_handles[i].valid = true;
+
+            // Usually the original handle stays open. It can also alias the
+            // redirected CRT handle, however, which dup2 may close. Keep a
+            // backup in that case, preserving whether the handle is inheritable.
+            HANDLE backup;
+            if (DuplicateHandle(GetCurrentProcess(), original, GetCurrentProcess(), &backup, 0,
+                                (flags & HANDLE_FLAG_INHERIT) != 0, DUPLICATE_SAME_ACCESS)) {
+                saved_std_handles[i].backup = backup;
+            }
+        }
+    }
+
     bool is_input = std_handle_id == STD_INPUT_HANDLE;
     int file_number = fileno(std_handle);
 
@@ -1733,6 +1768,44 @@ static void changeStandardHandleTarget(int std_handle_id, FILE *std_handle, file
     if (SetHandleInformation(os_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0) {
         printOSErrorMessage("standard handle inheritance failed to update", GetLastError());
         abort();
+    }
+
+    for (size_t i = 0; i < sizeof(saved_std_handles) / sizeof(saved_std_handles[0]); i++) {
+        DWORD other_id = saved_std_handles[i].id;
+        if (other_id == std_handle_id) {
+            continue;
+        }
+
+        HANDLE restored_handle = saved_std_handles[i].original;
+        DWORD flags;
+        if (saved_std_handles[i].valid && !GetHandleInformation(restored_handle, &flags)) {
+            if (saved_std_handles[i].backup == NULL) {
+                printOSErrorMessage("standard handle failed to restore", GetLastError());
+                abort();
+            }
+
+            // The original was closed. Transfer the backup to the Win32 slot
+            // instead of publishing a stale handle; do not close that backup.
+            restored_handle = saved_std_handles[i].backup;
+            saved_std_handles[i].backup = NULL;
+        }
+
+        if (GetStdHandle(other_id) != restored_handle) {
+            // Preserve NULL and INVALID_HANDLE_VALUE, but do not republish an
+            // invalid non-sentinel handle that was already stale on entry.
+            if (!saved_std_handles[i].valid && restored_handle != NULL && restored_handle != INVALID_HANDLE_VALUE) {
+                restored_handle = NULL;
+            }
+
+            if (SetStdHandle(other_id, restored_handle) == 0) {
+                printOSErrorMessage("standard handle failed to restore", GetLastError());
+                abort();
+            }
+        }
+
+        if (saved_std_handles[i].backup != NULL) {
+            CloseHandle(saved_std_handles[i].backup);
+        }
     }
 
     if (SetStdHandle(std_handle_id, os_handle) == 0) {
