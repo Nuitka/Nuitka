@@ -1196,30 +1196,6 @@ typedef char %s_blob_checksum_check[
 
 """ % (symbol_name, blob_checksum))
 
-            output.write(
-                """\
-#ifdef __cplusplus
-extern "C" {
-#endif
-#if !defined(_NUITKA_EXPERIMENTAL_WRITEABLE_CONSTANTS)
-const
-#endif
-unsigned char *get%(symbol_name)sData(void) {
-    return (
-#if !defined(_NUITKA_EXPERIMENTAL_WRITEABLE_CONSTANTS)
-        const
-#endif
-        unsigned char *)%(symbol_name)s_data;
-}
-#ifdef __cplusplus
-}
-#endif
-"""
-                % {
-                    "symbol_name": symbol_name,
-                }
-            )
-
             if not env.c11_mode:
                 output.write("}")
 

@@ -4,11 +4,11 @@
 #ifndef __NUITKA_BLOBS_H__
 #define __NUITKA_BLOBS_H__
 
-// Declare binary blob accessors across incbin/C23 #embed, Mach-O sections, and C/linker symbol arrays.
+// Declare binary blob accessors across incbin, Mach-O sections, and C/linker symbol arrays.
 
 #include "nuitka/defines.h"
 
-#if defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_C23_EMBED)
+#if defined(_NUITKA_CONSTANTS_FROM_INCBIN)
 
 #ifdef __cplusplus
 #define NUITKA_CONSTANTS_EXTERN_C_START extern "C" {
