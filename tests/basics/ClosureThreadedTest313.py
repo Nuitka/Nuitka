@@ -273,8 +273,8 @@ testSharedCell()
 testEmptyCellRelease()
 testBoundMethods()
 testSharedNames()
-# CPython 3.13t can replace the defaults tuple during argument binding.
-if sys.version_info >= (3, 14) or sys._is_gil_enabled():
+# Free-threaded CPython before 3.14.7 races when replacing __defaults__ (gh-154821).
+if sys.version_info >= (3, 14, 7) or sys._is_gil_enabled():
     testSharedDefaults()
 print("OK")
 
