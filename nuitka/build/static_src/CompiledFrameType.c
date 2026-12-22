@@ -589,8 +589,8 @@ static void Nuitka_Frame_tp_dealloc(PyObject *self) {
 static int Nuitka_Frame_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_FrameObject *frame = (struct Nuitka_FrameObject *)self;
 
-    assert(Nuitka_Frame_CheckExact(self));
-    CHECK_OBJECT((PyObject *)frame);
+    CHECK_OBJECT_GC_TRAVERSE(self);
+    assert(Py_TYPE(self) == &Nuitka_Frame_Type);
     assert(_PyObject_GC_IS_TRACKED(frame));
 
     Py_VISIT(frame->m_frame.f_back);

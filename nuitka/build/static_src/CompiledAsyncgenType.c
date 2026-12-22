@@ -862,7 +862,7 @@ static PyObject *Nuitka_Asyncgen_tp_repr(PyObject *self) {
 static int Nuitka_Asyncgen_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     // We deliberately skip __name__ and __qualname__ since plain strings cannot participate in cycles.
     Py_VISIT(asyncgen->m_yield_from);
@@ -1095,7 +1095,7 @@ static void Nuitka_AsyncgenValueWrapper_tp_dealloc(PyObject *self) {
 static int Nuitka_AsyncgenValueWrapper_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_AsyncgenWrappedValueObject *asyncgen_value_wrapper = (struct Nuitka_AsyncgenWrappedValueObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     Py_VISIT(asyncgen_value_wrapper->m_value);
 
@@ -1303,7 +1303,7 @@ static void Nuitka_AsyncgenAsend_tp_dealloc(PyObject *self) {
 static int Nuitka_AsyncgenAsend_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_AsyncgenAsendObject *asyncgen_asend = (struct Nuitka_AsyncgenAsendObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     CHECK_OBJECT(asyncgen_asend->m_gen);
     CHECK_OBJECT(asyncgen_asend->m_sendval);

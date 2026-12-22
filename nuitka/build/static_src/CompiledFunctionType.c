@@ -57,7 +57,7 @@ static PyObject *Nuitka_Function_tp_repr(PyObject *self) {
 static int Nuitka_Function_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 

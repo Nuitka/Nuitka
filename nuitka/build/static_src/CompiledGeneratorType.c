@@ -154,7 +154,7 @@ static PyObject *Nuitka_Generator_tp_repr(PyObject *self) {
 static int Nuitka_Generator_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     // We deliberately skip __name__ and __qualname__ since plain strings cannot participate in cycles.
 #if PYTHON_VERSION >= 0x300

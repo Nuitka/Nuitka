@@ -10,6 +10,14 @@
 #define CHECK_OBJECT(value) (assert((value) != NULL), assert(Py_REFCNT(value) > 0))
 #define CHECK_OBJECT_X(value) (assert((value) == NULL || Py_REFCNT(value) > 0))
 
+// The free-threaded garbage collector can traverse objects whose refcount
+// reached zero after merging the owning thread's queued references.
+#ifdef Py_GIL_DISABLED
+#define CHECK_OBJECT_GC_TRAVERSE(value) (assert((value) != NULL), assert(Py_REFCNT(value) >= 0))
+#else
+#define CHECK_OBJECT_GC_TRAVERSE(value) CHECK_OBJECT(value)
+#endif
+
 #ifndef __NUITKA_NO_ASSERT__
 #define CHECK_OBJECTS(values, count)                                                                                   \
     {                                                                                                                  \

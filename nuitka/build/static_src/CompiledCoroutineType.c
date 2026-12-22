@@ -966,7 +966,7 @@ static PyObject *Nuitka_Coroutine_tp_repr(PyObject *self) {
 static int Nuitka_Coroutine_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     // We deliberately skip __name__ and __qualname__ since plain strings cannot participate in cycles.
     Py_VISIT(coroutine->m_yield_from);
@@ -1287,7 +1287,7 @@ static PyObject *Nuitka_CoroutineWrapper_tp_iternext(PyObject *self) {
 static int Nuitka_CoroutineWrapper_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_CoroutineWrapperObject *cw = (struct Nuitka_CoroutineWrapperObject *)self;
 
-    CHECK_OBJECT(self);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     Py_VISIT((PyObject *)cw->m_coroutine);
     return 0;
@@ -1749,7 +1749,7 @@ static PyObject *Nuitka_AIterWrapper_iternext(PyObject *self) {
 static int Nuitka_AIterWrapper_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_AIterWrapper *aw = (struct Nuitka_AIterWrapper *)self;
 
-    CHECK_OBJECT(aw);
+    CHECK_OBJECT_GC_TRAVERSE(self);
 
     Py_VISIT((PyObject *)aw->aw_aiter);
     return 0;
