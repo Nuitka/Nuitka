@@ -816,7 +816,7 @@ static void setPayloadFileTimeFromCrc(filename_char_t const *filename, uint32_t 
 
 // Check if the unpacked files still match the payload table of contents. Only
 // metadata is examined, no payload data is decompressed or read.
-static bool checkPayloadCache(filename_char_t *first_filename, size_t first_filename_size) {
+static bool checkPayloadCache(void) {
     static filename_char_t target_path[4096];
 
     bool first = true;
@@ -873,10 +873,6 @@ static bool checkPayloadCache(filename_char_t *first_filename, size_t first_file
                 return false;
             }
 #endif
-        }
-
-        if (first && first_filename[0] == 0) {
-            copyStringSafeFilename(first_filename, target_path, first_filename_size);
         }
 
         first = false;
@@ -1682,6 +1678,9 @@ int main(int argc, char **argv) {
 
     filename_char_t const *pattern = FILENAME_EMPTY_STR _NUITKA_ONEFILE_TEMP_SPEC;
     bool bool_res = expandTemplatePathFilename(payload_path, pattern, sizeof(payload_path) / sizeof(filename_char_t));
+    if (unlikely(bool_res == false)) {
+        fatalErrorSpec(pattern);
+    }
 
 #if defined(_WIN32)
     makeAbsolutePath(payload_path, sizeof(payload_path) / sizeof(filename_char_t));
@@ -1694,8 +1693,9 @@ int main(int argc, char **argv) {
 #endif
 
 #if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
-    NUITKA_PRINT_TIMING("ONEFILE: Unpacking payload.");
+    NUITKA_PRINT_TIMING("ONEFILE: Reading payload header.");
     initPayloadData();
+    initPayloadHeader();
 #endif
 
     static filename_char_t first_filename[4096] = {0};
@@ -1706,16 +1706,34 @@ int main(int argc, char **argv) {
     appendStringSafeFilename(first_filename, _NUITKA_ONEFILE_MAIN_FILENAME,
                              sizeof(first_filename) / sizeof(filename_char_t));
 
+#elif _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
+    // The main file is the first entry in the uncompressed table of contents.
+    // Resolve it before deciding whether the payload needs unpacking.
+    {
+        struct OnefilePayloadEntry entry;
+        char const *name;
+        char const *link_target;
+        bool is_last;
+        if (readPayloadEntry(&entry, &name, &link_target, &is_last) == false ||
+            getPayloadTargetPath(name, entry.name_length, first_filename,
+                                 sizeof(first_filename) / sizeof(filename_char_t)) == false) {
+            fatalErrorHeaderAttachedData();
+        }
+    }
+#else
+fatalError("Error, missing onefile main filename.");
+#endif
+
 #if _NUITKA_ONEFILE_DLL_MODE
+    // The bootstrap parent has already unpacked or verified the payload. A
+    // child runs the DLL directly, independently of whether a cache is used.
     if (process_role != NULL) {
+#if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
+        closePayloadData();
+#endif
         return runPythonCodeDLL(first_filename, argc, argv);
     }
 #endif
-#endif
-
-    if (unlikely(bool_res == false)) {
-        fatalErrorSpec(pattern);
-    }
 
 #if defined(_NUITKA_EXPERIMENTAL_DEBUG_ONEFILE_HANDLING)
     wprintf(L"payload path: '" FILENAME_FORMAT_STR "'\n", payload_path);
@@ -1744,16 +1762,12 @@ int main(int argc, char **argv) {
     // The onefile bootstrap is setup now.
 
 #if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
-    NUITKA_PRINT_TIMING("ONEFILE: Reading payload header.");
-
-    initPayloadHeader();
-
     bool payload_cached = false;
 
 #if _NUITKA_ONEFILE_TEMP_BOOL == 0
     NUITKA_PRINT_TIMING("ONEFILE: Checking payload cache.");
 
-    payload_cached = checkPayloadCache(first_filename, sizeof(first_filename) / sizeof(filename_char_t));
+    payload_cached = checkPayloadCache();
 
     if (payload_cached) {
         NUITKA_PRINT_TIMING("ONEFILE: Cached payload is unchanged.");
@@ -1798,16 +1812,6 @@ int main(int argc, char **argv) {
             if (getPayloadTargetPath(name, entry.name_length, target_path,
                                      sizeof(target_path) / sizeof(filename_char_t)) == false) {
                 fatalErrorHeaderAttachedData();
-            }
-
-            if (first_filename[0] == 0) {
-                appendStringSafeFilename(first_filename, target_path, sizeof(first_filename) / sizeof(filename_char_t));
-
-#if _NUITKA_ONEFILE_DLL_MODE
-                if (process_role != NULL) {
-                    return runPythonCodeDLL(first_filename, argc, argv);
-                }
-#endif
             }
 
             if ((entry.flags & ONEFILE_PAYLOAD_ENTRY_FLAG_SYMLINK) != 0) {
