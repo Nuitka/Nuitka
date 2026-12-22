@@ -21,6 +21,7 @@ from nuitka.utils.Download import (
 from nuitka.utils.Execution import check_call, executeProcess
 from nuitka.utils.FileOperations import (
     getFileContentsHash,
+    getFilenameRealPath,
     getFileSize,
     getNormalizedAbsolutePath,
     getNormalizedPath,
@@ -2394,6 +2395,110 @@ def _enableMsvcPgoUseSettings(env):
         env.Append(LINKFLAGS=["/USEPROFILE"])
 
 
+def _getClangPgoTool(env):
+    compiler_path = getExecutablePath(env.the_compiler, env=env)
+    assert compiler_path is not None, env.the_compiler
+
+    # Apple installs shims in /usr/bin that follow the selected Xcode toolchain.
+    if env.target_os == "Darwin" and os.path.dirname(compiler_path) == "/usr/bin":
+        return "/usr/bin/xcrun"
+
+    # LLVM raw profile versions are not stable across toolchains.
+    tool_path = getNormalizedPathJoin(
+        os.path.dirname(getFilenameRealPath(compiler_path)),
+        "llvm-profdata.exe" if env.clangcl_mode else "llvm-profdata",
+    )
+
+    if os.path.isfile(tool_path) and os.access(tool_path, os.X_OK):
+        return tool_path
+
+    return scons_logger.sysexit(
+        "Error, C PGO requires the llvm-profdata tool matching compiler '%s'."
+        % compiler_path,
+        env=env,
+    )
+
+
+def _enableClangClPgoRuntime(env):
+    compiler_path = getExecutablePath(env.the_compiler, env=env)
+    assert compiler_path is not None, env.the_compiler
+
+    result = executeProcess([compiler_path, "/clang:-print-resource-dir"])
+
+    if result.exit_code != 0:
+        return scons_logger.sysexit(
+            "Error, failed to resolve the ClangCL C PGO runtime: %s"
+            % decodeData(result.stderr).strip(),
+            env=env,
+        )
+
+    # Clang emits this pathname as UTF-8 even when stdout is redirected.
+    try:
+        resource_dir = result.stdout.decode("utf8").rstrip("\r\n")
+    except UnicodeDecodeError as e:
+        return scons_logger.sysexit(
+            "Error, ClangCL returned an invalid UTF-8 resource directory: %s" % e,
+            env=env,
+        )
+
+    if not resource_dir:
+        return scons_logger.sysexit(
+            "Error, ClangCL did not report a C PGO resource directory.", env=env
+        )
+
+    # ClangCL's instrumented objects already request the correct compiler-rt
+    # library. The separate lld-link invocation needs its search directory.
+    runtime_dir = getNormalizedPathJoin(resource_dir, "lib", "windows")
+    if not os.path.isdir(runtime_dir):
+        return scons_logger.sysexit(
+            "Error, ClangCL C PGO runtime directory '%s' was not found." % runtime_dir,
+            env=env,
+        )
+
+    env.Append(LIBPATH=[runtime_dir])
+
+
+def _enableClangPgoSettings(env, pgo_mode):
+    if pgo_mode == "generate":
+        env["clang_pgo_tool"] = _getClangPgoTool(env)
+        profile_option = "-fprofile-instr-generate"
+    else:
+        assert pgo_mode == "use", pgo_mode
+        profile_option = "-fprofile-instr-use=%s" % getArgumentRequired(
+            "pgo_clang_profile_filename"
+        )
+
+    if env.clangcl_mode:
+        if pgo_mode == "generate":
+            _enableClangClPgoRuntime(env)
+
+        env.Append(CCFLAGS=["/clang:" + profile_option])
+    else:
+        env.Append(CCFLAGS=[profile_option], LINKFLAGS=[profile_option])
+
+
+def _enableGccCompatiblePgoSettings(env, pgo_mode):
+    profile_option = "-fprofile-%s" % pgo_mode
+    env.Append(CCFLAGS=[profile_option], LINKFLAGS=[profile_option])
+
+
+def _enablePgoCompilerSettings(env, pgo_mode):
+    if (env.clang_mode or env.clangcl_mode) and not env.zig_mode:
+        _enableClangPgoSettings(env, pgo_mode=pgo_mode)
+    elif env.gcc_mode or env.zig_mode:
+        _enableGccCompatiblePgoSettings(env, pgo_mode=pgo_mode)
+    elif env.msvc_mode:
+        if pgo_mode == "generate":
+            _enableMsvcPgoGenerateSettings(env)
+        else:
+            assert pgo_mode == "use", pgo_mode
+            _enableMsvcPgoUseSettings(env)
+    else:
+        return scons_logger.sysexit(
+            "Error, PGO not supported for '%s' compiler." % env.the_cc_name
+        )
+
+
 def _enablePgoSettings(env):
     if env.pgo_mode == "no":
         env.progressbar_name = "Backend"
@@ -2403,31 +2508,11 @@ def _enablePgoSettings(env):
     elif env.pgo_mode == "generate":
         env.progressbar_name = "Profile"
         env.Append(CPPDEFINES=["_NUITKA_PGO_GENERATE"])
-
-        if env.gcc_mode or env.zig_mode:
-            env.Append(CCFLAGS=["-fprofile-generate"])
-            env.Append(LINKFLAGS=["-fprofile-generate"])
-        elif env.msvc_mode:
-            _enableMsvcPgoGenerateSettings(env)
-
-        else:
-            return scons_logger.sysexit(
-                "Error, PGO not supported for '%s' compiler." % env.the_cc_name
-            )
+        return _enablePgoCompilerSettings(env, pgo_mode=env.pgo_mode)
     elif env.pgo_mode == "use":
         env.progressbar_name = "Backend"
-
         env.Append(CPPDEFINES=["_NUITKA_PGO_USE"])
-
-        if env.gcc_mode or env.zig_mode:
-            env.Append(CCFLAGS=["-fprofile-use"])
-            env.Append(LINKFLAGS=["-fprofile-use"])
-        elif env.msvc_mode:
-            _enableMsvcPgoUseSettings(env)
-        else:
-            return scons_logger.sysexit(
-                "Error, PGO not supported for '%s' compiler." % env.the_cc_name
-            )
+        return _enablePgoCompilerSettings(env, pgo_mode=env.pgo_mode)
     else:
         assert False, env.pgo_mode
 

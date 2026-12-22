@@ -19,6 +19,7 @@ import multiprocessing
 import os
 import pickle
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -399,7 +400,7 @@ class ManifestRepository(object):
         return numRemoved
 
     @staticmethod
-    def getManifestHash(compilerBinary, commandLine, sourceFile):
+    def getManifestHash(compilerBinary, commandLine, sourceFile, profile=None):
         compilerHash = getCompilerHash(compilerBinary)
 
         # NOTE: We intentionally do not normalize command line to include
@@ -433,6 +434,9 @@ class ManifestRepository(object):
         additionalData = "{}|{}|{}".format(
             compilerHash, commandLine, ManifestRepository.MANIFEST_FILE_FORMAT_VERSION
         )
+        if profile is not None:
+            additionalData += "|clang-pgo-profile:" + profile.digest
+
         return getFileHash(sourceFile, additionalData)
 
     @staticmethod
@@ -699,7 +703,7 @@ class CompilerArtifactsRepository(object):
         return getStringHash(manifestHash + includesContentHash)
 
     @staticmethod
-    def computeKeyNodirect(compilerBinary, commandLine, environment):
+    def computeKeyNodirect(compilerBinary, commandLine, environment, profile=None):
         ppcmd = ["/EP"] + [arg for arg in commandLine if arg not in ("-c", "/c")]
 
         returnCode, preprocessedSourceCode, ppStderrBinary = invokeRealCompiler(
@@ -726,6 +730,10 @@ class CompilerArtifactsRepository(object):
         h.update(compilerHash.encode("UTF-8"))
         h.update(" ".join(normalizedCmdLine).encode("UTF-8"))
         h.update(preprocessedSourceCode)
+        if profile is not None:
+            h.update(b"\0clang-pgo-profile\0")
+            h.update(profile.digest.encode("ascii"))
+
         return h.hexdigest()
 
     @staticmethod
@@ -1206,6 +1214,106 @@ class CalledForPreprocessingError(AnalysisError):
 
 class InvalidArgumentError(AnalysisError):
     pass
+
+
+class ProfileDependencyError(AnalysisError):
+    pass
+
+
+class ClangProfileDependency(object):
+    def __init__(self, filename):
+        self.filename = filename
+
+        try:
+            fileStat = os.stat(filename)
+            if not stat.S_ISREG(fileStat.st_mode):
+                raise ProfileDependencyError(
+                    "not a regular profile file: %r" % filename
+                )
+
+            self.identity = self._identity(fileStat)
+
+            # Do not use the process-global file hash memo for mutable profiles.
+            hasher = HashAlgorithm()
+            with open(filename, "rb") as profileFile:
+                if self._identity(os.fstat(profileFile.fileno())) != self.identity:
+                    raise ProfileDependencyError(
+                        "profile changed before reading: %r" % filename
+                    )
+
+                for chunk in iter(lambda: profileFile.read(65536), b""):
+                    hasher.update(chunk)
+
+            if not self.isCurrent():
+                raise ProfileDependencyError(
+                    "profile changed while reading: %r" % filename
+                )
+        except (OSError, ValueError) as e:
+            raise ProfileDependencyError(str(e))
+
+        self.digest = hasher.hexdigest()
+
+    @staticmethod
+    def _identity(fileStat):
+        # Exclude access time: our own reads can change it.
+        return (
+            fileStat.st_dev,
+            fileStat.st_ino,
+            fileStat.st_size,
+            fileStat.st_mtime_ns,
+        )
+
+    def isCurrent(self):
+        # Nuitka publishes the profile before SCons starts. Avoid storing an
+        # object for a different file if an external writer replaces it meanwhile.
+        try:
+            return self._identity(os.stat(self.filename)) == self.identity
+        except (OSError, ValueError):
+            return False
+
+    def checkCurrent(self):
+        if not self.isCurrent():
+            raise ProfileDependencyError(
+                "profile changed during compilation: %r" % self.filename
+            )
+
+
+def getClangProfileDependency(commandLine):
+    filename = None
+    workingDirectoryOverridden = False
+    filesystemOverridden = False
+
+    for argument in commandLine:
+        if argument.startswith(("/clang:", "-clang:")):
+            argument = argument[7:]
+
+        option, _, value = argument.partition("=")
+        if option == "-fprofile-instr-use":
+            filename = value
+        elif option in ("-working-directory", "--working-directory"):
+            workingDirectoryOverridden = True
+        elif option in ("-ivfsoverlay", "-vfsoverlay", "--config"):
+            filesystemOverridden = True
+        elif option in (
+            "-fprofile-instrument-use-path",
+            "-fprofile-remapping-file",
+            "-fprofile-use",
+            "-fprofile-sample-use",
+            "-fauto-profile",
+        ):
+            # Other driver/cc1 spellings can choose a default file, a directory,
+            # or override the explicit profile path, which we do not model.
+            raise ProfileDependencyError("unsupported Clang profile option: %s" % option)
+
+    if filename is not None:
+        if filesystemOverridden or (
+            workingDirectoryOverridden and not os.path.isabs(filename)
+        ):
+            raise ProfileDependencyError("Clang overrides normal profile path lookup")
+
+        return ClangProfileDependency(filename)
+
+    return None
 
 
 def getCompilerHash(compilerBinary):
@@ -2052,9 +2160,12 @@ def processCompileRequest(cache, compiler, args, env):
 
     try:
         sourceFiles, objectFiles = CommandLineAnalyzer.analyze(cmdLine)
+        profile = getClangProfileDependency(cmdLine)
         return scheduleJobs(
-            cache, compiler, cmdLine, environment, sourceFiles, objectFiles
+            cache, compiler, cmdLine, environment, sourceFiles, objectFiles, profile
         )
+    except ProfileDependencyError as e:
+        printTraceStatement("Cannot cache Clang profile use: %s" % e)
     except InvalidArgumentError:
         printTraceStatement(
             "Cannot cache invocation as {}: invalid argument".format(cmdLine)
@@ -2119,6 +2230,7 @@ def scheduleJobs(
     environment,
     sourceFiles,
     objectFiles,
+    profile,
 ):
     result_out = []
     result_err = []
@@ -2145,6 +2257,7 @@ def scheduleJobs(
                     srcFile,
                     objFile,
                     environment,
+                    profile,
                 )
             )
         for future in concurrent.futures.as_completed(jobs):
@@ -2161,19 +2274,23 @@ def scheduleJobs(
     return exitCode, result_out, result_err
 
 
-def processSingleSource(compiler, cmdLine, sourceFile, objectFile, environment):
+def processSingleSource(
+    compiler, cmdLine, sourceFile, objectFile, environment, profile
+):
     try:
         assert objectFile is not None
         cache = Cache()
 
         if "CLCACHE_NODIRECT" in os.environ and os.environ["CLCACHE_NODIRECT"] != "0":
-            return processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environment)
+            return processNoDirect(
+                cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
+            )
         else:
             return processDirect(
-                cache, objectFile, compiler, cmdLine, sourceFile, environment
+                cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
             )
 
-    except IncludeNotFoundException:
+    except (IncludeNotFoundException, ProfileDependencyError):
         return invokeRealCompiler(
             compiler, cmdLine, captureOutput=True, environment=environment
         )
@@ -2181,8 +2298,10 @@ def processSingleSource(compiler, cmdLine, sourceFile, objectFile, environment):
         return e.getReturnTuple()
 
 
-def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
-    manifestHash = ManifestRepository.getManifestHash(compiler, cmdLine, sourceFile)
+def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env, profile):
+    manifestHash = ManifestRepository.getManifestHash(
+        compiler, cmdLine, sourceFile, profile
+    )
     manifestHit = None
     with cache.manifestLockFor(manifestHash):
         manifest = cache.getManifest(manifestHash)
@@ -2210,6 +2329,9 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
                         manifestHit = True
                         with cache.lockFor(cachekey):
                             if cache.hasEntry(cachekey):
+                                if profile is not None:
+                                    profile.checkCurrent()
+
                                 cacheHitResult = processCacheHit(
                                     cache, objectFile, cachekey, sourceFile
                                 )
@@ -2239,6 +2361,9 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
         )
         compilerResult = (compilerResult[0], compilerOutput, compilerResult[2])
 
+    if profile is not None and not profile.isCurrent():
+        return compilerResult
+
     with cache.manifestLockFor(manifestHash):
         if manifestHit is not None:
             return ensureArtifactsExist(
@@ -2264,12 +2389,17 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
         )
 
 
-def processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environment):
+def processNoDirect(
+    cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
+):
     cachekey = CompilerArtifactsRepository.computeKeyNodirect(
-        compiler, cmdLine, environment
+        compiler, cmdLine, environment, profile
     )
     with cache.lockFor(cachekey):
         if cache.hasEntry(cachekey):
+            if profile is not None:
+                profile.checkCurrent()
+
             cacheHitResult = processCacheHit(cache, objectFile, cachekey, sourceFile)
 
             if cacheHitResult is not None:
@@ -2278,6 +2408,8 @@ def processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environmen
     compilerResult = invokeRealCompiler(
         compiler, cmdLine, captureOutput=True, environment=environment
     )
+    if profile is not None and not profile.isCurrent():
+        return compilerResult
 
     return ensureArtifactsExist(
         cache, cachekey, Statistics.registerCacheMiss, objectFile, sourceFile, compilerResult

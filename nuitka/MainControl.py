@@ -22,8 +22,6 @@ from nuitka.build.SconsInterface import (
 )
 from nuitka.build.SconsSourceIndex import createSourceFilesIndex
 from nuitka.build.SconsUtils import (
-    getSconsCompilerUsed,
-    getSconsReportValue,
     readSconsErrorReport,
     readSconsObjectSizes,
     readSconsReport,
@@ -186,7 +184,6 @@ from nuitka.utils.Execution import (
     executeCompiledBinary,
     getEnvironmentPathAdded,
     withEnvironmentVarOverridden,
-    withEnvironmentVarsOverridden,
     wrapCommandForDebuggerForExec,
 )
 from nuitka.utils.FileOperations import (
@@ -232,6 +229,11 @@ from .freezer.Standalone import (
 )
 from .optimizations.Optimization import optimizeModules
 from .pgo.Pgo import readPGOInputFile
+from .pgo.PgoC import (
+    cleanCPgoProfiles,
+    configureCPgoSconsOptions,
+    runCPgoBinary,
+)
 from .reports.Reports import writeCompilationReports
 from .States import states
 from .tree.Building import buildMainModuleTree
@@ -631,91 +633,6 @@ def _getPgoCommand(pgo_executable):
     return [getExternalUsePath(pgo_executable)] + getPgoArgs()
 
 
-def _runPgoBinary(pgo_executable):
-    if not os.path.isfile(pgo_executable):
-        return general.sysexit(
-            "Error, failed to produce PGO binary '%s'" % pgo_executable
-        )
-
-    return executeCompiledBinary(
-        args=_getPgoCommand(pgo_executable),
-        shell=False,
-        logger=pgo_logger,
-    )
-
-
-def _deleteMsvcPGOFiles(pgo_mode):
-    assert getSconsCompilerUsed(
-        OutputDirectories.getSourceDirectoryPath(onefile=False, create=False)
-    ) in ("MSVC", "ClangCL")
-
-    msvc_pgc_filename = OutputDirectories.getMsvcPgoPgcFilename()
-    deleteFile(msvc_pgc_filename, must_exist=False)
-
-    if pgo_mode == "use":
-        deleteFile(OutputDirectories.getMsvcPgoPgdFilename(), must_exist=False)
-
-    return msvc_pgc_filename
-
-
-def _runCPgoBinary(pgo_executable):
-    # Note: For exit codes, we do not insist on anything yet, maybe we could point it out
-    # or ask people to make scripts that buffer these kinds of errors, and take an error
-    # instead as a serious failure.
-
-    general.info(
-        "Running created binary to produce C level PGO information:", style="blue"
-    )
-
-    if getSconsCompilerUsed(
-        OutputDirectories.getSourceDirectoryPath(onefile=False, create=False)
-    ) in ("MSVC", "ClangCL"):
-        msvc_pgc_filename = _deleteMsvcPGOFiles(pgo_mode="generate")
-
-        with withEnvironmentVarsOverridden(
-            {
-                "PATH": getSconsReportValue(
-                    source_dir=OutputDirectories.getSourceDirectoryPath(
-                        onefile=False, create=False
-                    ),
-                    key="PATH",
-                ),
-                # MSVC writes the ".pgc" files next to the profiled binary by
-                # default, but the build directory is where they belong.
-                "VCPROFILE_PATH": getExternalUsePath(
-                    OutputDirectories.getSourceDirectoryPath(
-                        onefile=False, create=False
-                    )
-                ),
-            }
-        ):
-            exit_code_pgo = _runPgoBinary(pgo_executable)
-
-        pgo_data_collected = os.path.exists(msvc_pgc_filename)
-    else:
-        exit_code_pgo = _runPgoBinary(pgo_executable)
-
-        # gcc file suffix, spell-checker: ignore gcda
-        gcc_constants_pgo_filename = getNormalizedPathJoin(
-            OutputDirectories.getSourceDirectoryPath(onefile=False, create=False),
-            "__constants.gcda",
-        )
-
-        pgo_data_collected = os.path.exists(gcc_constants_pgo_filename)
-
-    if exit_code_pgo != 0:
-        pgo_logger.warning("""\
-Error, the C PGO compiled program error exited. Make sure it works \
-fully before using '--pgo-c' option.""")
-
-    if not pgo_data_collected:
-        return pgo_logger.sysexit("""\
-Error, no C PGO compiled program did not produce expected information, \
-did the created binary run at all?""")
-
-    pgo_logger.info("Successfully collected C level PGO information.", style="blue")
-
-
 def _runPythonPgoBinary(pgo_executable):
     pgo_filename = OutputDirectories.getPgoRunInputFilename()
 
@@ -914,9 +831,7 @@ def runSconsBackend():
     env_values.update(getBuildDefinitions())
 
     if isCPgoMode():
-        # Keep MSVC profile data in the build directory, rather than in the
-        # distribution, which is reset between the two compilation passes.
-        scons_options["pgo_pgd_filename"] = OutputDirectories.getMsvcPgoPgdFilename()
+        configureCPgoSconsOptions(scons_options)
 
     if shallCreatePythonPgoInput():
         scons_options["pgo_mode"] = "python"
@@ -996,7 +911,7 @@ def runSconsBackend():
                 for_c_pgo=True,
             )
 
-        _runCPgoBinary(OutputDirectories.getPgoRunExecutable())
+        runCPgoBinary(scons_options)
 
         if entry_points_before is not None:
             _resetStandaloneDistributionForCPgo(entry_points_before)
@@ -1016,14 +931,8 @@ def runSconsBackend():
         scons_options,
     )
 
-    # Delete PGO files if asked to do that.
-    if scons_options.get("pgo_mode") == "use" and (
-        getSconsCompilerUsed(
-            OutputDirectories.getSourceDirectoryPath(onefile=False, create=False)
-        )
-        in ("MSVC", "ClangCL")
-    ):
-        _deleteMsvcPGOFiles(pgo_mode="use")
+    if scons_options.get("pgo_mode") == "use":
+        cleanCPgoProfiles()
 
     return result
 

@@ -674,6 +674,7 @@ def cleanSconsDirectory(source_dir):
         ".pickle",
         ".const",
         ".gcda",
+        ".profdata",
         ".pgd",
         ".pgc",
         ".json",

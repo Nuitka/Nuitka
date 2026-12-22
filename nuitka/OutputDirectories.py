@@ -369,6 +369,17 @@ def getMsvcPgoPgcFilename():
     )
 
 
+def getClangPgoProfileFilename():
+    """Get the absolute filename for Clang's merged PGO profile."""
+    # With --debugger, the compiler runs outside the build directory.
+    return getExternalUsePath(
+        getNormalizedPathJoin(
+            getSourceDirectoryPath(onefile=False, create=False), "__profile.profdata"
+        ),
+        only_dirname=True,
+    )
+
+
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
 #     integrates with CPython, but also works on its own.
 #

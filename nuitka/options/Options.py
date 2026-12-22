@@ -1541,7 +1541,8 @@ make sure that is intended."""
         and isWin32Target()
         and options.container is None
         and "CC" not in os.environ
-        and (getMsvcVersion() not in (None, "list") or options.clang)
+        and not options.clang
+        and getMsvcVersion() not in (None, "list")
     ):
         return options_logger.sysexit(
             "Error, '--pgo-c' requires LTO with MSVC and cannot be used with LTO disabled."
