@@ -4861,6 +4861,10 @@ PyObject *TO_DICT(PyThreadState *tstate, PyObject *seq_obj, PyObject *dict_obj) 
         // Fast path for dictionaries.
         if (PyDict_CheckExact(seq_obj)) {
             result = DICT_COPY(tstate, seq_obj);
+
+            if (unlikely(result == NULL)) {
+                return NULL;
+            }
         } else {
             result = MAKE_DICT_EMPTY(tstate);
 

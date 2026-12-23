@@ -152,6 +152,7 @@ from .DictCodes import (
     generateDictOperationViewitemsCode,
     generateDictOperationViewkeysCode,
     generateDictOperationViewvaluesCode,
+    generateDictSubclassCopyCode,
 )
 from .EvalCodes import (
     generateBuiltinCompileCode,
@@ -870,6 +871,7 @@ addExpressionDispatchDict(
         "EXPRESSION_DICT_OPERATION_HASKEY": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_IN": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_NOT_IN": generateDictOperationInCode,
+        "EXPRESSION_DICT_SUBCLASS_COPY": generateDictSubclassCopyCode,
         "EXPRESSION_DICT_OPERATION_COPY": generateDictOperationCopyCode,
         "EXPRESSION_DICT_OPERATION_CLEAR": generateDictOperationClearCode,
         "EXPRESSION_DICT_OPERATION_ITEMS": generateDictOperationItemsCode,

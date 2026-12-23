@@ -909,15 +909,6 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
-    for (Py_ssize_t i = 0; i < function->m_closure_given; i++) {
-        assert(function->m_closure[i]);
-        Py_INCREF(function->m_closure[i]);
-    }
-
-#if PYTHON_VERSION >= 0x3c0
-    Py_XINCREF(function->m_type_params);
-#endif
-
 #if PYTHON_VERSION >= 0x300
     PyThreadState *tstate = PyThreadState_GET();
 
@@ -932,25 +923,48 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
     } else
 #endif
     {
-        annotations = function->m_annotations;
+        // Copying a sparse dictionary can execute Python code that replaces the source.
+        annotations = Py_XNewRef(function->m_annotations);
 
         if (annotations != NULL) {
             if (DICT_SIZE(annotations) != 0) {
-                annotations = DICT_COPY(tstate, annotations);
+                PyObject *source = annotations;
+                annotations = DICT_COPY(tstate, source);
+                Py_DECREF(source);
+
+                if (unlikely(annotations == NULL)) {
+                    return NULL;
+                }
             } else {
-                annotations = NULL;
+                Py_CLEAR(annotations);
             }
         }
     }
 
-    PyObject *kwdefaults = function->m_kwdefaults;
+    PyObject *kwdefaults = Py_XNewRef(function->m_kwdefaults);
     if (kwdefaults != NULL) {
         if (DICT_SIZE(kwdefaults) != 0) {
-            kwdefaults = DICT_COPY(tstate, kwdefaults);
+            PyObject *source = kwdefaults;
+            kwdefaults = DICT_COPY(tstate, source);
+            Py_DECREF(source);
+
+            if (unlikely(kwdefaults == NULL)) {
+                Py_XDECREF(annotations);
+                return NULL;
+            }
         } else {
-            kwdefaults = NULL;
+            Py_CLEAR(kwdefaults);
         }
     }
+#endif
+
+    for (Py_ssize_t i = 0; i < function->m_closure_given; i++) {
+        assert(function->m_closure[i]);
+        Py_INCREF(function->m_closure[i]);
+    }
+
+#if PYTHON_VERSION >= 0x3c0
+    Py_XINCREF(function->m_type_params);
 #endif
 
     PyObject *name;

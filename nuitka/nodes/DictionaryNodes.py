@@ -38,6 +38,7 @@ from .ChildrenHavingMixins import (
     ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ChildrenExpressionDictOperationItemMixin,
     ChildrenExpressionDictOperationUpdatePairsMixin,
+    ChildrenExpressionDictSubclassCopyMixin,
     ChildrenExpressionMakeDictMixin,
 )
 from .ConstantRefNodes import (
@@ -957,11 +958,39 @@ class ExpressionDictOperationGet3(ExpressionDictOperationGet3Base):
             )
 
 
-class ExpressionDictOperationCopy(
-    SideEffectsFromChildrenMixin,
-    ExpressionDictOperationCopyBase,
+class ExpressionDictSubclassCopy(
+    ExpressionDictShapeExactMixin,
+    ChildrenExpressionDictSubclassCopyMixin,
+    ExpressionBase,
 ):
+    kind = "EXPRESSION_DICT_SUBCLASS_COPY"
+
+    named_children = ("value",)
+
+    def __init__(self, value, source_ref):
+        ChildrenExpressionDictSubclassCopyMixin.__init__(self, value=value)
+        ExpressionBase.__init__(self, source_ref)
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_value.onContentEscapes(trace_collection)
+
+    def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionDictOperationCopy(ExpressionDictOperationCopyBase):
     kind = "EXPRESSION_DICT_OPERATION_COPY"
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_dict_arg.onContentEscapes(trace_collection)
 
     def computeExpression(self, trace_collection):
         dict_arg = self.subnode_dict_arg
@@ -979,14 +1008,15 @@ class ExpressionDictOperationCopy(
                 "Compile time computed 'dict.copy' on constant argument.",
             )
 
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
         return self, None, None
 
     @staticmethod
     def mayRaiseExceptionOperation():
-        return False
-
-    def mayRaiseException(self, exception_type):
-        return self.subnode_dict_arg.mayRaiseException(exception_type)
+        return True
 
 
 class ExpressionDictOperationClear(ExpressionDictOperationClearBase):

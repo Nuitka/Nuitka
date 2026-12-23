@@ -1,8 +1,12 @@
 {#-  Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file -#}
 
-{% macro dict_copy_iteration(result, dict_value, per_key_code, per_value_code, value_ref) %}
+{% macro dict_copy_iteration(result, dict_value, per_key_code, per_value_code, value_ref, exact=true) %}
 CHECK_OBJECT({{dict_value}});
+{% if exact %}
 assert(PyDict_CheckExact({{dict_value}}));
+{% else %}
+assert(PyDict_Check({{dict_value}}));
+{% endif %}
 
 if (((PyDictObject *){{dict_value}})->ma_used == 0) {
     {{ result }} = MAKE_DICT_EMPTY(tstate);
@@ -12,6 +16,9 @@ else
     PyDictObject *dict_mp = (PyDictObject *){{dict_value}};
 
 #if PYTHON_VERSION < 0x300
+{% if not exact %}
+    {{ result }} = dictCopySparse(tstate, dict_mp);
+{% else %}
     // For Python3, this can be done much faster in the same way as it is
     // done in parameter parsing.
     {{ result }} = MAKE_DICT_PRESIZED(tstate, dict_mp->ma_used);
@@ -33,6 +40,7 @@ else
 {% endif %}
         }
     }
+{% endif %}
 #else
     /* Python 3 */
     if (_PyDict_HasSplitTable(dict_mp)) {
@@ -210,6 +218,9 @@ else
     } else
 #endif
     {
+{% if not exact %}
+        {{ result }} = dictCopySparse(tstate, dict_mp);
+{% else %}
 #if PYTHON_VERSION >= 0x3b0 && !defined(Py_GIL_DISABLED)
         if (DK_IS_UNICODE(dict_mp->ma_keys)) {
             {{ result }} = MAKE_DICT_PRESIZED_UNICODE(tstate, dict_mp->ma_used);
@@ -265,26 +276,114 @@ else
 {% endif %}
         }
 #endif
+{% endif %}
     }
 #endif
 }
 {% endmacro %}
 
-PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict_value) {
-#if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || defined(Py_GIL_DISABLED)
+#if !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT && !_NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT && !defined(Py_GIL_DISABLED)
+static PyObject *dictCopySparse(PyThreadState *tstate, PyDictObject *dict_mp) {
+    PyObject *result;
+
+#if PYTHON_VERSION >= 0x3b0
+    if (DK_IS_UNICODE(dict_mp->ma_keys)) {
+        result = MAKE_DICT_PRESIZED_UNICODE(tstate, dict_mp->ma_used);
+    } else
+#endif
+    {
+        result = MAKE_DICT_PRESIZED(tstate, dict_mp->ma_used);
+    }
+
+    if (unlikely(result == NULL)) {
+        return NULL;
+    }
+
+#if PYTHON_VERSION >= 0x3d6
+    Py_ssize_t original_size = dict_mp->ma_used;
+#elif PYTHON_VERSION >= 0x360
+    Py_ssize_t original_size = dict_mp->ma_keys->dk_nentries;
+#elif PYTHON_VERSION >= 0x300
+    Py_ssize_t original_size = DK_SIZE(dict_mp->ma_keys);
+#endif
+
+    Py_ssize_t pos = 0;
+    PyObject *key, *value;
+
+    while (Nuitka_DictNext((PyObject *)dict_mp, &pos, &key, &value)) {
+        Py_hash_t hash;
+#if PYTHON_VERSION < 0x300
+        hash = dict_mp->ma_table[pos - 1].me_hash;
+#elif PYTHON_VERSION >= 0x3b0
+        if (DK_IS_UNICODE(dict_mp->ma_keys)) {
+            hash = Nuitka_Py_unicode_get_hash(key);
+        } else {
+            hash = DK_ENTRIES(dict_mp->ma_keys)[pos - 1].me_hash;
+        }
+#else
+        hash = DK_ENTRIES(dict_mp->ma_keys)[pos - 1].me_hash;
+#endif
+
+        // Inserting with a stored hash can still invoke key equality, which
+        // may mutate the source. Keep both objects alive across that call.
+        Py_INCREF(key);
+        Py_INCREF(value);
+        bool success = DICT_SET_ITEM_WITH_HASH(tstate, result, key, hash, value);
+        Py_DECREF(value);
+        Py_DECREF(key);
+
+        if (unlikely(!success)) {
+            Py_DECREF(result);
+            return NULL;
+        }
+
+        // Match the source mutation check of the corresponding CPython merge.
+#if PYTHON_VERSION >= 0x3d6
+        if (unlikely(original_size != dict_mp->ma_used)) {
+#elif PYTHON_VERSION >= 0x360
+        if (unlikely(original_size != dict_mp->ma_keys->dk_nentries)) {
+#elif PYTHON_VERSION >= 0x300
+        if (unlikely(original_size != DK_SIZE(dict_mp->ma_keys))) {
+#endif
+#if PYTHON_VERSION >= 0x300
+            Py_DECREF(result);
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_RuntimeError, "dict mutated during update");
+            return NULL;
+        }
+#endif
+    }
+
+    return result;
+}
+#endif
+
+static PyObject *dictCopyInternal(PyThreadState *tstate, PyObject *dict_value) {
     CHECK_OBJECT(dict_value);
-    assert(PyDict_CheckExact(dict_value));
+    assert(PyDict_Check(dict_value));
+
+#if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT || defined(Py_GIL_DISABLED)
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     return PyDict_Copy(dict_value);
 #else
     PyObject *result;
     Py_BEGIN_CRITICAL_SECTION(dict_value);
 
-    {{ dict_copy_iteration("result", "dict_value", "", "", value_ref=0,) }}
+    {{ dict_copy_iteration("result", "dict_value", "", "", value_ref=0, exact=false) }}
 
     Py_END_CRITICAL_SECTION();
     return result;
 #endif
+}
+
+PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict_value) {
+    assert(PyDict_CheckExact(dict_value));
+
+    return dictCopyInternal(tstate, dict_value);
+}
+
+PyObject *DICT_SUBCLASS_COPY(PyThreadState *tstate, PyObject *dict_value) {
+    return dictCopyInternal(tstate, dict_value);
 }
 
 PyObject *DEEP_COPY_DICT(PyThreadState *tstate, PyObject *dict_value) {

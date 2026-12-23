@@ -581,6 +581,10 @@ extern PyObject *DICT_VIEWVALUES(PyObject *dict);
 extern PyObject *DICT_VIEWITEMS(PyObject *dict);
 
 extern PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict);
+
+// Like DICT_COPY, but accepts dictionaries including subclasses. Callers must
+// select this only when the built-in dictionary iteration semantics apply.
+extern PyObject *DICT_SUBCLASS_COPY(PyThreadState *tstate, PyObject *dict);
 extern void DICT_CLEAR(PyObject *dict);
 
 extern bool Nuitka_DictNext(PyObject *dict, Py_ssize_t *pos, PyObject **key_ptr, PyObject **value_ptr);

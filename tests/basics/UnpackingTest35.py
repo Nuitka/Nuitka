@@ -111,6 +111,32 @@ print("Dict unpacked keys error:", dictUnpackingKeysError())
 print("Dict constructor keys error:", dictConstructorKeysError())
 print("Mapping unpacked:", sorted(mappingUnpacking("a", "b")))
 
+
+class SparseCopyKey(str):
+    def __hash__(self):
+        print("hash", self)
+        return str.__hash__(self)
+
+
+def sparseDictCopy():
+    mapping = {}
+
+    for i in range(80):
+        mapping[str(i)] = i
+
+    mapping[SparseCopyKey("x")] = 1
+
+    for i in range(80):
+        del mapping[str(i)]
+
+    print("copy sparse dict")
+    print(sorted(mapping.copy().items()))
+    print("construct sparse dict")
+    print(sorted(dict(mapping).items()))
+
+
+sparseDictCopy()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #
