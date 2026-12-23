@@ -19,6 +19,10 @@
 
 #include "nuitka/prelude.h"
 
+#if defined(__FreeBSD__)
+#include <fenv.h>
+#endif
+
 #if defined(__APPLE__)
 #include <unistd.h>
 #endif
@@ -2150,13 +2154,8 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     // NUITKA_INIT_PROGRAM_EARLY(argc, argv);
 
 #ifdef __FreeBSD__
-    // FP exceptions run in "no stop" mode by default
-    // spell-checker: ignore fpgetmask,fpsetmask
-
-    fp_except_t m;
-
-    m = fpgetmask();
-    fpsetmask(m & ~FP_X_OFL);
+    // Mask overflow exceptions while preserving the other floating-point exception masks.
+    fedisableexcept(FE_OVERFLOW);
 #endif
 
 #if _NUITKA_STANDALONE_MODE
