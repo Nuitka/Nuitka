@@ -140,7 +140,7 @@ def checkRstLint(document):
         if lint_result.message.startswith("Duplicate implicit target name:"):
             continue
 
-        # We switched to raw, but attributes will still bne unknown.
+        # We switched to raw, but options will still be unknown.
         if lint_result.message.startswith(
             'Error in "raw" directive:\nunknown option: "hidden"'
         ):
@@ -151,6 +151,10 @@ def checkRstLint(document):
             continue
         if lint_result.message.startswith(
             'Error in "raw" directive:\nunknown option: "members"'
+        ):
+            continue
+        if lint_result.message.startswith(
+            'Error in "raw" directive:\nunknown option: "maxdepth"'
         ):
             continue
 
