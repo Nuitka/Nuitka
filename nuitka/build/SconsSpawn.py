@@ -351,6 +351,11 @@ length parameter; this could be due to transposed parameters""":
     if line.startswith("mingw32-make:") and line.endswith("Error 1 (ignored)"):
         return True
 
+    # MinGW64 GNU ld may fail its resource merge size check on the output
+    # file, but the link succeeds. Nuitka adds its resources after linking.
+    if "(.rsrc) is too large" in line:
+        return True
+
     return False
 
 
