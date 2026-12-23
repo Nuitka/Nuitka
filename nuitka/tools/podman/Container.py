@@ -17,7 +17,7 @@ from nuitka.tools.release.Release import (
     getBranchName,
     getBranchRemoteIdentifier,
 )
-from nuitka.Tracing import containers_logger
+from nuitka.Tracing import containers_logger, isTerminalStream
 from nuitka.utils.Download import getCachedDownloadedMinGW64, getDownloadMode
 from nuitka.utils.Execution import (
     callProcess,
@@ -632,7 +632,7 @@ def _makePodmanRunCommand(
         )
 
     # Interactive if possible only.
-    if sys.stdout.isatty():
+    if isTerminalStream(sys.stdout):
         run_command.append("-it")
 
     run_command += [

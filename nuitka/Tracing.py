@@ -54,8 +54,9 @@ def printSeparator(level=0):
 
 
 def isTerminalStream(stream):
-    # Python sets standard streams to None if their handle is invalid.
-    return stream is not None and stream.isatty()
+    # Python sets standard streams to None if their handle is invalid, and SCons
+    # wraps that None in an object that then lacks "isatty".
+    return hasattr(stream, "isatty") and stream.isatty()
 
 
 def printLine(*what, **kwargs):
