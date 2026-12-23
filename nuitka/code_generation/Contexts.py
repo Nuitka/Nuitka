@@ -989,9 +989,6 @@ class PythonModuleContext(
     def getDataFilename(self):
         return self.data_filename
 
-    def setFrameGuardMode(self, guard_mode):
-        assert guard_mode == "once"
-
     def addHelperCode(self, key, code):
         assert key not in self.helper_codes, key
 

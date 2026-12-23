@@ -68,10 +68,8 @@ def _getFrameCacheClaimIdentifier(frame_identifier):
 def generateStatementsFrameCode(statement_sequence, emit, context):
     # TODO: Merge standard and generator frame varieties once generators can be
     # inlined.
-    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+    # pylint: disable=too-many-locals
     context.pushCleanupScope()
-
-    guard_mode = statement_sequence.getGuardMode()
 
     code_object = statement_sequence.getCodeObject()
     code_object_access_code = getCodeObjectAccessCode(
@@ -128,7 +126,7 @@ def generateStatementsFrameCode(statement_sequence, emit, context):
     else:
         frame_return_exit = None
 
-    if guard_mode == "generator":
+    if statement_sequence.hasStructureMember():
         # TODO: This case should also care about "needs_preserve", as for
         # Python3 it is actually not a stub of empty code.
 
@@ -146,7 +144,7 @@ def generateStatementsFrameCode(statement_sequence, emit, context):
             emit=emit,
             context=context,
         )
-    elif guard_mode in ("full", "once"):
+    else:
         getFrameGuardHeavyCode(
             frame_node=statement_sequence,
             code_identifier=code_object_access_code,
@@ -159,8 +157,6 @@ def generateStatementsFrameCode(statement_sequence, emit, context):
             emit=emit,
             context=context,
         )
-    else:
-        assert False, guard_mode
 
     context.popFrameVariables()
     context.popFrameHandle()
@@ -395,7 +391,12 @@ def getFrameGuardHeavyCode(
     no_exception_exit = context.allocateLabel("frame_no_exception")
 
     frame_identifier = context.getFrameHandle()
-    if frame_node.getGuardMode() == "full":
+    # Inline class/outline bodies share their enclosing entry point. Cache
+    # frames that can be reached again in a loop or a repeated function call.
+    if (
+        frame_node.getContainingLoopNode() is not None
+        or not context.getEntryPoint().isCompiledPythonModule()
+    ):
         frame_cache_identifier = context.variable_storage.addFrameCacheDeclaration(
             frame_identifier.code_name
         )

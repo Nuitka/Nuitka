@@ -114,19 +114,6 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsFrameBaseGeneratedB
 
         return cls(code_object=code_object, source_ref=source_ref, **other_args)
 
-    def getGuardMode(self):
-        provider = self.getParentVariableProvider()
-
-        while provider.isExpressionClassBodyBase():
-            provider = provider.getParentVariableProvider()
-
-        if provider.isCompiledPythonModule():
-            return "once"
-        else:
-            return "full"
-
-        return self.guard_mode
-
     @staticmethod
     def needsExceptionFramePreservation():
         return True
@@ -450,11 +437,6 @@ class StatementsFrameGeneratorBase(StatementsFrameBase):
             needs_frame_locals=needs_frame_locals,
             source_ref=source_ref,
         )
-
-    @staticmethod
-    def getGuardMode():
-        # TODO: Can the "once" code be made usable for it.
-        return "generator"
 
     @staticmethod
     def hasStructureMember():
