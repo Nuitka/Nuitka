@@ -9334,7 +9334,7 @@
         'import site as _site': '_site = None'
         'if _running_from_pip_package()': 'if False'
 
-- module-name: 'tensorflow_probability.python' # checksum: 33557ce7
+- module-name: 'tensorflow_probability.python' # checksum: dd94619b
   anti-bloat:
     - description: 'remove useless distutils usage'
       replacements_plain:
@@ -9342,12 +9342,53 @@
         'import distutils.version': ''
   implicit-imports:
     - depends:
+        - 'tensorflow_probability.python.debugging'
         - 'tensorflow_probability.python.experimental'
+        - 'tensorflow_probability.python.glm'
+        - 'tensorflow_probability.python.optimizer'
+      when: 'has_module("tensorflow")'
 
 - module-name: 'tensorflow_probability.python.bijectors.glow' # checksum: 44c3c53b
   implicit-imports:
     - depends:
         - 'keras.api._v2'
+
+- module-name: 'tensorflow_probability.python.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
+
+- module-name: 'tensorflow_probability.python.internal.backend.jax.linalg_impl' # checksum: cfff98eb
+  implicit-imports:
+    - depends:
+        - 'jax.scipy.linalg'
+
+- module-name: 'tensorflow_probability.python.internal.backend.jax.numpy_math' # checksum: 99162515
+  implicit-imports:
+    - depends:
+        - 'jax.scipy.special'
+
+- module-name: 'tensorflow_probability.substrates.jax.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
+
+- module-name: 'tensorflow_probability.substrates.numpy.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
 
 - module-name: 'tensorrt_libs' # checksum: 7630569e
   dlls:
