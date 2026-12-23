@@ -2609,6 +2609,24 @@
     - depends:
         - 'jarowinkler._initialize_cpp'
 
+- module-name: 'jax._src.lib.mlir.dialects' # checksum: f234fb92
+  implicit-imports:
+    - depends:
+        - 'jaxlib.mlir.dialects.arith'
+        - 'jaxlib.mlir.dialects.builtin'
+        - 'jaxlib.mlir.dialects.chlo'
+        - 'jaxlib.mlir.dialects.func'
+        - 'jaxlib.mlir.dialects.gpu'
+        - 'jaxlib.mlir.dialects.llvm'
+        - 'jaxlib.mlir.dialects.math'
+        - 'jaxlib.mlir.dialects.memref'
+        - 'jaxlib.mlir.dialects.mhlo'
+        - 'jaxlib.mlir.dialects.nvgpu'
+        - 'jaxlib.mlir.dialects.nvvm'
+        - 'jaxlib.mlir.dialects.scf'
+        - 'jaxlib.mlir.dialects.sparse_tensor'
+        - 'jaxlib.mlir.dialects.vector'
+
 - module-name: 'jax.version' # checksum: cd20d237
   anti-bloat:
     - description: 'remove git call'
