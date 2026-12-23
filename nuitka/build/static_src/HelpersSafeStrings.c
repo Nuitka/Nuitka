@@ -164,6 +164,13 @@ void appendStringSafeW(wchar_t *target, char const *source, size_t buffer_size) 
     if (unlikely(utf8_locale == (locale_t)0)) {
         utf8_locale = newlocale(LC_CTYPE_MASK, "UTF-8", (locale_t)0);
 
+        if (utf8_locale == (locale_t)0) {
+            utf8_locale = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
+        }
+        if (utf8_locale == (locale_t)0) {
+            utf8_locale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", (locale_t)0);
+        }
+
         if (unlikely(utf8_locale == (locale_t)0)) {
             abort();
         }
