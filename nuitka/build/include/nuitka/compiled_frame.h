@@ -604,7 +604,8 @@ NUITKA_MAY_BE_UNUSED static inline void Nuitka_FrameCache_Release(struct Nuitka_
 }
 
 NUITKA_MAY_BE_UNUSED static inline struct Nuitka_FrameCacheHandle *
-Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_FrameObject **frame) {
+Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_FrameObject **frame,
+                       PyObject *expected_globals) {
     assert(cache != NULL);
     assert(frame != NULL);
 
@@ -625,7 +626,16 @@ Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_Fram
         return cache;
     }
 
-    if (isFrameUnusable(cached_frame)) {
+    // A module may be executed again in a new module object, e.g. after
+    // removing its previous instance from sys.modules. A cached frame still
+    // owns the old globals dictionary; it must not be used for the new one.
+#if PYTHON_VERSION < 0x3b0
+    PyObject *cached_globals = cached_frame->m_frame.f_globals;
+#else
+    PyObject *cached_globals = cached_frame->m_interpreter_frame.f_globals;
+#endif
+
+    if (isFrameUnusable(cached_frame) || cached_globals != expected_globals) {
         cache->frame = NULL;
         cached_frame->m_frame_cache = NULL;
 

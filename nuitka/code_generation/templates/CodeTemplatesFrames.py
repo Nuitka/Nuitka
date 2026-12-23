@@ -16,7 +16,7 @@ struct Nuitka_FrameObject *initial_frame;
 {% if frame_cache_identifier %}
 struct Nuitka_FrameCacheHandle *{{cache_claim_identifier}};
 
-{{cache_claim_identifier}} = Nuitka_FrameCache_Take(&{{frame_cache_identifier}}, &{{init_frame}});
+{{cache_claim_identifier}} = Nuitka_FrameCache_Take(&{{frame_cache_identifier}}, &{{init_frame}}, (PyObject *){{module_dict}});
 
 if ({{cache_claim_identifier}} == NULL) {
     // Another call owns the cache, use an uncached frame for this call.
