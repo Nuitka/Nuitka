@@ -613,8 +613,8 @@ def _buildMatchOr(provider, pattern, make_against, source_ref):
         for or_condition, or_assignments in zip(
             reversed(or_condition_list), reversed(or_assignments_list)
         ):
-            assert or_assignments is not None, (source_ref, or_assignments_list)
-            statements = list(or_assignments)
+            # Some patterns perform their own assignments in the condition.
+            statements = list(or_assignments or ())
             statements.append(
                 makeStatementReturnConstant(constant=True, source_ref=source_ref)
             )
