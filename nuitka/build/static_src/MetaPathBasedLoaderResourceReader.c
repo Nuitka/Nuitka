@@ -9,13 +9,14 @@
 #ifdef __IDE_ONLY__
 #include "nuitka/prelude.h"
 #include "nuitka/unfreezing.h"
+
+static char const *_kw_list_get_data[2];
 #endif
 
 static void Nuitka_LoaderEntryDisplayName(struct Nuitka_MetaPathBasedLoaderEntry const *entry, char *buffer,
                                           size_t buffer_size);
 static PyObject *getModuleDirectory(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry,
                                     PyObject *module_name);
-static char const *_kw_list_get_data[2];
 
 #if PYTHON_VERSION >= 0x370
 

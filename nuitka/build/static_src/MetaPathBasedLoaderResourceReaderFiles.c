@@ -29,8 +29,6 @@ struct Nuitka_ResourceReaderFilesObject {
     PyObject *m_path;
 };
 
-static PyTypeObject Nuitka_ResourceReaderFiles_Type;
-
 static PyObject *Nuitka_ResourceReaderFiles_New(PyThreadState *tstate,
                                                 struct Nuitka_MetaPathBasedLoaderEntry const *entry,
                                                 PyObject *module_name, PyObject *path);
@@ -406,25 +404,6 @@ static PyObject *Nuitka_ResourceReaderFiles_as_posix(PyObject *files_obj, PyObje
 #else
     return path;
 #endif
-}
-
-PyObject *Nuitka_ResourceReaderFiles_nb_truediv(PyObject *self, PyObject *arg) {
-    if (unlikely(!Nuitka_PyObject_TypeCheck(self, &Nuitka_ResourceReaderFiles_Type))) {
-        return Py_NewRef_IMMORTAL(Py_NotImplemented);
-    }
-
-    struct Nuitka_ResourceReaderFilesObject *files = (struct Nuitka_ResourceReaderFilesObject *)self;
-    PyThreadState *tstate = PyThreadState_GET();
-
-    PyObject *joined = _Nuitka_ResourceReaderFiles_JoinChild(tstate, files->m_path, arg);
-    if (unlikely(joined == NULL)) {
-        return NULL;
-    }
-
-    PyObject *result = Nuitka_ResourceReaderFiles_New(tstate, files->m_loader_entry, files->m_module_name, joined);
-    Py_DECREF(joined);
-
-    return result;
 }
 
 static char const *_kw_list_open[] = {"mode", "buffering", "encoding", "errors", "newline", NULL};
@@ -809,6 +788,25 @@ static PyTypeObject Nuitka_ResourceReaderFiles_Type = {
     0,                                                      // tp_members
     Nuitka_ResourceReaderFiles_tp_getset,                   // tp_getset
 };
+
+static PyObject *Nuitka_ResourceReaderFiles_nb_truediv(PyObject *self, PyObject *arg) {
+    if (unlikely(!Nuitka_PyObject_TypeCheck(self, &Nuitka_ResourceReaderFiles_Type))) {
+        return Py_NewRef_IMMORTAL(Py_NotImplemented);
+    }
+
+    struct Nuitka_ResourceReaderFilesObject *files = (struct Nuitka_ResourceReaderFilesObject *)self;
+    PyThreadState *tstate = PyThreadState_GET();
+
+    PyObject *joined = _Nuitka_ResourceReaderFiles_JoinChild(tstate, files->m_path, arg);
+    if (unlikely(joined == NULL)) {
+        return NULL;
+    }
+
+    PyObject *result = Nuitka_ResourceReaderFiles_New(tstate, files->m_loader_entry, files->m_module_name, joined);
+    Py_DECREF(joined);
+
+    return result;
+}
 
 #if PYTHON_VERSION >= 0x390
 static void registerResourceReaderFiles(PyThreadState *tstate, PyObject *resources_module) {
