@@ -29,7 +29,11 @@ from nuitka.nodes.ConditionalNodes import (
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
+    ExpressionDictCheckBuiltinIteration,
     ExpressionDictOperationIteritems,
+    ExpressionDictSubclassCopy,
+    ExpressionMappingKeysIterator,
+    ExpressionMappingKeysIteratorSince315,
     StatementDictOperationSet,
     StatementDictOperationSetKeyValue,
 )
@@ -44,6 +48,7 @@ from nuitka.nodes.FunctionNodes import (
     makeExpressionFunctionCreation,
 )
 from nuitka.nodes.LoopNodes import StatementLoop, StatementLoopBreak
+from nuitka.nodes.NodeMakingHelpers import makeVariableRefNode
 from nuitka.nodes.OperatorNodes import makeBinaryOperationNode
 from nuitka.nodes.ReturnNodes import StatementReturn
 from nuitka.nodes.SubscriptNodes import (
@@ -75,7 +80,7 @@ from .InternalModule import (
 from .ReformulationTryExceptStatements import makeTryExceptSingleHandlerNode
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .TreeHelpers import (
-    makeCallNode,
+    makeStatementsSequence,
     makeStatementsSequenceFromStatement,
     makeStatementsSequenceFromStatements,
 )
@@ -459,7 +464,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
 
         error_arg = _makeNameAttributeLookup(
             ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
+                value=makeVariableRefNode(
                     variable=star_dict_variable, source_ref=internal_source_ref
                 ),
                 source_ref=internal_source_ref,
@@ -491,7 +496,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
                 ),
                 _makeNameAttributeLookup(
                     ExpressionBuiltinType1(
-                        value=ExpressionVariableRef(
+                        value=makeVariableRefNode(
                             variable=star_dict_variable,
                             source_ref=internal_source_ref,
                         ),
@@ -551,13 +556,88 @@ def _makeIteratingLoopStatement(tmp_iter_variable, tmp_item_variable, statements
 
 
 def _makeDictCopy(variable):
-    return ExpressionBuiltinDict(
-        pos_arg=ExpressionVariableRef(
-            variable=variable, source_ref=internal_source_ref
-        ),
-        pairs=(),
+    return ExpressionDictSubclassCopy(
+        value=makeVariableRefNode(variable=variable, source_ref=internal_source_ref),
         source_ref=internal_source_ref,
     )
+
+
+def _makeMappingKeysIteration(
+    called_variable, star_dict_variable, tmp_iter_variable, tmp_key_variable, statements
+):
+    # Since Python 3.15 only a missing 'keys' attribute is translated into a
+    # non-mapping error; exceptions from invoking the method or reading values
+    # are propagated unchanged.
+    iteration_statements = []
+
+    if python_version >= 0x3F0:
+        iteration_statements.append(
+            makeTryExceptSingleHandlerNode(
+                tried=makeStatementAssignmentVariable(
+                    variable=tmp_iter_variable,
+                    source=_makeNameAttributeLookup(
+                        makeVariableRefNode(
+                            variable=star_dict_variable, source_ref=internal_source_ref
+                        ),
+                        attribute_name="keys",
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                exception_name="AttributeError",
+                handler_body=_makeRaiseExceptionMustBeMapping(
+                    called_variable=called_variable,
+                    star_dict_variable=star_dict_variable,
+                ),
+                source_ref=internal_source_ref,
+            )
+        )
+        keys_iterator = ExpressionMappingKeysIteratorSince315(
+            mapping=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
+            ),
+            keys_method=ExpressionTempVariableRef(
+                variable=tmp_iter_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        )
+    else:
+        keys_iterator = ExpressionMappingKeysIterator(
+            mapping=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        )
+
+    iteration_statements.append(
+        makeStatementAssignmentVariable(
+            variable=tmp_iter_variable,
+            source=keys_iterator,
+            source_ref=internal_source_ref,
+        )
+    )
+    iteration_statements.append(
+        _makeIteratingLoopStatement(
+            tmp_iter_variable=tmp_iter_variable,
+            tmp_item_variable=tmp_key_variable,
+            statements=statements,
+        )
+    )
+
+    tried = makeStatementsSequence(
+        statements=iteration_statements, source_ref=internal_source_ref
+    )
+
+    if python_version < 0x3F0:
+        tried = makeTryExceptSingleHandlerNode(
+            tried=tried,
+            exception_name="AttributeError",
+            handler_body=_makeRaiseExceptionMustBeMapping(
+                called_variable=called_variable, star_dict_variable=star_dict_variable
+            ),
+            source_ref=internal_source_ref,
+        )
+
+    return tried
 
 
 def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_variable):
@@ -568,9 +648,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
     tmp_iter_variable = result.allocateTempVariable(
         temp_scope, "iter", temp_type="object"
-    )
-    tmp_keys_variable = result.allocateTempVariable(
-        temp_scope, "keys", temp_type="object"
     )
     tmp_key_variable = result.allocateTempVariable(
         temp_scope, "key", temp_type="object"
@@ -585,7 +662,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
                     left=ExpressionTempVariableRef(
                         variable=tmp_key_variable, source_ref=internal_source_ref
                     ),
-                    right=ExpressionVariableRef(
+                    right=makeVariableRefNode(
                         variable=tmp_dict_variable, source_ref=internal_source_ref
                     ),
                     source_ref=internal_source_ref,
@@ -607,7 +684,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
                 variable=tmp_key_variable, source_ref=internal_source_ref
             ),
             value=ExpressionSubscriptLookup(
-                expression=ExpressionVariableRef(
+                expression=makeVariableRefNode(
                     variable=star_dict_variable, source_ref=internal_source_ref
                 ),
                 subscript=ExpressionTempVariableRef(
@@ -620,36 +697,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
 
     mapping_case = makeStatementsSequenceFromStatements(
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementAssignmentVariable(
-                variable=tmp_keys_variable,
-                source=makeCallNode(
-                    _makeNameAttributeLookup(
-                        ExpressionVariableRef(
-                            variable=star_dict_variable, source_ref=internal_source_ref
-                        ),
-                        attribute_name="keys",
-                    ),
-                    internal_source_ref,
-                ),
-                source_ref=internal_source_ref,
-            ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=star_dict_variable
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
-            variable=tmp_iter_variable,
-            source=ExpressionBuiltinIter1(
-                value=ExpressionTempVariableRef(
-                    variable=tmp_keys_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
         makeStatementAssignmentVariable(
             variable=tmp_dict_variable,
             source=makeConstantRefNode(
@@ -657,9 +704,11 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
             ),
             source_ref=internal_source_ref,
         ),
-        _makeIteratingLoopStatement(
+        _makeMappingKeysIteration(
+            called_variable=called_variable,
+            star_dict_variable=star_dict_variable,
             tmp_iter_variable=tmp_iter_variable,
-            tmp_item_variable=tmp_key_variable,
+            tmp_key_variable=tmp_key_variable,
             statements=loop_body,
         ),
         makeStatementAssignmentVariable(
@@ -672,13 +721,11 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
 
     if states.has_guaranteed_runtime_gil:
-        # An exact dictionary can be passed on unchanged. Subclasses with
-        # overridden "keys" or iteration need to be converted to an exact
-        # dictionary first, as CPython does for the dictionary fast path.
+        # With the GIL, exact dictionaries need not be copied.
         dict_source = ExpressionConditional(
             condition=ExpressionComparisonIsNot(
                 left=ExpressionBuiltinType1(
-                    value=ExpressionVariableRef(
+                    value=makeVariableRefNode(
                         variable=star_dict_variable, source_ref=internal_source_ref
                     ),
                     source_ref=internal_source_ref,
@@ -689,7 +736,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
                 source_ref=internal_source_ref,
             ),
             expression_yes=_makeDictCopy(star_dict_variable),
-            expression_no=ExpressionVariableRef(
+            expression_no=makeVariableRefNode(
                 variable=star_dict_variable, source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
@@ -706,12 +753,9 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
 
     tried = makeStatementConditional(
-        condition=ExpressionBuiltinIsinstance(
-            instance=ExpressionVariableRef(
+        condition=ExpressionDictCheckBuiltinIteration(
+            value=makeVariableRefNode(
                 variable=star_dict_variable, source_ref=internal_source_ref
-            ),
-            classes=makeExpressionBuiltinTypeRef(
-                builtin_name="dict", source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
@@ -726,7 +770,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         variables=(
             tmp_dict_variable,
             tmp_iter_variable,
-            tmp_keys_variable,
             tmp_key_variable,
         ),
         source_ref=internal_source_ref,
@@ -853,14 +896,11 @@ def _makeStarDictArgumentMergeToKwStatement(
     tmp_iter_variable = result.allocateTempVariable(
         temp_scope, "iter", temp_type="object"
     )
-    tmp_keys_variable = result.allocateTempVariable(
-        temp_scope, "keys", temp_type="object"
-    )
     tmp_key_variable = result.allocateTempVariable(
         temp_scope, "key_xxx", temp_type="object"
     )
 
-    tmp_variables = [tmp_iter_variable, tmp_keys_variable, tmp_key_variable]
+    tmp_variables = [tmp_iter_variable, tmp_key_variable]
     mapping_loop_body = (
         makeStatementConditional(
             condition=ExpressionComparisonIn(
@@ -886,7 +926,7 @@ def _makeStarDictArgumentMergeToKwStatement(
                 variable=tmp_key_variable, source_ref=internal_source_ref
             ),
             source=ExpressionSubscriptLookup(
-                expression=ExpressionVariableRef(
+                expression=makeVariableRefNode(
                     variable=star_dict_variable, source_ref=internal_source_ref
                 ),
                 subscript=ExpressionTempVariableRef(
@@ -898,42 +938,12 @@ def _makeStarDictArgumentMergeToKwStatement(
         ),
     )
 
-    mapping_case = makeStatementsSequenceFromStatements(
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementAssignmentVariable(
-                variable=tmp_keys_variable,
-                source=makeCallNode(
-                    _makeNameAttributeLookup(
-                        ExpressionVariableRef(
-                            variable=star_dict_variable, source_ref=internal_source_ref
-                        ),
-                        attribute_name="keys",
-                    ),
-                    internal_source_ref,
-                ),
-                source_ref=internal_source_ref,
-            ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=star_dict_variable
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
-            variable=tmp_iter_variable,
-            source=ExpressionBuiltinIter1(
-                value=ExpressionTempVariableRef(
-                    variable=tmp_keys_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
-        _makeIteratingLoopStatement(
-            tmp_iter_variable=tmp_iter_variable,
-            tmp_item_variable=tmp_key_variable,
-            statements=mapping_loop_body,
-        ),
+    mapping_case = _makeMappingKeysIteration(
+        called_variable=called_variable,
+        star_dict_variable=star_dict_variable,
+        tmp_iter_variable=tmp_iter_variable,
+        tmp_key_variable=tmp_key_variable,
+        statements=mapping_loop_body,
     )
 
     temp_scope = result.allocateTempScope("dict")
@@ -1032,12 +1042,9 @@ def _makeStarDictArgumentMergeToKwStatement(
     )
 
     tried = makeStatementConditional(
-        condition=ExpressionBuiltinIsinstance(
-            instance=ExpressionVariableRef(
+        condition=ExpressionDictCheckBuiltinIteration(
+            value=makeVariableRefNode(
                 variable=star_dict_variable, source_ref=internal_source_ref
-            ),
-            classes=makeExpressionBuiltinTypeRef(
-                builtin_name="dict", source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
@@ -1894,36 +1901,12 @@ def getFunctionCallHelperDictionaryUnpacking():
         ) + update_body
 
     loop_body = (
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementsSequenceFromStatements(
-                makeStatementAssignmentVariable(
-                    variable=tmp_iter2_variable,
-                    source=ExpressionBuiltinIter1(
-                        value=makeCallNode(
-                            _makeNameAttributeLookup(
-                                ExpressionTempVariableRef(
-                                    variable=tmp_item_variable,
-                                    source_ref=internal_source_ref,
-                                ),
-                                attribute_name="keys",
-                            ),
-                            internal_source_ref,
-                        ),
-                        source_ref=internal_source_ref,
-                    ),
-                    source_ref=internal_source_ref,
-                ),
-                _makeIteratingLoopStatement(
-                    tmp_iter_variable=tmp_iter2_variable,
-                    tmp_item_variable=tmp_key_variable,
-                    statements=update_body,
-                ),
-            ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=tmp_item_variable
-            ),
-            source_ref=internal_source_ref,
+        _makeMappingKeysIteration(
+            called_variable=called_variable,
+            star_dict_variable=tmp_item_variable,
+            tmp_iter_variable=tmp_iter2_variable,
+            tmp_key_variable=tmp_key_variable,
+            statements=update_body,
         ),
     )
 
@@ -1931,12 +1914,9 @@ def getFunctionCallHelperDictionaryUnpacking():
     # is merged, which CPython does with the dictionary locked.
     loop_body = (
         makeStatementConditional(
-            condition=ExpressionBuiltinIsinstance(
-                instance=ExpressionTempVariableRef(
+            condition=ExpressionDictCheckBuiltinIteration(
+                value=ExpressionTempVariableRef(
                     variable=tmp_item_variable, source_ref=internal_source_ref
-                ),
-                classes=makeExpressionBuiltinTypeRef(
-                    builtin_name="dict", source_ref=internal_source_ref
                 ),
                 source_ref=internal_source_ref,
             ),

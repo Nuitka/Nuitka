@@ -35,11 +35,14 @@ from .BuiltinOperationNodeBasesGenerated import (
     ExpressionDictOperationViewvaluesBase,
 )
 from .ChildrenHavingMixins import (
+    ChildrenExpressionDictCheckBuiltinIterationMixin,
     ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ChildrenExpressionDictOperationItemMixin,
     ChildrenExpressionDictOperationUpdatePairsMixin,
     ChildrenExpressionDictSubclassCopyMixin,
     ChildrenExpressionMakeDictMixin,
+    ChildrenExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorSince315Mixin,
 )
 from .ConstantRefNodes import (
     ExpressionConstantDictEmptyRef,
@@ -56,6 +59,7 @@ from .NodeMakingHelpers import (
     makeRaiseExceptionExpressionFromTemplate,
     makeRaiseExceptionReplacementExpression,
     makeStatementOnlyNodesFromExpressions,
+    wrapExpressionWithNodeSideEffects,
     wrapExpressionWithSideEffects,
 )
 from .shapes.IteratorShapes import tshape_iterator
@@ -956,6 +960,107 @@ class ExpressionDictOperationGet3(ExpressionDictOperationGet3Base):
                 + self.subnode_key.extractSideEffects()
                 + self.subnode_default.extractSideEffects()
             )
+
+
+class ExpressionMappingKeysIteratorMixin(object):
+    __slots__ = ()
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_mapping.onContentEscapes(trace_collection)
+
+    def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def getTypeShape():
+        return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionMappingKeysIterator(
+    ExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorMixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_MAPPING_KEYS_ITERATOR"
+    python_version_spec = "< 0x3f0"
+
+    named_children = ("mapping",)
+
+    def __init__(self, mapping, source_ref):
+        ChildrenExpressionMappingKeysIteratorMixin.__init__(self, mapping=mapping)
+        ExpressionBase.__init__(self, source_ref)
+
+
+class ExpressionMappingKeysIteratorSince315(
+    ExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorSince315Mixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_MAPPING_KEYS_ITERATOR_SINCE315"
+    python_version_spec = ">= 0x3f0"
+
+    named_children = ("mapping", "keys_method")
+
+    def __init__(self, mapping, keys_method, source_ref):
+        ChildrenExpressionMappingKeysIteratorSince315Mixin.__init__(
+            self, mapping=mapping, keys_method=keys_method
+        )
+        ExpressionBase.__init__(self, source_ref)
+
+    def onContentEscapes(self, trace_collection):
+        ExpressionMappingKeysIteratorMixin.onContentEscapes(self, trace_collection)
+        self.subnode_keys_method.onContentEscapes(trace_collection)
+
+
+class ExpressionDictCheckBuiltinIteration(
+    ExpressionBoolShapeExactMixin,
+    SideEffectsFromChildrenMixin,
+    ChildrenExpressionDictCheckBuiltinIterationMixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_DICT_CHECK_BUILTIN_ITERATION"
+
+    named_children = ("value",)
+
+    def __init__(self, value, source_ref):
+        ChildrenExpressionDictCheckBuiltinIterationMixin.__init__(self, value=value)
+        ExpressionBase.__init__(self, source_ref)
+
+    def computeExpression(self, trace_collection):
+        value = self.subnode_value
+
+        if value.hasShapeDictionaryExact():
+            result = True
+        elif value.isCompileTimeConstant():
+            result = value.getCompileTimeConstantType() is dict
+        else:
+            return self, None, None
+
+        return (
+            wrapExpressionWithNodeSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=result, node=self, user_provided=False
+                ),
+                old_node=value,
+            ),
+            "new_constant",
+            "Computed builtin dictionary iteration check.",
+        )
+
+    def mayRaiseException(self, exception_type):
+        return self.subnode_value.mayRaiseException(exception_type)
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
 
 class ExpressionDictSubclassCopy(

@@ -1976,10 +1976,17 @@ call of the functions below is a hint that it should be replaced.
       -  Same helper and unconditional override as ``PyDict_Merge``.
 
    -  -  ``PyDict_Copy``
-      -  ``DICT_COPY``
+
+      -  ``DICT_COPY``, ``DICT_SUBCLASS_COPY``
+
       -  ``helper/dictionaries.h``
-      -  Exact ``dict`` only; direct table copy that shares split-table
-         keys where CPython does.
+
+      -  ``DICT_COPY`` requires an exact ``dict``. Use
+         ``DICT_SUBCLASS_COPY`` for a ``dict`` or subtype when
+         ``DICT_CHECK_BUILTIN_ITERATION`` holds, not arbitrary mappings.
+         Both return a new exact dictionary, share split-table keys
+         where CPython does, and return ``NULL`` with an exception set
+         on failure (including key equality during sparse copying).
 
    -  -  ``PyDict_Contains``
       -  ``DICT_HAS_ITEM``

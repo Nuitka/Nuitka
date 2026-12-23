@@ -122,6 +122,7 @@ from .CtypesCodes import generateCtypesCdllCallCode
 from .DictCodes import (
     generateBuiltinDictCode,
     generateBuiltinFrozendictCode,
+    generateDictCheckBuiltinIterationCode,
     generateDictionaryCreationCode,
     generateDictOperationClearCode,
     generateDictOperationCopyCode,
@@ -153,6 +154,7 @@ from .DictCodes import (
     generateDictOperationViewkeysCode,
     generateDictOperationViewvaluesCode,
     generateDictSubclassCopyCode,
+    generateMappingKeysIteratorCode,
 )
 from .EvalCodes import (
     generateBuiltinCompileCode,
@@ -871,6 +873,9 @@ addExpressionDispatchDict(
         "EXPRESSION_DICT_OPERATION_HASKEY": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_IN": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_NOT_IN": generateDictOperationInCode,
+        "EXPRESSION_MAPPING_KEYS_ITERATOR": generateMappingKeysIteratorCode,
+        "EXPRESSION_MAPPING_KEYS_ITERATOR_SINCE315": generateMappingKeysIteratorCode,
+        "EXPRESSION_DICT_CHECK_BUILTIN_ITERATION": generateDictCheckBuiltinIterationCode,
         "EXPRESSION_DICT_SUBCLASS_COPY": generateDictSubclassCopyCode,
         "EXPRESSION_DICT_OPERATION_COPY": generateDictOperationCopyCode,
         "EXPRESSION_DICT_OPERATION_CLEAR": generateDictOperationClearCode,

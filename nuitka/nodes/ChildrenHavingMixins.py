@@ -9566,6 +9566,188 @@ ChildrenExpressionBuiltinRange3Mixin = ChildrenHavingLowHighStepMixin
 ChildrenExpressionBuiltinXrange3Mixin = ChildrenHavingLowHighStepMixin
 
 
+class ChildHavingMappingMixin(object):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(
+        self,
+        mapping,
+    ):
+        mapping.parent = self
+
+        self.subnode_mapping = mapping
+
+    def getVisitableNodes(self):
+        return (self.subnode_mapping,)
+
+    def getVisitableNodesNamed(self):
+        return (("mapping", self.subnode_mapping),)
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_mapping
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_mapping = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "mapping": self.subnode_mapping.makeClone(),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_mapping.finalize()
+        del self.subnode_mapping
+
+    def computeExpressionRaw(self, trace_collection):
+        expression = trace_collection.onExpression(self.subnode_mapping)
+
+        if expression.willRaiseAnyException():
+            return (
+                expression,
+                "new_raise",
+                lambda: "For '%s' the child expression '%s' will raise."
+                % (self.getChildNameNice(), expression.getChildNameNice()),
+            )
+
+        return self.computeExpression(trace_collection)
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_mapping.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionMappingKeysIteratorMixin = ChildHavingMappingMixin
+
+
+class ChildrenHavingMappingKeysMethodMixin(object):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(
+        self,
+        mapping,
+        keys_method,
+    ):
+        mapping.parent = self
+
+        self.subnode_mapping = mapping
+
+        keys_method.parent = self
+
+        self.subnode_keys_method = keys_method
+
+    def getVisitableNodes(self):
+        return (
+            self.subnode_mapping,
+            self.subnode_keys_method,
+        )
+
+    def getVisitableNodesNamed(self):
+        return (
+            ("mapping", self.subnode_mapping),
+            ("keys_method", self.subnode_keys_method),
+        )
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_mapping
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_mapping = new_node
+
+            return
+
+        value = self.subnode_keys_method
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_keys_method = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "mapping": self.subnode_mapping.makeClone(),
+            "keys_method": self.subnode_keys_method.makeClone(),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_mapping.finalize()
+        del self.subnode_mapping
+        self.subnode_keys_method.finalize()
+        del self.subnode_keys_method
+
+    def computeExpressionRaw(self, trace_collection):
+        for count, sub_expression in enumerate(self.getVisitableNodes()):
+            expression = trace_collection.onExpression(sub_expression)
+
+            if expression.willRaiseAnyException():
+                sub_expressions = self.getVisitableNodes()
+
+                wrapped_expression = wrapExpressionWithSideEffects(
+                    side_effects=sub_expressions[:count],
+                    old_node=sub_expression,
+                    new_node=expression,
+                )
+
+                return (
+                    wrapped_expression,
+                    "new_raise",
+                    lambda: "For '%s' the child expression '%s' will raise."
+                    % (self.getChildNameNice(), expression.getChildNameNice()),
+                )
+
+        return self.computeExpression(trace_collection)
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_mapping.collectVariableAccesses(emit_variable)
+        self.subnode_keys_method.collectVariableAccesses(emit_variable)
+
+
+ChildrenExpressionMappingKeysIteratorSince315Mixin = (
+    ChildrenHavingMappingKeysMethodMixin
+)
+
+
 class ChildrenHavingMetaclassBasesMixin(object):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -18643,6 +18825,7 @@ ChildrenExpressionBuiltinHashMixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinInt1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinLong1Mixin = ChildHavingValueMixin
 ChildrenExpressionBuiltinSingleArgBaseMixin = ChildHavingValueMixin
+ChildrenExpressionDictCheckBuiltinIterationMixin = ChildHavingValueMixin
 ChildrenExpressionDictSubclassCopyMixin = ChildHavingValueMixin
 ChildrenExpressionFunctionErrorStrMixin = ChildHavingValueMixin
 ChildrenExpressionIsIterableMixin = ChildHavingValueMixin

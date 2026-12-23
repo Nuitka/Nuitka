@@ -32,6 +32,7 @@ from .ErrorCodes import (
 )
 from .LabelCodes import getGotoCode, getLabelCode
 from .PythonAPICodes import (
+    generateCAPIBoolCode,
     generateCAPIErrorCode,
     generateCAPIObjectCode,
     generateCAPIObjectCode0,
@@ -870,6 +871,38 @@ def generateDictOperationUpdate3Code(to_name, expression, emit, context):
     )
 
     assignConstantNoneResult(to_name, emit, context)
+
+
+def generateMappingKeysIteratorCode(to_name, expression, emit, context):
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi=(
+            "DICT_MAPPING_KEYS_ITERATOR_315"
+            if expression.isExpressionMappingKeysIteratorSince315()
+            else "DICT_MAPPING_KEYS_ITERATOR"
+        ),
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
+def generateDictCheckBuiltinIterationCode(to_name, expression, emit, context):
+    generateCAPIBoolCode(
+        to_name=to_name,
+        capi="DICT_CHECK_BUILTIN_ITERATION",
+        tstate=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        res_type="bool",
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
 
 
 def generateDictSubclassCopyCode(to_name, expression, emit, context):

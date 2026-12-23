@@ -5153,6 +5153,92 @@ static bool DICT_CLONE_INTO(PyThreadState *tstate, PyObject *target, PyObject *d
 }
 #endif
 
+#if PYTHON_VERSION >= 0x3f0
+static PyObject *dictUnpackKeysFromMethod(PyThreadState *tstate, PyObject *other, PyObject *keys_func) {
+    PyObject *keys_iterable = CALL_FUNCTION_NO_ARGS(tstate, keys_func);
+    Py_DECREF(keys_func);
+
+    if (unlikely(keys_iterable == NULL)) {
+        return NULL;
+    }
+
+    if (PyList_CheckExact(keys_iterable) || PyTuple_CheckExact(keys_iterable)) {
+        return keys_iterable;
+    }
+
+    PyObject *keys_iter = MAKE_ITERATOR(tstate, keys_iterable);
+
+    if (unlikely(keys_iter == NULL)) {
+        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other,
+                                                            keys_iterable);
+        }
+
+        Py_DECREF(keys_iterable);
+        return NULL;
+    }
+
+    Py_DECREF(keys_iterable);
+
+    PyObject *keys = PySequence_List(keys_iter);
+    Py_DECREF(keys_iter);
+
+    return keys;
+}
+#endif
+
+static PyObject *dictKeysToIterator(PyThreadState *tstate, PyObject *other, PyObject *keys) {
+    PyObject *iter = MAKE_ITERATOR(tstate, keys);
+
+    if (unlikely(iter == NULL)) {
+#if PYTHON_VERSION >= 0x340
+        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
+#if PYTHON_VERSION >= 0x3f0
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other, keys);
+#elif PYTHON_VERSION >= 0x370
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s.keys() returned a non-iterable (type %s)",
+                                                Py_TYPE(other)->tp_name, Py_TYPE(keys)->tp_name);
+#else
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "o.keys() are not iterable");
+#endif
+        }
+#endif
+    }
+
+    NUITKA_UNREFERENCED_PARAMETER(other);
+    return iter;
+}
+
+#if PYTHON_VERSION >= 0x3f0
+PyObject *DICT_MAPPING_KEYS_ITERATOR_315(PyThreadState *tstate, PyObject *mapping, PyObject *keys_func) {
+#else
+PyObject *DICT_MAPPING_KEYS_ITERATOR(PyThreadState *tstate, PyObject *mapping) {
+#endif
+    CHECK_OBJECT(mapping);
+
+    if (PyDict_CheckExact(mapping)) {
+        return MAKE_ITERATOR(tstate, mapping);
+    }
+
+    PyObject *keys;
+#if PYTHON_VERSION >= 0x3f0
+    CHECK_OBJECT(keys_func);
+    Py_INCREF(keys_func);
+    keys = dictUnpackKeysFromMethod(tstate, mapping, keys_func);
+#else
+    keys = Nuitka_Mapping_Keys(tstate, mapping);
+#endif
+
+    if (unlikely(keys == NULL)) {
+        return NULL;
+    }
+
+    PyObject *iter = dictKeysToIterator(tstate, mapping, keys);
+    Py_DECREF(keys);
+
+    return iter;
+}
+
 static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *other, bool for_unpack) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
@@ -5162,7 +5248,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
     // CPython locks both dictionaries for the merge and holds references to
     // the items it copies, which other threads could release otherwise. Its
     // check for an empty dictionary is done with the locks held too.
-    if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+    if (DICT_CHECK_BUILTIN_ITERATION(other)) {
         if (other == dict) {
             return 0;
         }
@@ -5170,17 +5256,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
         return PyDict_Update(dict, other);
     }
 #else
-#if PYTHON_VERSION < 0x300
-    if (PyDict_Check(other)) {
-        if (other == dict) {
-            return 0;
-        }
-
-        if (((PyDictObject *)other)->ma_used == 0) {
-            return 0;
-        }
-#else
-    if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+    if (DICT_CHECK_BUILTIN_ITERATION(other)) {
         if (other == dict) {
             return 0;
         }
@@ -5189,6 +5265,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
             return 0;
         }
 
+#if PYTHON_VERSION >= 0x300
         PyDictObject *other_mp = (PyDictObject *)other;
 #endif
 
@@ -5272,36 +5349,10 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
             return -1;
         }
 
-        PyObject *keys_iterable = CALL_FUNCTION_NO_ARGS(tstate, keys_func);
-        Py_DECREF(keys_func);
+        keys = dictUnpackKeysFromMethod(tstate, other, keys_func);
 
-        if (unlikely(keys_iterable == NULL)) {
+        if (unlikely(keys == NULL)) {
             return -1;
-        }
-
-        if (PyList_CheckExact(keys_iterable) || PyTuple_CheckExact(keys_iterable)) {
-            keys = keys_iterable;
-        } else {
-            PyObject *keys_iter = MAKE_ITERATOR(tstate, keys_iterable);
-
-            if (unlikely(keys_iter == NULL)) {
-                if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
-                    SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other,
-                                                                    keys_iterable);
-                }
-
-                Py_DECREF(keys_iterable);
-                return -1;
-            }
-
-            Py_DECREF(keys_iterable);
-
-            keys = PySequence_List(keys_iter);
-            Py_DECREF(keys_iter);
-
-            if (unlikely(keys == NULL)) {
-                return -1;
-            }
         }
     } else
 #else
@@ -5315,27 +5366,12 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
         }
     }
 
-    PyObject *iter = MAKE_ITERATOR(tstate, keys);
+    PyObject *iter = dictKeysToIterator(tstate, other, keys);
+    Py_DECREF(keys);
 
     if (unlikely(iter == NULL)) {
-#if PYTHON_VERSION >= 0x340
-        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
-#if PYTHON_VERSION >= 0x3f0
-            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other, keys);
-#elif PYTHON_VERSION >= 0x370
-            SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s.keys() returned a non-iterable (type %s)",
-                                                Py_TYPE(other)->tp_name, Py_TYPE(keys)->tp_name);
-#else
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "o.keys() are not iterable");
-#endif
-        }
-#endif
-
-        Py_DECREF(keys);
         return -1;
     }
-
-    Py_DECREF(keys);
 
     PyObject *key;
 

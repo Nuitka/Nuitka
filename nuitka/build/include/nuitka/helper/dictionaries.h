@@ -582,9 +582,26 @@ extern PyObject *DICT_VIEWITEMS(PyObject *dict);
 
 extern PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict);
 
+static inline bool DICT_CHECK_BUILTIN_ITERATION(PyObject *value) {
+    CHECK_OBJECT(value);
+
+#if PYTHON_VERSION < 0x367 || PYTHON_VERSION == 0x370
+    // Older CPython versions use the built-in dictionary iteration for all dict subclasses.
+    return PyDict_Check(value) != 0;
+#else
+    // Since CPython 3.6.7 and 3.7.1, an overridden iterator slot selects the mapping protocol (bpo-34320).
+    return PyDict_Check(value) && Py_TYPE(value)->tp_iter == PyDict_Type.tp_iter;
+#endif
+}
+
 // Like DICT_COPY, but accepts dictionaries including subclasses. Callers must
 // select this only when the built-in dictionary iteration semantics apply.
 extern PyObject *DICT_SUBCLASS_COPY(PyThreadState *tstate, PyObject *dict);
+#if PYTHON_VERSION >= 0x3f0
+extern PyObject *DICT_MAPPING_KEYS_ITERATOR_315(PyThreadState *tstate, PyObject *mapping, PyObject *keys_func);
+#else
+extern PyObject *DICT_MAPPING_KEYS_ITERATOR(PyThreadState *tstate, PyObject *mapping);
+#endif
 extern void DICT_CLEAR(PyObject *dict);
 
 extern bool Nuitka_DictNext(PyObject *dict, Py_ssize_t *pos, PyObject **key_ptr, PyObject **value_ptr);
