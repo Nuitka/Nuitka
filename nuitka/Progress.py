@@ -83,7 +83,6 @@ class NuitkaProgressBarTqdm(object):
         if hasattr(tqdm_file, "original_stream"):
             tqdm_file = tqdm_file.original_stream
 
-        # Render immediately with 0 progress, and setting disable=None enables tty detection.
         self.tqdm = _tqdm(
             iterable=iterable,
             initial=self.progress,
@@ -91,7 +90,7 @@ class NuitkaProgressBarTqdm(object):
                 max(self.total, self.min_total) if self.min_total is not None else None
             ),
             unit=(" " + unit + "s") if unit else "",
-            disable=None,
+            disable=not Tracing.isTerminalStream(tqdm_file),
             leave=False,
             dynamic_ncols=True,
             bar_format=bar_format,
@@ -745,7 +744,7 @@ def closeProgressBar():
         Tracing.progress.close()
         Tracing.progress = None
 
-        if sys.stdout.isatty():
+        if Tracing.isTerminalStream(sys.stdout):
             Tracing.my_print(Tracing.getDisableStylesCode(), end="")
 
         return result
@@ -855,7 +854,7 @@ def _withRichDownloadProgressBar(**kwargs):
         "\u2022",
         _rich_progress.TimeRemainingColumn(),
         transient=True,
-        disable=not sys.stdout.isatty(),
+        disable=not Tracing.isTerminalStream(sys.stdout),
         console=console,
     )
 
@@ -882,7 +881,7 @@ def _withTqdmDownloadProgressBar(*args, **kwargs):
 
     tqdm_kwargs = kwargs.copy()
     tqdm_kwargs.update(
-        disable=None,
+        disable=not Tracing.isTerminalStream(sys.stderr),
         leave=False,
         dynamic_ncols=True,
         bar_format="{desc} {percentage:3.1f}%|{bar:25}| {n_fmt}/{total_fmt}{postfix}"

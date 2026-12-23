@@ -16,6 +16,7 @@ from nuitka.PythonVersions import (
     python_version,
     python_version_str,
 )
+from nuitka.Tracing import isTerminalStream
 
 from .Download import (
     DOWNLOAD_MODE_ASK,
@@ -751,7 +752,7 @@ def tryDownloadPackageName(
             package_spec,
         )
 
-        interactive = sys.stdout.isatty()
+        interactive = isTerminalStream(sys.stdout)
 
         with getNullOutput() as null_output:
             exit_code = subprocess.call(

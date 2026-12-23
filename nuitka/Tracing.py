@@ -53,8 +53,13 @@ def printSeparator(level=0):
     print("    " * level, "*" * 10)
 
 
+def isTerminalStream(stream):
+    # Python sets standard streams to None if their handle is invalid.
+    return stream is not None and stream.isatty()
+
+
 def printLine(*what, **kwargs):
-    is_atty = sys.stdout.isatty()
+    is_atty = isTerminalStream(sys.stdout)
 
     if progress and is_atty:
         progress.close()
@@ -77,6 +82,9 @@ def _isIgnoredOutputError(exception):
 
 
 def _flushStream(stream):
+    if stream is None:
+        return
+
     try:
         if hasattr(stream, "flush_buffer"):
             stream.flush_buffer()
@@ -143,7 +151,7 @@ def _enableAnsi():
 
 
 def hasTerminalLinkSupport():
-    if not sys.stdout.isatty():
+    if not isTerminalStream(sys.stdout):
         return False
 
     terminal_name = os.getenv("TERM_PROGRAM")
@@ -337,7 +345,7 @@ def canUseColor(file_output):
     potentially, but for that we would need to use it everywhere
     first.
     """
-    return file_output.isatty()
+    return isTerminalStream(file_output)
 
 
 def my_print(*args, **kwargs):
@@ -349,6 +357,9 @@ def my_print(*args, **kwargs):
     """
 
     file_output = kwargs.get("file", sys.stdout)
+
+    if file_output is None:
+        return
 
     is_atty = file_output.isatty()
 
@@ -398,7 +409,7 @@ class OurLogger(object):
     def _printFormatted(self, prefix, leader, message, style, keep_format, file_handle):
         style = style or self.base_style
 
-        if sys.stderr.isatty() and not keep_format:
+        if isTerminalStream(sys.stderr) and not keep_format:
             width = _getTerminalSize() or 10000
         else:
             width = 10000
@@ -559,7 +570,6 @@ class FileLogger(OurLogger):
             kwargs["file"] = self.file_handle or sys.stdout
 
         my_print(message, **kwargs)
-        kwargs["file"].flush()
 
     def setFileHandle(self, file_handle):
         self.file_handle = file_handle
@@ -717,7 +727,9 @@ def doNotBreakSpaces(*args):
 
 class LineBufferedStreamRedirector(object):
     def __init__(self, stream):
-        self.original_stream = stream
+        # SCons wraps a missing standard stream in its "Unbuffered" class, which
+        # has a "write" method, but delegates "flush" to the None it contains.
+        self.original_stream = stream if hasattr(stream, "flush") else None
         self.buffer = ""
 
     def write(self, message):
@@ -738,13 +750,16 @@ class LineBufferedStreamRedirector(object):
                 to_print = "\n".join(lines[:-1]) + "\n"
                 self.buffer = lines[-1]
 
-            if progress and self.original_stream.isatty():
+            if progress and self.isatty():
                 with progress.withExternalWritingPause():
                     self._writeAndFlush(to_print)
             else:
                 self._writeAndFlush(to_print)
 
     def _writeAndFlush(self, message):
+        if self.original_stream is None:
+            return
+
         try:
             self.original_stream.write(message)
             self.original_stream.flush()
@@ -756,11 +771,7 @@ class LineBufferedStreamRedirector(object):
         # We don't flush the buffer, as that would cause partial lines to be
         # printed, which then get overwritten by the progress bar. We wait
         # for the newline to print it.
-        try:
-            self.original_stream.flush()
-        except OSError as e:
-            if not _isIgnoredOutputError(e):
-                raise
+        _flushStream(self.original_stream)
 
     def flush_buffer(self):
         if self.buffer:
@@ -775,7 +786,7 @@ class LineBufferedStreamRedirector(object):
         self.flush_buffer()
 
     def isatty(self):
-        return self.original_stream.isatty()
+        return isTerminalStream(self.original_stream)
 
 
 def _removeNotBreakingSpaces(message):
