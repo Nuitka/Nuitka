@@ -78,6 +78,8 @@ RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 popFrameStack(tstate);
 {% if frame_cache_identifier %}
 Nuitka_FrameCache_Return({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 {% endif %}
 
@@ -97,6 +99,8 @@ RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 popFrameStack(tstate);
 {% if frame_cache_identifier %}
 Nuitka_FrameCache_Return({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 
 goto {{return_exit}};
@@ -125,6 +129,8 @@ Nuitka_Frame_AddTraceback(&{{exception_state_name}}, {{frame_identifier}}, {{exc
 // Release the cache reference or the call's own reference. The traceback
 // keeps the frame alive.
 Nuitka_FrameCache_DropCall({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 
 assertFrameObject({{frame_identifier}});
