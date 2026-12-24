@@ -725,12 +725,11 @@ def _generateSubscriptArgumentSource(subscript):
                 for element in subscript.getCompileTimeConstant()
             ]
         )
-    elif subscript.isExpressionBuiltinTuple() and _isUnpackListCall(
-        subscript.subnode_value
-    ):
-        return _formatSubscriptTupleItems(
-            _formatSequenceUnpackItems(subscript.subnode_value.subnode_values[0])
-        )
+    elif subscript.isExpressionBuiltinTuple():
+        items = _getListUnpackingItemsSource(subscript.subnode_value)
+        if items is not None:
+            return _formatSubscriptTupleItems(items)
+        return _generateSubscriptItemSource(subscript)
     else:
         return _generateSubscriptItemSource(subscript)
 
@@ -949,6 +948,18 @@ def _formatSequenceUnpackItems(tuple_arg):
     return items
 
 
+def _getListUnpackingItemsSource(expression):
+    if _isUnpackListCall(expression):
+        return _formatSequenceUnpackItems(expression.subnode_values[0])
+
+    if expression.isExpressionOutlineBody() and expression.name == "sequence_unpacking":
+        kind, items = _getSequenceUnpackingOutlineData(expression)
+        if kind == "list":
+            return items
+
+    return None
+
+
 def _formatDictUnpackItems(tuple_arg):
     items = []
 
@@ -1018,60 +1029,93 @@ def _appendPositionalCallArgs(argument_sources, args, context_node):
         )
 
 
+def _formatConstantDictKeywordArguments(value, context_node):
+    argument_sources = []
+
+    for key, item in value.items():
+        value_source = _formatConstantElement(item, context_node)
+        if isinstance(key, str) and key.isidentifier() and not keyword.iskeyword(key):
+            argument_sources.append("%s=%s" % (key, value_source))
+        else:
+            argument_sources.append(
+                "**{%s: %s}" % (_formatConstantElement(key, context_node), value_source)
+            )
+
+    return argument_sources
+
+
+def _formatDictUnpackingGroupSources(group):
+    if group.isExpressionConstantDictRef() and not group.getCompileTimeConstant():
+        return []
+
+    return ["**" + _generateSubExpressionSource(group, _PREC_BIT_OR)]
+
+
 def _appendKeywordCallArgs(argument_sources, kwargs, context_node):
     if kwargs.isExpressionMakeDict():
         argument_sources.extend(_formatKeywordPairsArguments(kwargs.subnode_pairs))
     elif (
         kwargs.isCompileTimeConstant() and type(kwargs.getCompileTimeConstant()) is dict
     ):
-        for key, value in kwargs.getCompileTimeConstant().items():
-            value_source = _formatConstantElement(value, context_node)
-            if (
-                isinstance(key, str)
-                and key.isidentifier()
-                and not keyword.iskeyword(key)
-            ):
-                argument_sources.append("%s=%s" % (key, value_source))
-            else:
-                argument_sources.append(
-                    "**{%s: %s}"
-                    % (_formatConstantElement(key, context_node), value_source)
-                )
+        argument_sources.extend(
+            _formatConstantDictKeywordArguments(
+                kwargs.getCompileTimeConstant(), context_node
+            )
+        )
     else:
         raise PythonSourceGenerationError(
             "Unsupported keyword call arguments for source generation: %s" % kwargs.kind
         )
 
 
-def _generateComplexCallHelperSource(expression, helper_body):
+def _appendStarArgListCallArgs(argument_sources, star_list):
+    if _isUnpackListCall(star_list):
+        list_items = _formatSequenceUnpackItems(star_list.subnode_values[0])
+    elif star_list.isExpressionBuiltinTuple():
+        list_items = _getListUnpackingItemsSource(star_list.subnode_value)
+    else:
+        list_items = None
+
+    if list_items is not None:
+        argument_sources.extend(list_items)
+    else:
+        argument_sources.append(
+            "*" + _generateSubExpressionSource(star_list, _PREC_BIT_OR)
+        )
+
+
+def _appendStarArgDictCallArgs(argument_sources, star_dict):
+    if star_dict.isExpressionOutlineBody() and star_dict.name == "dict_unpacking":
+        mode, keyword_groups = _getDictUnpackingOutlineData(star_dict)
+        if mode == "keywords":
+            for group in keyword_groups:
+                argument_sources.extend(_formatDictUnpackingGroupSources(group))
+            return
+
+    argument_sources.append(
+        "**" + _generateSubExpressionSource(star_dict, _PREC_BIT_OR)
+    )
+
+
+def _generateComplexCallHelperSource(expression, helper_body, called_source=None):
     param_names = helper_body.getParameters().getParameterNames()
     param_map = dict(zip(param_names, expression.subnode_values))
 
-    called_source = _generateSubExpressionSource(param_map["called"], _PREC_POSTFIX)
+    if called_source is None:
+        called_source = _generateSubExpressionSource(param_map["called"], _PREC_POSTFIX)
     argument_sources = []
 
     if "args" in param_map:
         _appendPositionalCallArgs(argument_sources, param_map["args"], expression)
 
     if "star_arg_list" in param_map:
-        star_list = param_map["star_arg_list"]
-        if _isUnpackListCall(star_list):
-            argument_sources.extend(
-                _formatSequenceUnpackItems(star_list.subnode_values[0])
-            )
-        else:
-            argument_sources.append(
-                "*" + _generateSubExpressionSource(star_list, _PREC_BIT_OR)
-            )
+        _appendStarArgListCallArgs(argument_sources, param_map["star_arg_list"])
 
     if "kw" in param_map:
         _appendKeywordCallArgs(argument_sources, param_map["kw"], expression)
 
     if "star_arg_dict" in param_map:
-        star_dict = param_map["star_arg_dict"]
-        argument_sources.append(
-            "**" + _generateSubExpressionSource(star_dict, _PREC_BIT_OR)
-        )
+        _appendStarArgDictCallArgs(argument_sources, param_map["star_arg_dict"])
 
     return "%s(%s)" % (called_source, ", ".join(argument_sources)), _PREC_POSTFIX
 
@@ -2288,8 +2332,8 @@ def _makeSingleArgBuiltinSourceHandler(builtin_name, child_attr="subnode_value")
 
 def _generateBuiltinTupleSource(expression):
     value = expression.subnode_value
-    if _isUnpackListCall(value):
-        items = _formatSequenceUnpackItems(value.subnode_values[0])
+    items = _getListUnpackingItemsSource(value)
+    if items is not None:
         if len(items) == 1:
             return "(%s,)" % items[0], _PREC_ATOM
         return "(%s)" % ", ".join(items), _PREC_ATOM
@@ -2887,7 +2931,315 @@ else %(fallback)s)"""
     )
 
 
+def _isTempVariableRefTo(variable_ref, variable):
+    return (
+        variable_ref.isExpressionTempVariableRef()
+        and variable_ref.getVariable() is variable
+    )
+
+
+def _getOutlineBodyStatements(expression):
+    body = expression.subnode_body
+    if body is None or not body.isStatementsSequence():
+        raise PythonSourceGenerationError(
+            "Unsupported outline body '%s' for source generation" % expression.name
+        )
+
+    statements = body.subnode_statements
+    if not statements:
+        raise PythonSourceGenerationError(
+            "Empty outline body '%s' for source generation" % expression.name
+        )
+
+    return statements
+
+
+def _getOutlineTryStatements(statement):
+    tried = statement.subnode_tried
+    if tried.isStatementsSequence():
+        return tried.subnode_statements
+
+    return (tried,)
+
+
+def _getOutlineBodyAssignmentAndTriedStatements(expression):
+    statements = _getOutlineBodyStatements(expression)
+
+    if statements[0].isStatementTry():
+        tried_statements = list(_getOutlineTryStatements(statements[0]))
+        assignment = tried_statements[0] if tried_statements else None
+        tried_statements = tried_statements[1:]
+        for statement in statements[1:]:
+            if not statement.isStatementReleaseVariable():
+                tried_statements.append(statement)
+    else:
+        assignment = statements[0]
+        tried_statements = []
+        for statement in statements[1:]:
+            if statement.isStatementTry():
+                tried_statements.extend(_getOutlineTryStatements(statement))
+            elif not statement.isStatementReleaseVariable():
+                tried_statements.append(statement)
+
+    if assignment is None or not assignment.isStatementAssignmentVariable():
+        raise PythonSourceGenerationError(
+            "Unsupported outline body '%s' for source generation" % expression.name
+        )
+
+    return assignment.getVariable(), assignment.subnode_source, tried_statements
+
+
+def _getSequenceUnpackingInitialData(initial):
+    if initial.isExpressionConstantListRef():
+        return (
+            "list",
+            [
+                _formatConstantElement(element, initial)
+                for element in initial.getCompileTimeConstant()
+            ],
+        )
+    if initial.isExpressionMakeList():
+        return (
+            "list",
+            [generateExpressionSource(element) for element in initial.subnode_elements],
+        )
+    if initial.isExpressionConstantSetRef():
+        return (
+            "set",
+            [
+                _formatConstantElement(element, initial)
+                for element in initial.getCompileTimeConstant()
+            ],
+        )
+    if initial.isExpressionMakeSet() or initial.isExpressionMakeSetLiteral():
+        return (
+            "set",
+            [generateExpressionSource(element) for element in initial.subnode_elements],
+        )
+
+    raise PythonSourceGenerationError(
+        "Unsupported sequence unpacking outline initial value: %s" % initial.kind
+    )
+
+
+def _appendStarredSequenceItem(items, value):
+    items.append("*" + _generateSubExpressionSource(value, _PREC_BIT_OR))
+
+
+def _appendSequenceUnpackingOutlineUpdate(kind, target_variable, items, statement):
+    if statement.isStatementExpressionOnly():
+        op_expression = statement.subnode_expression
+        if (
+            op_expression.isExpressionListOperationExtendForUnpack()
+            and kind == "list"
+            and _isTempVariableRefTo(op_expression.subnode_list_arg, target_variable)
+        ):
+            _appendStarredSequenceItem(items, op_expression.subnode_value)
+            return
+        if (
+            op_expression.isExpressionSetOperationUpdate()
+            and kind == "set"
+            and _isTempVariableRefTo(op_expression.subnode_set_arg, target_variable)
+        ):
+            _appendStarredSequenceItem(items, op_expression.subnode_value)
+            return
+        raise PythonSourceGenerationError(
+            "Unsupported sequence unpacking outline expression: %s" % op_expression.kind
+        )
+
+    if (
+        statement.isStatementListOperationAppend()
+        and kind == "list"
+        and _isTempVariableRefTo(statement.subnode_list_arg, target_variable)
+    ):
+        items.append(generateExpressionSource(statement.subnode_value))
+        return
+
+    if (
+        statement.isStatementSetOperationAdd()
+        and kind == "set"
+        and _isTempVariableRefTo(statement.subnode_set_arg, target_variable)
+    ):
+        items.append(generateExpressionSource(statement.subnode_value))
+        return
+
+    raise PythonSourceGenerationError(
+        "Unsupported sequence unpacking outline statement: %s" % statement.kind
+    )
+
+
+def _getSequenceUnpackingOutlineData(expression):
+    target_variable, initial, tried_statements = (
+        _getOutlineBodyAssignmentAndTriedStatements(expression)
+    )
+    kind, items = _getSequenceUnpackingInitialData(initial)
+
+    for statement in tried_statements:
+        if statement.isStatementReturn() or statement.isStatementReleaseVariable():
+            continue
+
+        _appendSequenceUnpackingOutlineUpdate(kind, target_variable, items, statement)
+
+    return kind, items
+
+
+def _generateSequenceUnpackingOutlineSource(expression):
+    kind, items = _getSequenceUnpackingOutlineData(expression)
+
+    if kind == "list":
+        return "[%s]" % ", ".join(items), _PREC_ATOM
+
+    if not items:
+        return "%s()" % _getBuiltinCallableSource(expression, "set"), _PREC_POSTFIX
+
+    return "{%s}" % ", ".join(items), _PREC_ATOM
+
+
+def _getDictUnpackingOutlineData(expression):
+    target_variable, initial, tried_statements = (
+        _getOutlineBodyAssignmentAndTriedStatements(expression)
+    )
+
+    mode = None
+    groups = [initial]
+
+    for statement in tried_statements:
+        if statement.isStatementReturn() or statement.isStatementReleaseVariable():
+            continue
+
+        if statement.isStatementDictOperationUpdate():
+            if mode not in (None, "display"):
+                raise PythonSourceGenerationError(
+                    "Mixed dict unpacking outline operation modes"
+                )
+            if not _isTempVariableRefTo(statement.subnode_dict_arg, target_variable):
+                raise PythonSourceGenerationError(
+                    "Unsupported dict unpacking outline update"
+                )
+            mode = "display"
+            groups.append(statement.subnode_value)
+            continue
+
+        if statement.isStatementExpressionOnly():
+            op_expression = statement.subnode_expression
+            if op_expression.isExpressionFunctionCall():
+                helper_body = _getInternalHelperFunctionBody(op_expression)
+                if (
+                    helper_body is not None
+                    and helper_body.getFunctionName()
+                    == "complex_call_helper_dict_merge"
+                ):
+                    values = op_expression.subnode_values
+                    if (
+                        mode not in (None, "keywords")
+                        or len(values) != 3
+                        or not _isTempVariableRefTo(values[1], target_variable)
+                    ):
+                        raise PythonSourceGenerationError(
+                            "Unsupported keyword unpacking outline update"
+                        )
+                    mode = "keywords"
+                    groups.append(values[2])
+                    continue
+
+            raise PythonSourceGenerationError(
+                "Unsupported dict unpacking outline expression: %s" % op_expression.kind
+            )
+
+        raise PythonSourceGenerationError(
+            "Unsupported dict unpacking outline statement: %s" % statement.kind
+        )
+
+    if mode is None:
+        raise PythonSourceGenerationError(
+            "Dict unpacking outline '%s' has no updates" % expression.name
+        )
+
+    return mode, groups
+
+
+def _generateDictUnpackingOutlineSource(expression):
+    _mode, groups = _getDictUnpackingOutlineData(expression)
+    items = []
+
+    for group in groups:
+        items.extend(_formatDictUnpackingGroupSources(group))
+
+    return "{%s}" % ", ".join(items), _PREC_ATOM
+
+
+def _getDictUnpackingCallOutlineData(expression):
+    statements = _getOutlineBodyStatements(expression)
+    if not statements[0].isStatementAssignmentVariable():
+        raise PythonSourceGenerationError(
+            "Unsupported call unpacking outline for source generation"
+        )
+
+    called_expression = statements[0].subnode_source
+    call_expression = None
+
+    for statement in statements[1:]:
+        if statement.isStatementReturn():
+            call_expression = statement.subnode_expression
+        elif statement.isStatementReleaseVariable():
+            continue
+        elif statement.isStatementTry():
+            tried = statement.subnode_tried
+            tried_statements = (
+                tried.subnode_statements if tried.isStatementsSequence() else (tried,)
+            )
+            for tried_statement in tried_statements:
+                if tried_statement.isStatementReturn():
+                    call_expression = tried_statement.subnode_expression
+                elif tried_statement.isStatementReleaseVariable():
+                    continue
+                else:
+                    raise PythonSourceGenerationError(
+                        "Unsupported call unpacking outline statement: %s"
+                        % tried_statement.kind
+                    )
+        else:
+            raise PythonSourceGenerationError(
+                "Unsupported call unpacking outline statement: %s" % statement.kind
+            )
+
+    if call_expression is None:
+        raise PythonSourceGenerationError(
+            "Call unpacking outline without call expression for source generation"
+        )
+
+    return called_expression, call_expression
+
+
 def _generateOutlineBodySource(expression):
+    if expression.name == "sequence_unpacking":
+        return _generateSequenceUnpackingOutlineSource(expression)
+
+    if expression.name == "dict_unpacking":
+        return _generateDictUnpackingOutlineSource(expression)
+
+    if expression.name == "dict_unpacking_call":
+        called_expression, call_expression = _getDictUnpackingCallOutlineData(
+            expression
+        )
+        called_source = _generateSubExpressionSource(called_expression, _PREC_POSTFIX)
+
+        if call_expression.isExpressionFunctionCall():
+            helper_body = _getInternalHelperFunctionBody(call_expression)
+            if helper_body is not None and helper_body.getFunctionName().startswith(
+                "complex_call_helper_"
+            ):
+                return _generateComplexCallHelperSource(
+                    call_expression,
+                    helper_body,
+                    called_source=called_source,
+                )
+
+        raise PythonSourceGenerationError(
+            "Unsupported call in outline body '%s' for source generation"
+            % expression.name
+        )
+
     if (
         expression.name == "unpack_typevar_tuple_default"
         and expression.subnode_body is not None

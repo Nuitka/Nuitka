@@ -45,6 +45,7 @@ class StatementSetOperationAdd(StatementSetOperationAddBase):
         trace_collection.removeKnowledge(self.subnode_set_arg)
         self.subnode_value.onContentEscapes(trace_collection)
 
+        trace_collection.onControlFlowEscape(self)
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
 
@@ -57,8 +58,11 @@ class StatementSetOperationAdd(StatementSetOperationAddBase):
             or self.subnode_value.mayRaiseException(exception_type)
         )
 
-    def mayRaiseExceptionOperation(self):
-        return not self.subnode_value.isKnownToBeHashable()
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        # An existing key can raise from equality even if the added
+        # value is known hashable.
+        return True
 
 
 class ExpressionSetOperationUpdate(
@@ -80,6 +84,7 @@ class ExpressionSetOperationUpdate(
     def computeExpression(self, trace_collection):
         trace_collection.removeKnowledge(self.subnode_set_arg)
         self.subnode_value.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None

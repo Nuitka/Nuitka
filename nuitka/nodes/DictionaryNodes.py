@@ -1515,6 +1515,7 @@ class StatementDictOperationUpdate(StatementDictOperationUpdateBase):
 
         # TODO: Until we can know iteration error won't happen, but then we should change into
         # something else.
+        trace_collection.onControlFlowEscape(self)
         trace_collection.onExceptionRaiseExit(BaseException)
 
         # TODO: Check empty, and remove itself if that's the case.

@@ -8,17 +8,28 @@ from nuitka.nodes.DictionaryNodes import (
     makeExpressionMakeDict,
     makeExpressionMakeDictOrConstant,
 )
+from nuitka.nodes.FunctionNodes import (
+    ExpressionFunctionRef,
+    makeExpressionFunctionCall,
+    makeExpressionFunctionCreation,
+)
 from nuitka.nodes.KeyValuePairNodes import (
     makeExpressionKeyValuePair,
     makeExpressionKeyValuePairConstantKey,
     makeExpressionPairs,
 )
+from nuitka.nodes.StatementNodes import StatementExpressionOnly
 from nuitka.PythonVersions import python_version
 
+from .ComplexCallHelperFunctions import (
+    getFunctionCallHelperDictionaryMerge,
+    getFunctionCallHelperDictionaryValidate,
+)
 from .InternalModule import internal_source_ref, onceDecorator
 from .ReformulationSequenceCreation import (
     makeContainerUnpackingCall,
     makeContainerUnpackingHelper,
+    makeIncrementalUnpackingOutline,
 )
 from .TreeHelpers import buildNode, buildNodeTuple
 
@@ -94,14 +105,131 @@ def buildDictionaryUnpackingArgs(provider, keys, values, source_ref):
     return tuple(result)
 
 
-def buildDictionaryUnpacking(provider, keys, values, source_ref):
-    helper_args = buildDictionaryUnpackingArgs(provider, keys, values, source_ref)
+def _buildDictionaryUnpackingGroups(provider, keys, values, source_ref):
+    """Build the same consecutive literal groups as CPython's BUILD_MAP."""
 
-    return makeContainerUnpackingCall(
-        helper_function=_getDictUnpackingHelper(),
-        helper_args=helper_args,
+    pairs = []
+    first = True
+
+    for key, value in zip(keys, values):
+        if key is None:
+            if first or pairs:
+                yield makeExpressionMakeDictOrConstant(
+                    pairs=tuple(pairs), user_provided=True, source_ref=source_ref
+                )
+                pairs = []
+                first = False
+
+            yield buildNode(provider, value, source_ref)
+        elif type(key) is str:
+            pairs.append(
+                makeExpressionKeyValuePairConstantKey(
+                    key=key, value=buildNode(provider, value, source_ref)
+                )
+            )
+        else:
+            pairs.append(
+                makeExpressionKeyValuePair(
+                    key=buildNode(provider, key, source_ref),
+                    value=buildNode(provider, value, source_ref),
+                )
+            )
+
+    if first or pairs:
+        yield makeExpressionMakeDictOrConstant(
+            pairs=tuple(pairs), user_provided=True, source_ref=source_ref
+        )
+
+
+def _buildIncrementalDictionaryUnpacking(
+    provider, keys, values, make_update_statement, source_ref
+):
+    groups = _buildDictionaryUnpackingGroups(
+        provider=provider, keys=keys, values=values, source_ref=source_ref
+    )
+
+    initial = next(groups)
+
+    def makeUpdates(makeResultRef):
+        for group in groups:
+            yield make_update_statement(makeResultRef(), group)
+
+    return makeIncrementalUnpackingOutline(
+        provider=provider,
+        name="dict_unpacking",
+        initial=initial,
+        make_updates=makeUpdates,
         source_ref=source_ref,
     )
+
+
+def _makeKeywordUnpackingHelperCall(helper, values, source_ref):
+    return makeExpressionFunctionCall(
+        function=makeExpressionFunctionCreation(
+            function_ref=ExpressionFunctionRef(
+                function_body=helper(), source_ref=source_ref
+            ),
+            defaults=(),
+            kw_defaults=None,
+            annotations=None,
+            type_params=None,
+            source_ref=source_ref,
+        ),
+        values=values,
+        source_ref=source_ref,
+    )
+
+
+def buildKeywordUnpacking(provider, called, keys, values, source_ref, check_strings):
+    """Merge each keyword group immediately, with call duplicate diagnostics."""
+
+    def makeUpdate(target, group):
+        return StatementExpressionOnly(
+            expression=_makeKeywordUnpackingHelperCall(
+                helper=getFunctionCallHelperDictionaryMerge,
+                values=(called.makeClone(), target, group),
+                source_ref=group.getSourceReference(),
+            ),
+            source_ref=group.getSourceReference(),
+        )
+
+    result = _buildIncrementalDictionaryUnpacking(
+        provider=provider,
+        keys=keys,
+        values=values,
+        make_update_statement=makeUpdate,
+        source_ref=source_ref,
+    )
+
+    if check_strings:
+        result = _makeKeywordUnpackingHelperCall(
+            helper=getFunctionCallHelperDictionaryValidate,
+            values=(called, result),
+            source_ref=source_ref,
+        )
+
+    return result
+
+
+def buildDictionaryUnpacking(provider, keys, values, source_ref):
+    if python_version >= 0x390:
+        return _buildIncrementalDictionaryUnpacking(
+            provider=provider,
+            keys=keys,
+            values=values,
+            make_update_statement=lambda target, group: StatementDictOperationUpdate(
+                dict_arg=target, value=group, source_ref=group.getSourceReference()
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        helper_args = buildDictionaryUnpackingArgs(provider, keys, values, source_ref)
+
+        return makeContainerUnpackingCall(
+            helper_function=_getDictUnpackingHelper(),
+            helper_args=helper_args,
+            source_ref=source_ref,
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

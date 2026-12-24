@@ -558,6 +558,76 @@ print(
     displayDict(get_annotations(_unpackAndVarCallAnnotations, format=Format.STRING)),
 )
 
+_annotation_side_effects = []
+
+
+def _annotationSideEffect():
+    _annotation_side_effects.append("called")
+    return 1
+
+
+def _groupedDictUnpackAnnotations(
+    keyword_group: _varCallHelper(a=1, **{"b": 2}),
+    keyword_groups: _varCallHelper(**{"a": 1}, **{"b": 2}),
+    dict_group: {**{"a": 1}, "b": 2},
+    dict_group_dynamic: {**{"a": _op_num}, "b": _op_str},
+):
+    return keyword_group, keyword_groups, dict_group, dict_group_dynamic
+
+
+print(
+    "Grouped dict unpack annotations (VALUE):",
+    displayDict(get_annotations(_groupedDictUnpackAnnotations, format=Format.VALUE)),
+)
+print(
+    "Grouped dict unpack annotations (STRING):",
+    displayDict(get_annotations(_groupedDictUnpackAnnotations, format=Format.STRING)),
+)
+
+
+def _duplicateKeywordUnpackAnnotation1(
+    duplicate: _varCallHelper(a=1, **{"a": 2}),
+):
+    return duplicate
+
+
+def _duplicateKeywordUnpackAnnotation2(
+    duplicate: _varCallHelper(**{"a": 1}, **{"a": 2}),
+):
+    return duplicate
+
+
+for _duplicate_annotation in (
+    _duplicateKeywordUnpackAnnotation1,
+    _duplicateKeywordUnpackAnnotation2,
+):
+    try:
+        get_annotations(_duplicate_annotation, format=Format.VALUE)
+    except TypeError:
+        print(
+            "Duplicate keyword unpack annotation: TypeError",
+            _duplicate_annotation.__name__,
+        )
+    else:
+        print(
+            "Duplicate keyword unpack annotation: no error",
+            _duplicate_annotation.__name__,
+        )
+
+
+def _unhashableDictGroupAnnotation(
+    unhashable: {**{[]: 1}, "a": _annotationSideEffect()},
+):
+    return unhashable
+
+
+try:
+    get_annotations(_unhashableDictGroupAnnotation, format=Format.VALUE)
+except TypeError:
+    pass
+
+print("Dict unpack group side effects:", len(_annotation_side_effects))
+
 
 def _forwardUnpackAnnotations(*args: *_UndefinedTuple) -> tuple[int, *_UndefinedTuple]:
     return args

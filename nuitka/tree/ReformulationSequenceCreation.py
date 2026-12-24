@@ -13,7 +13,11 @@ from nuitka.nodes.ContainerMakingNodes import (
     makeExpressionMakeTuple,
     makeExpressionMakeTupleOrConstant,
 )
-from nuitka.nodes.ContainerOperationNodes import ExpressionSetOperationUpdate
+from nuitka.nodes.ContainerOperationNodes import (
+    ExpressionSetOperationUpdate,
+    StatementListOperationAppend,
+    StatementSetOperationAdd,
+)
 from nuitka.nodes.FunctionNodes import (
     ExpressionFunctionRef,
     makeExpressionFunctionCall,
@@ -24,6 +28,7 @@ from nuitka.nodes.ListOperationNodes import (
     ExpressionListOperationExtendForUnpack,
 )
 from nuitka.nodes.LoopNodes import StatementLoop, StatementLoopBreak
+from nuitka.nodes.OutlineNodes import ExpressionOutlineBody
 from nuitka.nodes.ReturnNodes import StatementReturn
 from nuitka.nodes.StatementNodes import StatementExpressionOnly
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
@@ -291,13 +296,110 @@ def _buildSequenceUnpacking(provider, elements, helper_function, source_ref):
     )
 
 
-def buildListUnpacking(provider, elements, source_ref):
-    return _buildSequenceUnpacking(
-        provider=provider,
-        elements=elements,
-        helper_function=getListUnpackingHelper(),
+def makeIncrementalUnpackingOutline(provider, name, initial, make_updates, source_ref):
+    """Update an unexposed temporary container between operand evaluations."""
+
+    outline_body = ExpressionOutlineBody(
+        provider=provider, name=name, source_ref=source_ref
+    )
+
+    tmp_result = outline_body.allocateTempVariable(
+        temp_scope=None, name="result", temp_type="object"
+    )
+
+    def makeResultRef():
+        return ExpressionTempVariableRef(variable=tmp_result, source_ref=source_ref)
+
+    statements = [
+        makeStatementAssignmentVariable(
+            variable=tmp_result, source=initial, source_ref=source_ref
+        )
+    ]
+    statements.extend(make_updates(makeResultRef))
+    statements.append(
+        StatementReturn(expression=makeResultRef(), source_ref=source_ref)
+    )
+
+    outline_body.setChildBody(
+        makeStatementsSequenceFromStatement(
+            makeTryFinallyReleaseStatement(
+                provider=outline_body,
+                tried=statements,
+                variables=(tmp_result,),
+                source_ref=source_ref,
+            )
+        )
+    )
+
+    return outline_body
+
+
+def _buildIncrementalSequenceUnpacking(
+    provider,
+    elements,
+    literal_builder,
+    make_append_statement,
+    make_update_statement,
+    source_ref,
+):
+    # Starting with Python 3.9, CPython builds the initial non-starred
+    # elements, then extends/adds one operand at a time.
+    index = next(
+        index for index, element in enumerate(elements) if getKind(element) == "Starred"
+    )
+
+    initial = literal_builder(
+        elements=buildNodeTuple(provider, elements[:index], source_ref),
+        user_provided=True,
         source_ref=source_ref,
     )
+
+    def makeUpdates(makeResultRef):
+        for element in elements[index:]:
+            if getKind(element) == "Starred":
+                value = buildNode(provider, element.value, source_ref)
+                yield make_update_statement(
+                    makeResultRef(), value, value.getSourceReference()
+                )
+            else:
+                value = buildNode(provider, element, source_ref)
+                yield make_append_statement(
+                    makeResultRef(), value, value.getSourceReference()
+                )
+
+    return makeIncrementalUnpackingOutline(
+        provider=provider,
+        name="sequence_unpacking",
+        initial=initial,
+        make_updates=makeUpdates,
+        source_ref=source_ref,
+    )
+
+
+def buildListUnpacking(provider, elements, source_ref):
+    if python_version >= 0x390:
+        return _buildIncrementalSequenceUnpacking(
+            provider=provider,
+            elements=elements,
+            literal_builder=makeExpressionMakeListOrConstant,
+            make_append_statement=lambda target, value, ref: StatementListOperationAppend(
+                list_arg=target, value=value, source_ref=ref
+            ),
+            make_update_statement=lambda target, value, ref: StatementExpressionOnly(
+                expression=ExpressionListOperationExtendForUnpack(
+                    list_arg=target, value=value, source_ref=ref
+                ),
+                source_ref=ref,
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        return _buildSequenceUnpacking(
+            provider=provider,
+            elements=elements,
+            helper_function=getListUnpackingHelper(),
+            source_ref=source_ref,
+        )
 
 
 def buildTupleUnpacking(provider, elements, source_ref):
@@ -307,12 +409,29 @@ def buildTupleUnpacking(provider, elements, source_ref):
 
 
 def _buildSetUnpacking(provider, elements, source_ref):
-    return _buildSequenceUnpacking(
-        provider=provider,
-        elements=elements,
-        helper_function=getSetUnpackingHelper(),
-        source_ref=source_ref,
-    )
+    if python_version >= 0x390:
+        return _buildIncrementalSequenceUnpacking(
+            provider=provider,
+            elements=elements,
+            literal_builder=makeExpressionMakeSetLiteralOrConstant,
+            make_append_statement=lambda target, value, ref: StatementSetOperationAdd(
+                set_arg=target, value=value, source_ref=ref
+            ),
+            make_update_statement=lambda target, value, ref: StatementExpressionOnly(
+                expression=ExpressionSetOperationUpdate(
+                    set_arg=target, value=value, source_ref=ref
+                ),
+                source_ref=ref,
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        return _buildSequenceUnpacking(
+            provider=provider,
+            elements=elements,
+            helper_function=getSetUnpackingHelper(),
+            source_ref=source_ref,
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

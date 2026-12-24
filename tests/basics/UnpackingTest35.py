@@ -229,6 +229,100 @@ def sparseDictCopy():
 
 sparseDictCopy()
 
+
+class BadIterType(object):
+    def __iter__(self):
+        raise TypeError("boom")
+
+
+class BadIterValue(object):
+    def __iter__(self):
+        raise ValueError("boom")
+
+
+class MappingIterType(dict):
+    def __iter__(self):
+        raise TypeError("boom")
+
+
+class MappingIterAttributeError(dict):
+    def __iter__(self):
+        raise AttributeError("boom")
+
+
+class KeysOnly(object):
+    def keys(self):
+        return ["a"]
+
+
+class DuplicateThenRaise(object):
+    def __init__(self):
+        self.steps = 0
+
+    def __iter__(self):
+        yield "a"
+        yield "b"
+        self.steps += 1
+        raise ValueError("after duplicate")
+
+    def keys(self):
+        return ["a", "b"]
+
+    def __getitem__(self, key):
+        return 1
+
+
+def keywordUnpackingErrorProbe(mapping_factory):
+    mapping = mapping_factory()
+    try:
+        result = sorted(keywordTarget(**{"a": 1}, **mapping).items())
+    except Exception as e:
+        result = type(e).__name__, str(e)
+    return result, getattr(mapping, "steps", None)
+
+
+for factory in (
+    BadIterType,
+    BadIterValue,
+    lambda: MappingIterType(a=1),
+    lambda: MappingIterAttributeError(a=1),
+    KeysOnly,
+    DuplicateThenRaise,
+):
+    print("Keyword unpack error probe", keywordUnpackingErrorProbe(factory))
+
+
+def makeClassWithKeywords(mapping, mode):
+    try:
+        if mode == "single":
+
+            class C(**mapping):
+                pass
+
+        elif mode == "before":
+
+            class C(x=1, **mapping):
+                pass
+
+        else:
+
+            class C(**mapping, x=1):
+                pass
+
+        return "ok"
+    except Exception as e:
+        return type(e).__name__
+
+
+for mode in ("single", "before", "after"):
+    mapping = DictUnpackingIterationProbe(False)
+    print(
+        "Class keyword probe",
+        mode,
+        makeClassWithKeywords(mapping, mode),
+        mapping.events,
+    )
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

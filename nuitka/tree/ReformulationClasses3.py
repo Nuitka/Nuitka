@@ -108,6 +108,7 @@ from nuitka.States import states
 
 from .ComplexCallHelperFunctions import (
     getFunctionCallHelperDictionaryUnpacking,
+    getFunctionCallHelperDictionaryUnpackingNoIntersection,
 )
 from .FutureSpecState import getFutureSpec
 from .InternalModule import (
@@ -118,6 +119,7 @@ from .InternalModule import (
 from .ReformulationDictionaryCreation import (
     buildDictionaryUnpacking,
     buildDictionaryUnpackingArgs,
+    buildKeywordUnpacking,
 )
 from .ReformulationFunctionStatements import (
     makeDeferredAnnotateFunctionBody,
@@ -163,6 +165,24 @@ def _needsOrigBases(_static_qualname):
     return python_version >= 0x370
 
 
+def _countKeywordUnpackingGroups(keys):
+    """Count compiler_call_helper's BUILD_MAP_UNPACK_WITH_CALL groups."""
+    result = 0
+    seen_star = False
+    in_explicit_run = False
+
+    for key in keys:
+        if key is None:
+            seen_star = True
+            result += 1
+            in_explicit_run = False
+        elif seen_star and not in_explicit_run:
+            result += 1
+            in_explicit_run = True
+
+    return result
+
+
 def _makeClassKeywordsDict(provider, keys, values, source_ref):
     """Create class keywords dict with call argument semantics.
 
@@ -172,32 +192,54 @@ def _makeClassKeywordsDict(provider, keys, values, source_ref):
         the '__build_class__' name.
     """
 
-    return makeExpressionFunctionCall(
-        function=makeExpressionFunctionCreation(
-            function_ref=ExpressionFunctionRef(
-                function_body=getFunctionCallHelperDictionaryUnpacking(),
-                source_ref=source_ref,
+    if python_version >= 0x390:
+        return buildKeywordUnpacking(
+            provider=provider,
+            called=ExpressionBuiltinRef(
+                builtin_name="__build_class__", source_ref=source_ref
             ),
-            defaults=(),
-            kw_defaults=None,
-            annotations=None,
-            type_params=None,
+            keys=keys,
+            values=values,
             source_ref=source_ref,
-        ),
-        values=(
-            ExpressionBuiltinRef(builtin_name="__build_class__", source_ref=source_ref),
-            makeExpressionMakeTuple(
-                elements=buildDictionaryUnpackingArgs(
-                    provider=provider,
-                    keys=keys,
-                    values=values,
+            check_strings=True,
+        )
+    else:
+        # Python 3.5 only emits BUILD_MAP_UNPACK_WITH_CALL for multiple groups
+        # starting at the first '**'; a single such group has no duplicate
+        # intersection that iterates each operand.
+        if python_version < 0x360 and _countKeywordUnpackingGroups(keys) <= 1:
+            function_body = getFunctionCallHelperDictionaryUnpackingNoIntersection()
+        else:
+            function_body = getFunctionCallHelperDictionaryUnpacking()
+
+        return makeExpressionFunctionCall(
+            function=makeExpressionFunctionCreation(
+                function_ref=ExpressionFunctionRef(
+                    function_body=function_body,
                     source_ref=source_ref,
                 ),
+                defaults=(),
+                kw_defaults=None,
+                annotations=None,
+                type_params=None,
                 source_ref=source_ref,
             ),
-        ),
-        source_ref=source_ref,
-    )
+            values=(
+                ExpressionBuiltinRef(
+                    builtin_name="__build_class__", source_ref=source_ref
+                ),
+                makeExpressionMakeTuple(
+                    elements=buildDictionaryUnpackingArgs(
+                        provider=provider,
+                        keys=keys,
+                        values=values,
+                        source_ref=source_ref,
+                    ),
+                    source_ref=source_ref,
+                ),
+            ),
+            source_ref=source_ref,
+        )
 
 
 def makeExpressionClassPrepareCall(
