@@ -18,6 +18,8 @@ struct Nuitka_FunctionObject {
         PyObject *m_name;
 
     PyObject *m_module;
+    // The writable __module__ attribute is independent of the owning module.
+    PyObject *m_module_name;
     PyObject *m_doc;
 
     PyCodeObject *m_code_object;
@@ -104,10 +106,12 @@ extern PyObject *Nuitka_FormatAnnotateStringResult(PyThreadState *tstate, PyObje
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
 extern PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *function,
                                                   function_impl_code const *function_table);
-extern struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
-    PyObject *module, PyObject *function_qualname, PyObject *function_index, PyObject *code_object_desc,
-    PyObject *constant_return_value, PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
-    PyObject *annotations, PyObject *func_dict, function_impl_code const *function_table, int function_table_size);
+extern struct Nuitka_FunctionObject *
+Nuitka_Function_CreateFunctionViaCodeIndex(PyObject *module, PyObject *function_qualname, PyObject *function_index,
+                                           PyObject *code_object_desc, PyObject *constant_return_value,
+                                           PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
+                                           PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
+                                           function_impl_code const *function_table, int function_table_size);
 extern PyObject *Nuitka_Function_ExtractCodeObjectDescription(PyThreadState *tstate,
                                                               struct Nuitka_FunctionObject *function);
 #endif

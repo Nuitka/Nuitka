@@ -61,8 +61,8 @@ static int Nuitka_Function_tp_traverse(PyObject *self, visitproc visit, void *ar
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
-    // We deliberately skip __doc__, __name__ and __qualname__ since their
-    // usual values (plain strings or None) cannot participate in cycles.
+    // We deliberately skip __doc__, __name__, __qualname__ and __module__
+    // since their usual values (plain strings or None) cannot participate in cycles.
     Py_VISIT(function->m_dict);
     Py_VISIT(function->m_defaults);
 #if PYTHON_VERSION >= 0x300
@@ -793,18 +793,18 @@ static int Nuitka_Function_set_module(PyObject *self, PyObject *value, void *dat
     assert(_PyObject_GC_IS_TRACKED(self));
     CHECK_OBJECT_X(value);
 
-    PyThreadState *tstate = PyThreadState_GET();
-
+    // __module__ accepts arbitrary objects, and deletion clears the slot.
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    if (function->m_dict == NULL) {
-        function->m_dict = MAKE_DICT_EMPTY(tstate);
-    }
+    PyObject *old;
+    Py_XINCREF(value);
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old = function->m_module_name;
+    function->m_module_name = value;
+    Py_END_CRITICAL_SECTION();
 
-    if (value == NULL) {
-        value = Py_None;
-    }
-
-    return DICT_SET_ITEM(tstate, function->m_dict, const_str_plain___module__, value) ? 0 : -1;
+    // A finalizer of the previous value can modify the function again.
+    Py_XDECREF(old);
+    return 0;
 }
 
 static PyObject *Nuitka_Function_get_module(PyObject *self, void *data) {
@@ -812,29 +812,13 @@ static PyObject *Nuitka_Function_get_module(PyObject *self, void *data) {
     assert(Nuitka_Function_Check(self));
     assert(_PyObject_GC_IS_TRACKED(self));
 
-    PyObject *result;
-
-    PyThreadState *tstate = PyThreadState_GET();
-
     struct Nuitka_FunctionObject *function = (struct Nuitka_FunctionObject *)self;
-    if (function->m_dict != NULL) {
-        result = DICT_GET_ITEM1(tstate, function->m_dict, const_str_plain___module__);
+    PyObject *result;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    result = Py_XNewRef(function->m_module_name);
+    Py_END_CRITICAL_SECTION();
 
-        if (result != NULL) {
-            return result;
-        }
-
-#if PYTHON_VERSION < 0x300
-        DROP_ERROR_OCCURRED(tstate);
-#else
-        if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
-            return NULL;
-        }
-#endif
-    }
-
-    result = MODULE_NAME1(tstate, function->m_module);
-    return result;
+    return result != NULL ? result : Py_NewRef_IMMORTAL(Py_None);
 }
 
 static PyGetSetDef Nuitka_Function_getset[] = {
@@ -969,12 +953,14 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
 
     PyObject *name;
     PyObject *defaults;
+    PyObject *module_name;
 #if PYTHON_VERSION >= 0x300
     PyObject *qualname;
 #endif
     Py_BEGIN_CRITICAL_SECTION(self);
     name = Py_NewRef(function->m_name);
     defaults = Py_NewRef(function->m_defaults);
+    module_name = Py_XNewRef(function->m_module_name);
 #if PYTHON_VERSION >= 0x300
     qualname = Py_NewRef(function->m_qualname);
 #endif
@@ -1000,6 +986,8 @@ static PyObject *Nuitka_Function_clone(PyObject *self, PyObject *unused) {
 #endif
         );
 
+    Py_XSETREF(result->m_module_name, module_name);
+
     Py_DECREF(name);
 #if PYTHON_VERSION >= 0x300
     Py_DECREF(qualname);
@@ -1021,6 +1009,7 @@ static int free_list_functions_count = 0;
 NUITKA_FREELIST_DECLARE_LOCK(free_list_functions)
 
 static void Nuitka_Function_clear_attributes(struct Nuitka_FunctionObject *function) {
+    Py_CLEAR(function->m_module_name);
     Py_CLEAR(function->m_dict);
 #if PYTHON_VERSION >= 0x300
     Py_CLEAR(function->m_kwdefaults);
@@ -1481,7 +1470,7 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
 
     PyObject *code_object_desc = Nuitka_Function_ExtractCodeObjectDescription(tstate, function);
 
-    PyObject *result = MAKE_TUPLE_EMPTY(tstate, 10);
+    PyObject *result = MAKE_TUPLE_EMPTY(tstate, 11);
     PyTuple_SET_ITEM(result, 0, Nuitka_PyLong_FromLong(offset));
     PyTuple_SET_ITEM(result, 1, code_object_desc);
     PyTuple_SET_ITEM(result, 2, Nuitka_Function_get_defaults((PyObject *)function, NULL));
@@ -1533,15 +1522,18 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
 #endif
 
     PyTuple_SET_ITEM0(result, 9, function->m_dict ? function->m_dict : Py_None);
+    PyTuple_SET_ITEM(result, 10, Nuitka_Function_get_module((PyObject *)function, NULL));
     CHECK_OBJECT_DEEP(result);
 
     return result;
 }
 
-struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
-    PyObject *module, PyObject *function_qualname, PyObject *function_index, PyObject *code_object_desc,
-    PyObject *constant_return_value, PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
-    PyObject *annotations, PyObject *func_dict, function_impl_code const *function_table, int function_table_size) {
+struct Nuitka_FunctionObject *
+Nuitka_Function_CreateFunctionViaCodeIndex(PyObject *module, PyObject *function_qualname, PyObject *function_index,
+                                           PyObject *code_object_desc, PyObject *constant_return_value,
+                                           PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
+                                           PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
+                                           function_impl_code const *function_table, int function_table_size) {
     int offset = PyLong_AsLong(function_index);
 
     if (offset >= function_table_size || offset < -5 || offset == -1) {
@@ -1611,6 +1603,17 @@ struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
         Py_INCREF(annotations);
     }
 
+    // Determine the metadata to restore before constructing the function.
+    PyObject *restored_module_name = Py_XNewRef(func_module_name);
+    if (func_module_name == NULL && func_dict != Py_None) {
+        // Older serialized state represented __module__ as a dictionary entry.
+        PyThreadState *tstate = PyThreadState_GET();
+        restored_module_name = DICT_GET_ITEM1(tstate, func_dict, const_str_plain___module__);
+        if (restored_module_name == NULL) {
+            DROP_ERROR_OCCURRED(tstate);
+        }
+    }
+
     struct Nuitka_FunctionObject *result =
         Nuitka_Function_New(offset >= 0 ? function_table[offset] : NULL, code_object->co_name,
 #if PYTHON_VERSION >= 0x300
@@ -1628,6 +1631,10 @@ struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
         );
 
     CHECK_OBJECT(result);
+
+    if (restored_module_name != NULL) {
+        Py_XSETREF(result->m_module_name, restored_module_name);
+    }
 
     if (offset == -2) {
         Nuitka_Function_EnableConstReturnTrue(result);
@@ -1711,6 +1718,14 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
     count_active_Nuitka_Function_Type += 1;
     count_allocated_Nuitka_Function_Type += 1;
 #endif
+
+    // Resolve the initial module name before allocating the function object.
+    // The owning module still supplies its globals and builtins.
+    PyThreadState *tstate = PyThreadState_GET();
+    PyObject *module_name = MODULE_NAME1(tstate, module);
+    if (unlikely(module_name == NULL)) {
+        DROP_ERROR_OCCURRED(tstate);
+    }
 
     struct Nuitka_FunctionObject *result;
 
@@ -1813,6 +1828,8 @@ Nuitka_Function_New(function_impl_code c_code, PyObject *name, PyObject *qualnam
     result->m_varnames = Nuitka_GetCodeVarNames(code_object);
 
     result->m_module = module;
+
+    result->m_module_name = module_name;
 
     Py_XINCREF(doc);
     result->m_doc = doc;

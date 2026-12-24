@@ -171,8 +171,9 @@ static PyObject *_create_compiled_function(PyObject *self, PyObject *args, PyObj
     PyObject *closure;
     PyObject *annotations;
     PyObject *func_dict;
+    PyObject *func_module_name = NULL;
 
-    if (!PyArg_ParseTuple(args, "OOOOOOOOOO:create_compiled_function", &function_index, &code_object_desc, &defaults, &kw_defaults, &doc, &constant_return_value, &function_qualname, &closure, &annotations, &func_dict, NULL)) {
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOO|O:create_compiled_function", &function_index, &code_object_desc, &defaults, &kw_defaults, &doc, &constant_return_value, &function_qualname, &closure, &annotations, &func_dict, &func_module_name, NULL)) {
         return NULL;
     }
 
@@ -188,6 +189,7 @@ static PyObject *_create_compiled_function(PyObject *self, PyObject *args, PyObj
         closure,
         annotations,
         func_dict,
+        func_module_name,
         function_table_%(module_identifier)s,
         sizeof(function_table_%(module_identifier)s) / sizeof(function_impl_code)
     );
