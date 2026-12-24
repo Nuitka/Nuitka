@@ -32,6 +32,8 @@ class ExpressionMatchTypeCheckBase(
 class ExpressionMatchTypeCheckSequence(ExpressionMatchTypeCheckBase):
     kind = "EXPRESSION_MATCH_TYPE_CHECK_SEQUENCE"
 
+    python_version_spec = ">= 0x3a0"
+
     def computeExpression(self, trace_collection):
         # TODO: Quite some cases should be possible to predict, based on argument
         # shape, this could evaluate to statically True/False and then will allow
@@ -41,6 +43,8 @@ class ExpressionMatchTypeCheckSequence(ExpressionMatchTypeCheckBase):
 
 class ExpressionMatchTypeCheckMapping(ExpressionMatchTypeCheckBase):
     kind = "EXPRESSION_MATCH_TYPE_CHECK_MAPPING"
+
+    python_version_spec = ">= 0x3a0"
 
     def computeExpression(self, trace_collection):
         # TODO: Quite some cases should be possible to predict, based on argument

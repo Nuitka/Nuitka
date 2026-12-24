@@ -425,6 +425,20 @@ def generateSubtypeCheckCode(to_name, expression, emit, context):
         )
 
 
+def generateTypeCheckMappingCode(to_name, expression, emit, context):
+    generateCAPIBoolCode(
+        to_name=to_name,
+        capi="PyMapping_Check",
+        tstate=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        res_type="int",
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
 def generateMatchTypeCheckMappingCode(to_name, expression, emit, context):
     cls_name = context.allocateTempName("mapping_check_cls")
 

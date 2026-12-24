@@ -5,10 +5,7 @@
 
 One for each type of call."""
 
-from nuitka.nodes.AttributeNodes import (
-    ExpressionBuiltinHasattr,
-    makeExpressionAttributeLookup,
-)
+from nuitka.nodes.AttributeNodes import makeExpressionAttributeLookup
 from nuitka.nodes.BuiltinIteratorNodes import (
     ExpressionBuiltinIter1,
     ExpressionIsIterable,
@@ -69,6 +66,7 @@ from nuitka.nodes.SubscriptNodes import (
 from nuitka.nodes.TypeNodes import (
     ExpressionBuiltinIsinstance,
     ExpressionBuiltinType1,
+    makeExpressionTypeCheckMapping,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableRefNodes import (
@@ -1994,17 +1992,9 @@ def _makeKeywordUnpackingIntersectionCheckStatement(
                 star_dict_variable=star_dict_variable,
             ),
             no_branch=makeStatementConditional(
-                condition=ExpressionBuiltinHasattr(
-                    expression=ExpressionBuiltinType1(
-                        value=ExpressionTempVariableRef(
-                            variable=star_dict_variable, source_ref=internal_source_ref
-                        ),
-                        source_ref=internal_source_ref,
-                    ),
-                    name=makeConstantRefNode(
-                        constant="__getitem__",
-                        source_ref=internal_source_ref,
-                        user_provided=True,
+                condition=makeExpressionTypeCheckMapping(
+                    value=ExpressionTempVariableRef(
+                        variable=star_dict_variable, source_ref=internal_source_ref
                     ),
                     source_ref=internal_source_ref,
                 ),

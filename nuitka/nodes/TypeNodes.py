@@ -25,6 +25,7 @@ from .ChildrenHavingMixins import (
     ChildrenExpressionBuiltinSuper1Mixin,
     ChildrenExpressionBuiltinSuper2Mixin,
     ChildrenExpressionTypeAliasMixin,
+    ChildrenExpressionTypeCheckMappingBaseMixin,
     ChildrenExpressionTypeCheckMixin,
     ChildrenExpressionTypeMakeGenericMixin,
 )
@@ -406,6 +407,76 @@ class ExpressionTypeCheck(
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
+
+
+class ExpressionTypeCheckMappingBase(
+    ExpressionBoolShapeExactMixin,
+    ChildrenExpressionTypeCheckMappingBaseMixin,
+    ExpressionBase,
+):
+    named_children = ("value",)
+
+    def __init__(self, value, source_ref):
+        ChildrenExpressionTypeCheckMappingBaseMixin.__init__(self, value=value)
+        ExpressionBase.__init__(self, source_ref)
+
+    def computeExpression(self, trace_collection):
+        value = self.subnode_value
+        has_mapping_subscript_slot = value.getTypeShape().hasShapeSlotMappingSubscript()
+
+        if has_mapping_subscript_slot is None:
+            return self, None, None
+
+        return (
+            wrapExpressionWithNodeSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=has_mapping_subscript_slot, node=self, user_provided=False
+                ),
+                old_node=value,
+            ),
+            "new_constant",
+            "Computed mapping protocol check.",
+        )
+
+    def mayRaiseException(self, exception_type):
+        return self.subnode_value.mayRaiseException(exception_type)
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
+
+class ExpressionTypeCheckMapping(
+    SideEffectsFromChildrenMixin, ExpressionTypeCheckMappingBase
+):
+    kind = "EXPRESSION_TYPE_CHECK_MAPPING"
+
+    python_version_spec = ">= 0x300"
+
+
+class ExpressionTypeCheckMappingP2(ExpressionTypeCheckMappingBase):
+    kind = "EXPRESSION_TYPE_CHECK_MAPPING_P2"
+
+    python_version_spec = "< 0x300"
+
+    def computeExpression(self, trace_collection):
+        result = ExpressionTypeCheckMappingBase.computeExpression(
+            self, trace_collection
+        )
+
+        # Python 2's PyMapping_Check can look up __getitem__ on old-style instances.
+        if result[0] is self:
+            self.subnode_value.onContentEscapes(trace_collection)
+            trace_collection.onControlFlowEscape(self)
+
+        return result
+
+
+def makeExpressionTypeCheckMapping(value, source_ref):
+    if python_version < 0x300:
+        return ExpressionTypeCheckMappingP2(value=value, source_ref=source_ref)
+    else:
+        return ExpressionTypeCheckMapping(value=value, source_ref=source_ref)
 
 
 class ExpressionSubtypeCheck(

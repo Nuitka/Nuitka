@@ -92,6 +92,7 @@ from .ComparisonCodes import (
     generateRichComparisonExpressionCode,
     generateSubtypeCheckCode,
     generateTypeCheckCode,
+    generateTypeCheckMappingCode,
 )
 from .ConditionalCodes import (
     generateConditionalAndOrCode,
@@ -775,6 +776,8 @@ addExpressionDispatchDict(
         "EXPRESSION_MATCH_ARGS": generateMatchArgsCode,
         "EXPRESSION_MATCH_TYPE_CHECK_SEQUENCE": generateMatchTypeCheckSequenceCode,
         "EXPRESSION_MATCH_TYPE_CHECK_MAPPING": generateMatchTypeCheckMappingCode,
+        "EXPRESSION_TYPE_CHECK_MAPPING": generateTypeCheckMappingCode,
+        "EXPRESSION_TYPE_CHECK_MAPPING_P2": generateTypeCheckMappingCode,
         "EXPRESSION_MATCH_SUBSCRIPT_CHECK": generateMatchSubscriptCheckCode,
         "EXPRESSION_BUILTIN_DIR1": generateBuiltinDir1Code,
         "EXPRESSION_BUILTIN_VARS": generateBuiltinVarsCode,

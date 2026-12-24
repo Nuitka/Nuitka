@@ -18831,6 +18831,7 @@ ChildrenExpressionFunctionErrorStrMixin = ChildHavingValueMixin
 ChildrenExpressionIsIterableMixin = ChildHavingValueMixin
 ChildrenExpressionKeyValuePairConstantKeyMixin = ChildHavingValueMixin
 ChildrenExpressionMatchTypeCheckBaseMixin = ChildHavingValueMixin
+ChildrenExpressionTypeCheckMappingBaseMixin = ChildHavingValueMixin
 
 
 class ChildrenHavingValueOptionalBaseMixin(object):
