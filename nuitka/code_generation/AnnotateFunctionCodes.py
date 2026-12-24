@@ -143,17 +143,28 @@ def _getCodeObjectCreationCode(context, marshalled, function_identifier, first_l
     )
 
     if context.mayRecurse():
-        # Racing threads can at worst each unmarshal it, and keep one.
         code_object_setup = """\
     static PyObject *code_cache = NULL;
+#if defined(Py_GIL_DISABLED)
+    PyObject *code = (PyObject *)_Py_atomic_load_ptr_acquire(&code_cache);
+#else
     PyObject *code = code_cache;
+#endif
     if (code == NULL) {
         code = PyMarshal_ReadObjectFromString(
             %(marshalled)s,
             %(marshalled_size)d);
         assert(code != NULL);
         USE_CODE_OBJECT_WITH_LINE(code, module_filename_obj, %(first_lineno)d);
+#if defined(Py_GIL_DISABLED)
+        PyObject *cached_code = NULL;
+        if (!_Py_atomic_compare_exchange_ptr(&code_cache, &cached_code, code)) {
+            Py_DECREF(code);
+            code = cached_code;
+        }
+#else
         code_cache = code;
+#endif
     }
 """ % {
             "marshalled": marshalled_code,
