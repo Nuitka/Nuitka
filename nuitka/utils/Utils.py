@@ -8,6 +8,7 @@ Here the small things that fit nowhere else and don't deserve their own module.
 """
 
 import ctypes
+import errno
 import functools
 import os
 import sys
@@ -16,6 +17,7 @@ from contextlib import contextmanager
 
 from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
     WindowsError,
+    long,
 )
 
 
@@ -571,7 +573,10 @@ def decoratorRetries(
         else "Check for other processes locking the file or directory."
     )
     if extra_recommendation is not None:
-        recommendation = "%s. %s" % (extra_recommendation, recommendation)
+        recommendation = "%(extra_recommendation)s. %(recommendation)s" % {
+            "extra_recommendation": extra_recommendation,
+            "recommendation": recommendation,
+        }
 
     def inner(func):
         @functools.wraps(func)
@@ -582,34 +587,52 @@ def decoratorRetries(
                 except exception_type as e:
                     if attempt < attempts:
                         retry_info = (
-                            "\nRetrying after a delay of %d seconds." % sleep_time
+                            "\nRetrying after a delay of %(sleep_time)d seconds."
+                            % {"sleep_time": sleep_time}
                         )
                     else:
                         retry_info = ""
 
-                    if not isinstance(e, OSError):
-                        logger.warning("""\
-Failed to %s in attempt %d due to %s.
-%s%s""" % (purpose, attempt, str(e), recommendation, retry_info))
-
+                    if not isinstance(e, OSError) or not isinstance(
+                        e.errno, (int, long)
+                    ):
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d due to %(error)s.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "error": e,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
+                    elif e.errno in (errno.ETIMEDOUT, errno.EACCES):
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
                     else:
-                        if isinstance(e, OSError) and e.errno in (110, 13):
-                            logger.warning("""\
-Failed to %s in attempt %d.
-%s%s""" % (purpose, attempt, recommendation, retry_info))
-                        else:
-                            logger.warning(
-                                """\
-Failed to %s in attempt %d with error code %d.
-%s%s"""
-                                % (
-                                    purpose,
-                                    attempt,
-                                    e.errno,
-                                    recommendation,
-                                    retry_info,
-                                )
-                            )
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d with error code %(errno)d.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "errno": e.errno,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
 
                     if attempt < attempts:
                         time.sleep(sleep_time)
@@ -617,12 +640,16 @@ Failed to %s in attempt %d with error code %d.
                 else:
                     if attempt != 1:
                         logger.warning(
-                            "Succeeded with %s in attempt %d." % (purpose, attempt)
+                            "Succeeded with %(purpose)s in attempt %(attempt)d."
+                            % {"purpose": purpose, "attempt": attempt}
                         )
 
                     return result
 
-            return logger.sysexit("Failed to %s, %s." % (purpose, consequence))
+            return logger.sysexit(
+                "Failed to %(purpose)s, %(consequence)s."
+                % {"purpose": purpose, "consequence": consequence}
+            )
 
         return retryingFunction
 
