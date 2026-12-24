@@ -97,7 +97,13 @@ def _getArchCcacheRunPrefixes(ccache_binary, arch_prefix):
     return ccache_run_prefix, compiler_run_prefix
 
 
-def _injectCcache(env, cc_path, cc_options, python_prefix, download_mode):
+def _injectCcache(
+    env,
+    cc_path,
+    cc_options,
+    python_prefix,
+    download_mode,
+):
     ccache_binary = os.getenv("NUITKA_CCACHE_BINARY")
 
     if ccache_binary is None:
@@ -137,6 +143,7 @@ def _injectCcache(env, cc_path, cc_options, python_prefix, download_mode):
                 message="Nuitka will make use of ccache to speed up repeated compilation.",
                 reject=None,
                 download_mode=download_mode,
+                allow_download_checksum_mismatch=env.allow_download_checksum_mismatch,
             )
 
     else:

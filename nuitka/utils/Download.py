@@ -26,7 +26,11 @@ from .FileOperations import (
     makePath,
     openTextFile,
     queryUser,
+    replaceFileAtomic,
+    withTemporaryDirectory,
 )
+from .Hashing import HashSHA256
+from .Json import loadJsonFromFilename
 from .Zipfiles import extractZipFile
 
 # Download modes for tools that Nuitka may download on demand.
@@ -147,28 +151,80 @@ def withUrlOpen(url, request_headers, timeout, allow_http_fallback):
 
     try:
         response = openResponse(req, ssl_context)
-        yield response
-        response.close()
     except Exception:  # pylint: disable=broad-except
-        if not allow_http_fallback or not url.startswith("https://"):
+        if not url.startswith("https://"):
+            raise
+
+        if allow_http_fallback is None:
+            allow_http_fallback = (
+                queryUser(
+                    question="HTTPS download failed for '%s'. Try insecure HTTP instead"
+                    % url,
+                    choices=("yes", "no"),
+                    default="no",
+                    default_non_interactive="no",
+                )
+                == "yes"
+            )
+
+        if not allow_http_fallback:
             raise
 
         http_url = "http://" + url[len("https://") :]
         req_fallback = Request(http_url, headers=request_headers)
 
         response = openResponse(req_fallback, None)
+
+    try:
         yield response
+    finally:
         response.close()
 
 
-def getDownload(name, url, download_path):
+_tool_download_hashes = None
+
+
+def getToolDownloadHashesFilename():
+    return getNormalizedPathJoin(os.path.dirname(__file__), "tool-download-hashes.json")
+
+
+def _getDownloadHash(url):
+    global _tool_download_hashes  # pylint: disable=global-statement
+
+    if _tool_download_hashes is None:
+        _tool_download_hashes = loadJsonFromFilename(getToolDownloadHashesFilename())
+
+    return _tool_download_hashes.get(url)
+
+
+def _verifyDownload(url, download_path, allow_download_checksum_mismatch):
+    expected_sha256 = _getDownloadHash(url)
+
+    if expected_sha256 is not None:
+        actual_sha256 = HashSHA256().updateFromFile(download_path).asHexDigest()
+
+        if actual_sha256 != expected_sha256:
+            message = (
+                "SHA256 mismatch for '%(url)s': expected %(expected)s, got %(actual)s."
+                % {"url": url, "expected": expected_sha256, "actual": actual_sha256}
+            )
+
+            if allow_download_checksum_mismatch:
+                general.warning(
+                    message + " Continuing due to '--allow-download-checksum-mismatch'."
+                )
+            else:
+                raise IOError(message + " Not using this download.")
+
+
+def _getDownload(name, url, download_path, allow_download_checksum_mismatch):
     with withNuitkaDownloadProgressBar(desc="Download %s" % name) as report_hook:
         try:
             with withUrlOpen(
                 url=url,
                 request_headers=None,
                 timeout=30.0,
-                allow_http_fallback=True,
+                allow_http_fallback=True if _getDownloadHash(url) is not None else None,
             ) as response:
                 # Try to get the total size from headers
                 if python_version < 0x300:
@@ -200,9 +256,39 @@ def getDownload(name, url, download_path):
 
                         if report_hook is not None:
                             report_hook(copied_size, 1, total_size)
+
+            # CPython HTTPResponse.read(amt) may return EOF without IncompleteRead.
+            if total_size >= 0 and copied_size != total_size:
+                raise IOError(
+                    "Incomplete download: expected %d bytes, received %d"
+                    % (total_size, copied_size)
+                )
+
+            _verifyDownload(
+                url=url,
+                download_path=download_path,
+                allow_download_checksum_mismatch=allow_download_checksum_mismatch,
+            )
         except BaseException:
             deleteFile(download_path, must_exist=False)
             raise
+
+
+def getDownload(name, url, download_path, allow_download_checksum_mismatch):
+    with withTemporaryDirectory(
+        logger=general, directory=os.path.dirname(os.path.abspath(download_path))
+    ) as temp_dir:
+        temp_filename = getNormalizedPathJoin(temp_dir, os.path.basename(download_path))
+        _getDownload(
+            name=name,
+            url=url,
+            download_path=temp_filename,
+            allow_download_checksum_mismatch=allow_download_checksum_mismatch,
+        )
+
+        replaceFileAtomic(
+            source_path=temp_filename, dest_path=os.path.abspath(download_path)
+        )
 
 
 def getDownloadCacheName():
@@ -213,13 +299,14 @@ def getDownloadCacheDir():
     return getCacheDir(getDownloadCacheName())
 
 
-def getCachedDownloadedFile(name, url, download_mode):
+def getCachedDownloadedFile(name, url, download_mode, allow_download_checksum_mismatch):
     """Download a plain file into the Nuitka cache and return its path.
 
     Args:
         name: Name of the file for progress reporting.
         url: URL to download from.
         download_mode: One of DOWNLOAD_MODE_NO, DOWNLOAD_MODE_ASK, DOWNLOAD_MODE_YES.
+        allow_download_checksum_mismatch: Whether to accept a changed download.
 
     Returns:
         str - path of the cached file.
@@ -248,6 +335,7 @@ Error, data file '%s' is not in the cache '%s' and downloads are disabled."""
                 name=name,
                 url=url,
                 download_path=download_path,
+                allow_download_checksum_mismatch=allow_download_checksum_mismatch,
             )
         except Exception as e:  # Any kind of error, pylint: disable=broad-except
             return general.sysexit(
@@ -269,9 +357,10 @@ def getCachedDownload(
     message,
     reject,
     download_mode,
+    allow_download_checksum_mismatch,
 ):
     # Many branches to deal with.
-    # pylint: disable=too-many-return-statements
+    # pylint: disable=too-many-locals,too-many-return-statements
 
     nuitka_download_dir = getDownloadCacheDir()
 
@@ -307,6 +396,7 @@ def getCachedDownload(
                 name=name,
                 url=url,
                 download_path=download_path,
+                allow_download_checksum_mismatch=allow_download_checksum_mismatch,
             )
         except Exception as e:  # Any kind of error, pylint: disable=broad-except
             return general.sysexit(
@@ -363,7 +453,9 @@ def getCachedDownload(
         return getNormalizedPath(download_path)
 
 
-def getCachedDownloadedMinGW64(target_arch, download_mode, experimental=False):
+def getCachedDownloadedMinGW64(
+    target_arch, download_mode, allow_download_checksum_mismatch, experimental=False
+):
     # Large URLs, pylint: disable=line-too-long
     if target_arch == "x86_64":
         if experimental:
@@ -401,6 +493,7 @@ def getCachedDownloadedMinGW64(target_arch, download_mode, experimental=False):
             else None
         ),
         download_mode=download_mode,
+        allow_download_checksum_mismatch=allow_download_checksum_mismatch,
     )
 
     return gcc_binary

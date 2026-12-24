@@ -828,6 +828,18 @@ from nul device, e.g. "</dev/null" or "<NUL:". Default is to prompt.""",
 )
 
 warnings_group.add_option(
+    "--allow-download-checksum-mismatch",
+    action="store_true",
+    dest="allow_download_checksum_mismatch",
+    default=False,
+    help="""\
+Allow newly downloaded tools to be used even when their SHA256 checksum does
+not match the expected value. This disables an integrity check and should
+only be used when the changed download is trusted. Default is to reject it.""",
+)
+
+
+warnings_group.add_option(
     "--update-check",
     action="store",
     type="choice",

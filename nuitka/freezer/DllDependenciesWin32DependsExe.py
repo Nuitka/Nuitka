@@ -15,7 +15,10 @@ from nuitka.__past__ import WindowsError
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.Errors import UnsupportedDependencyWalkerCall
 from nuitka.options.Experimental import isExperimental
-from nuitka.options.Options import assumeYesForDownloads
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.Tracing import inclusion_logger
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
 from nuitka.utils.Execution import executeProcess, withEnvironmentVarOverridden
@@ -66,6 +69,7 @@ Nuitka will make use of Dependency Walker (https://dependencywalker.com) tool
 to analyze the dependencies of Python extension modules.""",
         reject="Nuitka does not work in '--mode=standalone' or '--mode=onefile' on Windows without dependency walker.",
         download_mode=getDownloadMode(assumeYesForDownloads()),
+        allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
     )
 
 

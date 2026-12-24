@@ -350,6 +350,9 @@ def createEnvironment(
 
     env.source_dir = source_dir
     env.download_mode = download_mode
+    env.allow_download_checksum_mismatch = getArgumentBool(
+        "allow_download_checksum_mismatch", False
+    )
     env.no_usable_compiler = False
 
     if zig_exe_path:

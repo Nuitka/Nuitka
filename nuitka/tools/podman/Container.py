@@ -13,6 +13,10 @@ import os
 import re
 import sys
 
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.tools.release.Release import (
     getBranchName,
     getBranchRemoteIdentifier,
@@ -421,11 +425,10 @@ def getCppPath():
 
     # Windows extra ball, attempt the downloaded one.
     if isWin32Windows() and cpp_path is None:
-        from nuitka.options.Options import assumeYesForDownloads
-
         mingw64_gcc_path = getCachedDownloadedMinGW64(
             target_arch=getArchitecture(),
             download_mode=getDownloadMode(assumeYesForDownloads()),
+            allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
             experimental=False,
         )
 

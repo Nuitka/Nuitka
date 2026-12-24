@@ -138,6 +138,9 @@ Enable warnings for unusual code detected at compile time.
 \fB\-\-assume\-yes\-for\-downloads\fR
 Allow Nuitka to download external code if necessary, e.g. dependency walker, ccache, and even gcc on Windows. To disable, redirect input from nul device, e.g. "</dev/null" or "<NUL:". Default is to prompt.
 .TP
+\fB\-\-allow\-download\-checksum\-mismatch\fR
+Allow newly downloaded tools to be used even when their SHA256 checksum does not match the expected value. This disables an integrity check and should only be used when the changed download is trusted. Default is to reject it.
+.TP
 \fB\-\-update\-check\fR=\fI\,MODE\/\fR
 Control checking for newer Nuitka releases. Use "never" to disable it, "force" to bypass the cache once, "error" to make outdated versions abort, "warning" (default) to warn, or "info" to merely inform. This can also be controlled with the environment variable 'NUITKA_UPDATE_CHECK'.
 .TP

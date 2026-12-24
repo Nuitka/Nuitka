@@ -9,6 +9,7 @@ to read their contents.
 
 import struct
 from binascii import crc32
+from hashlib import sha256
 
 from nuitka.__past__ import long, md5, unicode
 from nuitka.containers.OrderedDicts import OrderedDict
@@ -78,8 +79,8 @@ class HashBase(object):
 
 
 class Hash(HashBase):
-    def __init__(self):
-        self.hash = md5()
+    def __init__(self, hash_func=md5):
+        self.hash = hash_func()
 
     def updateFromBytes(self, value):
         self.hash.update(value)
@@ -90,6 +91,11 @@ class Hash(HashBase):
 
     def asHexDigest(self):
         return self.hash.hexdigest()
+
+
+class HashSHA256(Hash):
+    def __init__(self):
+        Hash.__init__(self, hash_func=sha256)
 
 
 def getStringHash(value, as_string=True):

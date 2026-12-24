@@ -564,6 +564,7 @@ For Python version %s MSVC %s or later is required, not %s which is too old."""
             compiler_path = getCachedDownloadedMinGW64(
                 target_arch=target_arch,
                 download_mode=download_mode,
+                allow_download_checksum_mismatch=env.allow_download_checksum_mismatch,
                 experimental="winlibs-new" in env.experimental_flags,
             )
         elif target_arch != "x86" and not mingw_mode:

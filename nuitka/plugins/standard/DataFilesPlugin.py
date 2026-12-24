@@ -8,7 +8,11 @@ import pkgutil
 
 from nuitka.code_generation.ConstantCodes import addDistributionMetadataValue
 from nuitka.containers.OrderedSets import OrderedSet
-from nuitka.options.Options import assumeYesForDownloads, isStandaloneMode
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    isStandaloneMode,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.plugins.YamlPluginBase import NuitkaYamlPluginBase
 from nuitka.PythonFlavors import isDebianPackagePython
 from nuitka.utils.Distributions import getDistribution
@@ -251,6 +255,7 @@ class NuitkaPluginDataFileCollector(NuitkaYamlPluginBase):
             )
 
         download_mode = getDownloadMode(assumeYesForDownloads())
+        allow_download_checksum_mismatch = shallAllowDownloadChecksumMismatch()
 
         for download in downloads:
             if type(download) is not dict:
@@ -288,6 +293,7 @@ class NuitkaPluginDataFileCollector(NuitkaYamlPluginBase):
                     name="data file '%s'" % os.path.basename(source_url),
                     url=source_url,
                     download_mode=download_mode,
+                    allow_download_checksum_mismatch=allow_download_checksum_mismatch,
                 ),
                 dest_path=os.path.normpath(os.path.join(target_dir, dest_path)),
                 reason="downloaded data file for '%s'" % module_name,

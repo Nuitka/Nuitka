@@ -85,6 +85,7 @@ def _ensureDownloaded(url, download_path, description, assume_yes_for_downloads)
         name=description,
         url=url,
         download_path=download_path,
+        allow_download_checksum_mismatch=False,
     )
 
 

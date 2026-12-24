@@ -47,6 +47,7 @@ from nuitka.options.Options import (
     isStandaloneMode,
     isUnstripped,
     isZig,
+    shallAllowDownloadChecksumMismatch,
     shallCompileWithoutBuildDirectory,
     shallCreateAppBundle,
     shallCreateDiffableCompilationReport,
@@ -755,6 +756,9 @@ def getCommonSconsOptions():
         DOWNLOAD_MODE_NO if show_version else getDownloadMode(assumeYesForDownloads())
     )
     scons_options["download_mode"] = download_mode
+    scons_options["allow_download_checksum_mismatch"] = asBoolStr(
+        shallAllowDownloadChecksumMismatch()
+    )
 
     if getProgressBar() != "auto":
         scons_options["progress_bar"] = getProgressBar()

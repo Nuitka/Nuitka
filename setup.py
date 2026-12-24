@@ -214,7 +214,7 @@ package_data = {
         "containers/*.containerfile.in",
         "containers/*.containerfile.j2",
     ],
-    "nuitka.utils": ["requirements-private.txt"],
+    "nuitka.utils": ["requirements-private.txt", "tool-download-hashes.json"],
     "nuitka.format": ["biome.json"],
     "nuitka.package_config": ["nuitka-package-config-schema.json"],
 }

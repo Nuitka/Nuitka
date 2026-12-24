@@ -93,6 +93,7 @@ def _getBiomeBinaryPath(assume_yes_for_downloads):
         message="Nuitka will make use of 'biome' to format JSON files.",
         reject=None,
         download_mode=getDownloadMode(assume_yes_for_downloads),
+        allow_download_checksum_mismatch=False,
     )
 
     if _biome_path is not None:

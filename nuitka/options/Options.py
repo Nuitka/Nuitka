@@ -2020,6 +2020,11 @@ def assumeYesForDownloads():
     return options is not None and options.assume_yes_for_downloads
 
 
+def shallAllowDownloadChecksumMismatch():
+    """:returns: bool derived from ``--allow-download-checksum-mismatch``"""
+    return options is not None and options.allow_download_checksum_mismatch
+
+
 def getUpdateCheckMode():
     """:returns: str derived from ``--update-check`` or ``NUITKA_UPDATE_CHECK``"""
     return options.update_check

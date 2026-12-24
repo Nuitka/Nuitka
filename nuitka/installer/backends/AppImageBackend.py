@@ -17,7 +17,10 @@ import stat
 import subprocess
 
 from nuitka.freezer.LinuxApp import createLinuxAppFiles
-from nuitka.options.Options import assumeYesForDownloads
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.Tracing import installer_logger
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
 from nuitka.utils.Execution import (
@@ -92,6 +95,7 @@ Nuitka will download appimagetool from the official upstream release to \
 create the Linux installer, it will be cached for future use.""",
                 reject="Error, appimagetool is required to create a Linux installer.",
                 download_mode=getDownloadMode(assumeYesForDownloads()),
+                allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
             )
 
             if tool_path is not None:
