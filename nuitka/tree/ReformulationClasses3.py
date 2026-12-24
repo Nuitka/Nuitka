@@ -47,8 +47,8 @@ from nuitka.nodes.DictionaryNodes import (
     StatementDictOperationRemove,
 )
 from nuitka.nodes.ExceptionNodes import (
-    ExpressionBuiltinMakeException,
     StatementRaiseException,
+    makeExpressionBuiltinMakeException,
 )
 from nuitka.nodes.FunctionAttributeNodes import ExpressionFunctionQualnameRef
 from nuitka.nodes.FunctionNodes import (
@@ -1126,7 +1126,7 @@ def getClassBasesMroConversionHelper():
             ),
             yes_branch=extend_result_statement,
             no_branch=StatementRaiseException(
-                exception_type=ExpressionBuiltinMakeException(
+                exception_type=makeExpressionBuiltinMakeException(
                     exception_name="TypeError",
                     args=(
                         makeConstantRefNode(
@@ -1288,7 +1288,7 @@ def makeExpressionSelectMetaclass(metaclass, bases, source_ref):
 
 def _makeRaiseExceptionMetaclassConflict():
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeConstantRefNode(

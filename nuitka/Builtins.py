@@ -51,6 +51,81 @@ builtin_exception_names, builtin_exception_values = _getBuiltinExceptionNames()
 builtin_exception_values_list = tuple(builtin_exception_values.values())
 
 
+# Whether calling the builtin with arbitrary positional arguments can raise
+# an exception other than an allocation failure. NotImplemented is included
+# because the builtin exception name inventory also contains this sentinel.
+builtin_exception_constructor_raises = {
+    "ArithmeticError": False,
+    "AssertionError": False,
+    "AttributeError": False,
+    "BaseException": False,
+    "BlockingIOError": True,
+    "BrokenPipeError": True,
+    "BufferError": False,
+    "ChildProcessError": True,
+    "ConnectionAbortedError": True,
+    "ConnectionError": True,
+    "ConnectionRefusedError": True,
+    "ConnectionResetError": True,
+    "EOFError": False,
+    "EnvironmentError": True,
+    "Exception": False,
+    "FileExistsError": True,
+    "FileNotFoundError": True,
+    "FloatingPointError": False,
+    "GeneratorExit": False,
+    "IOError": True,
+    "ImportCycleError": False,
+    "ImportError": False,
+    "IndentationError": True,
+    "IndexError": False,
+    "InterruptedError": True,
+    "IsADirectoryError": True,
+    "KeyError": False,
+    "KeyboardInterrupt": False,
+    "LookupError": False,
+    "MemoryError": False,
+    "ModuleNotFoundError": False,
+    "NameError": False,
+    "NotADirectoryError": True,
+    "NotImplemented": True,
+    "NotImplementedError": False,
+    "OSError": True,
+    "OverflowError": False,
+    "PermissionError": True,
+    "ProcessLookupError": True,
+    "PythonFinalizationError": False,
+    "RecursionError": False,
+    "ReferenceError": False,
+    "RuntimeError": False,
+    "StandardError": False,
+    "StopAsyncIteration": False,
+    "StopIteration": False,
+    "SyntaxError": True,
+    "SystemError": False,
+    "SystemExit": False,
+    "TabError": True,
+    "TimeoutError": True,
+    "TypeError": False,
+    "UnboundLocalError": False,
+    "UnicodeDecodeError": True,
+    "UnicodeEncodeError": True,
+    "UnicodeError": False,
+    "UnicodeTranslateError": True,
+    "VMSError": True,
+    "ValueError": False,
+    "WindowsError": True,
+    "ZeroDivisionError": False,
+    "_IncompleteInputError": True,
+}
+
+# New builtin exception names must be classified explicitly; older Python
+# versions naturally expose only a subset of the names.
+assert not set(builtin_exception_names).difference(
+    builtin_exception_constructor_raises
+), set(builtin_exception_names).difference(builtin_exception_constructor_raises)
+
+
 # Just to make sure it's covering these cases correctly.
 assert "TypeError" in builtin_exception_names
 assert "ValueError" in builtin_exception_names

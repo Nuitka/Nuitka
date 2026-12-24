@@ -38,8 +38,8 @@ from nuitka.nodes.DictionaryNodes import (
     StatementDictOperationSetKeyValue,
 )
 from nuitka.nodes.ExceptionNodes import (
-    ExpressionBuiltinMakeException,
     StatementRaiseException,
+    makeExpressionBuiltinMakeException,
 )
 from nuitka.nodes.FunctionAttributeNodes import ExpressionFunctionErrorStr
 from nuitka.nodes.FunctionNodes import (
@@ -364,7 +364,7 @@ def makeStarListArgumentErrorRaise(
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(
@@ -508,7 +508,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(
@@ -814,7 +814,7 @@ def _makeRaiseNoStringItem(called_variable):
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(raise_arg,),
             for_raise=False,
@@ -829,7 +829,7 @@ def _makeRaiseNoStringItem(called_variable):
 
 def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(

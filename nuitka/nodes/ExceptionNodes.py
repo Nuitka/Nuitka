@@ -3,6 +3,7 @@
 
 """Nodes related to raising and making exceptions."""
 
+from nuitka.Builtins import builtin_exception_constructor_raises
 from nuitka.PythonVersions import python_version
 
 from .ChildrenHavingMixins import (
@@ -15,6 +16,7 @@ from .ExpressionBasesGenerated import (
     ExpressionBuiltinMakeExceptionAttributeErrorBase,
     ExpressionBuiltinMakeExceptionBase,
     ExpressionBuiltinMakeExceptionImportErrorBase,
+    ExpressionBuiltinMakeExceptionMayRaiseBase,
     ExpressionBuiltinMakeExceptionNameErrorBase,
 )
 from .NodeBases import SideEffectsFromChildrenMixin, StatementBase
@@ -221,16 +223,67 @@ class ExpressionBuiltinMakeException(ExpressionBuiltinMakeExceptionBase):
     def computeExpression(self, trace_collection):
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
-
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
+
+
+class ExpressionBuiltinMakeExceptionMayRaise(
+    ExpressionBuiltinMakeExceptionMayRaiseBase
+):
+    kind = "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE"
+
+    named_children = ("args|tuple",)
+
+    __slots__ = ("exception_name", "for_raise")
+
+    @staticmethod
+    def isExpressionBuiltinCall():
+        return True
+
+    auto_compute_handling = "operation"
+
+    def __init__(self, exception_name, args, for_raise, source_ref):
+        ExpressionBuiltinMakeExceptionMayRaiseBase.__init__(
+            self, args, source_ref=source_ref
+        )
+
+        self.exception_name = exception_name
+        self.for_raise = for_raise
+
+    def getDetails(self):
+        return {"exception_name": self.exception_name, "for_raise": self.for_raise}
+
+    def getExceptionName(self):
+        return self.exception_name
+
+    def computeExpression(self, trace_collection):
+        # A specialized constructor can invoke user code, e.g. __index__.
+        for arg in self.subnode_args:
+            arg.onContentEscapes(trace_collection)
+
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+def makeExpressionBuiltinMakeException(exception_name, args, for_raise, source_ref):
+    if builtin_exception_constructor_raises[exception_name]:
+        node_class = ExpressionBuiltinMakeExceptionMayRaise
+    else:
+        node_class = ExpressionBuiltinMakeException
+
+    return node_class(
+        exception_name=exception_name,
+        args=args,
+        for_raise=for_raise,
+        source_ref=source_ref,
+    )
 
 
 class ExpressionBuiltinMakeExceptionImportError(
@@ -258,13 +311,6 @@ class ExpressionBuiltinMakeExceptionImportError(
 
     def computeExpression(self, trace_collection):
         return self, None, None
-
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
 
     @staticmethod
     def mayRaiseExceptionOperation():
@@ -309,13 +355,6 @@ class ExpressionBuiltinMakeExceptionAttributeError(
     def computeExpression(self, trace_collection):
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
-
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
@@ -346,13 +385,6 @@ class ExpressionBuiltinMakeExceptionNameError(
 
     def computeExpression(self, trace_collection):
         return self, None, None
-
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
 
     @staticmethod
     def mayRaiseExceptionOperation():
@@ -486,7 +518,7 @@ def makeBuiltinMakeExceptionNode(
         assert name is None
         assert path is None
 
-        return ExpressionBuiltinMakeException(
+        return makeExpressionBuiltinMakeException(
             exception_name=exception_name,
             args=args,
             for_raise=for_raise,

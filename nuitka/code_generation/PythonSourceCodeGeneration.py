@@ -1831,6 +1831,7 @@ def _generateConditionalSource(statement, indent):
 _builtin_make_exception_kinds = frozenset(
     (
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE",
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR",
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR",
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR",
@@ -3481,6 +3482,7 @@ _expression_source_dispatch = {
     ),
     "EXPRESSION_BUILTIN_LONG2": _generateBuiltinInt2Source,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION": _generateBuiltinMakeExceptionSource,
+    "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR": _generateBuiltinMakeExceptionSource,

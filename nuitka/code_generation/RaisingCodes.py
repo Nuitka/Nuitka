@@ -66,7 +66,10 @@ def _generateExceptionNormalizeCode(to_name, exception_type, emit, context):
     # TODO: Can only fall through if exception builtins are not fully handled,
     # but we should make sure that doesn't ever happen by handling them all.
 
-    if exception_type.isExpressionBuiltinMakeException():
+    if (
+        exception_type.isExpressionBuiltinMakeException()
+        or exception_type.isExpressionBuiltinMakeExceptionMayRaise()
+    ):
         # TODO: Make this shape based, but currently the nodes do not
         # provide the shape, we need to add that.
         generateExpressionCode(
