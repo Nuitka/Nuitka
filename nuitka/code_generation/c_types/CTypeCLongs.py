@@ -3,7 +3,18 @@
 
 """CType classes for C 'long' and 'nuitka_digit' (used in conjunction with 'PyLongObject *')."""
 
+from nuitka.targets.Targets import isTargetValidCLongValue
+
 from .CTypeBases import CTypeBase, CTypeNotReferenceCountedMixin
+
+
+def getCLongConstantCode(constant):
+    assert isTargetValidCLongValue(constant), constant
+
+    if isTargetValidCLongValue(-constant):
+        return "%dL" % constant
+    else:
+        return "LONG_MIN"
 
 
 class CTypeCLongMixin(CTypeNotReferenceCountedMixin, CTypeBase):
@@ -12,7 +23,7 @@ class CTypeCLongMixin(CTypeNotReferenceCountedMixin, CTypeBase):
         cls, to_name, constant, may_escape, emit, context
     ):
         # pylint: disable=unused-argument
-        emit("%s = %s;" % (to_name, constant))
+        emit("%s = %s;" % (to_name, getCLongConstantCode(constant)))
 
 
 class CTypeCLong(CTypeCLongMixin, CTypeBase):

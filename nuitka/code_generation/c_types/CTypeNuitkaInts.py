@@ -7,9 +7,11 @@ from nuitka.code_generation.templates.CodeTemplatesVariables import (
     template_release_object_clear,
     template_release_object_unclear,
 )
+from nuitka.targets.Targets import isTargetValidCLongValue
 
 from ..ErrorCodes import getTakeReferenceCode
 from .CTypeBases import CTypeBase
+from .CTypeCLongs import getCLongConstantCode
 
 
 class CTypeNuitkaIntOrLongStruct(CTypeBase):
@@ -54,14 +56,17 @@ class CTypeNuitkaIntOrLongStruct(CTypeBase):
     ):
         if ilong_value_name is None:
             assert int_value is not None
-            emit("SET_NILONG_C_VALUE(&%s, %s);" % (to_name, int_value))
+            emit(
+                "SET_NILONG_C_VALUE(&%s, %s);"
+                % (to_name, getCLongConstantCode(int_value))
+            )
         else:
             if int_value is None:
                 emit("SET_NILONG_OBJECT_VALUE(&%s, %s);" % (to_name, ilong_value_name))
             else:
                 emit(
-                    "SET_NILONG_OBJECT_AND_C_VALUE(&%s, %s, %s );"
-                    % (to_name, ilong_value_name, int_value)
+                    "SET_NILONG_OBJECT_AND_C_VALUE(&%s, %s, %s);"
+                    % (to_name, ilong_value_name, getCLongConstantCode(int_value))
                 )
 
             context.transferCleanupTempName(ilong_value_name, to_name)
@@ -171,7 +176,7 @@ class CTypeNuitkaIntOrLongStruct(CTypeBase):
         cls.emitVariantAssignmentCode(
             to_name=to_name,
             ilong_value_name=context.getConstantCode(constant=constant),
-            int_value=constant,
+            int_value=constant if isTargetValidCLongValue(constant) else None,
             emit=emit,
             context=context,
         )
