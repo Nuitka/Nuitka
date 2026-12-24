@@ -273,25 +273,21 @@ class ExpressionBuiltinExceptionRef(ExpressionBuiltinRefBase):
     def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
         exception_name = self.getExceptionName()
 
-        def createBuiltinMakeExceptionNode(
-            args, name=None, path=None, obj=None, source_ref=None
-        ):
+        builtin_spec = BuiltinParameterSpecs.builtin_exception_specs[exception_name]
+
+        def createBuiltinMakeExceptionNode(*args, **kwargs):
+            if builtin_spec.getStarListArgumentName() is not None:
+                assert len(args) == 1
+                args = args[0]
+
             return makeBuiltinMakeExceptionNode(
-                exception_name=exception_name,
-                args=args,
-                name=name,
-                path=path,
-                obj=obj,
-                for_raise=False,
-                source_ref=source_ref,
+                exception_name=exception_name, args=args, for_raise=False, **kwargs
             )
 
         new_node = BuiltinParameterSpecs.extractBuiltinArgs(
             node=call_node,
             builtin_class=createBuiltinMakeExceptionNode,
-            builtin_spec=BuiltinParameterSpecs.makeBuiltinExceptionParameterSpec(
-                exception_name=exception_name
-            ),
+            builtin_spec=builtin_spec,
         )
 
         assert new_node is not None
