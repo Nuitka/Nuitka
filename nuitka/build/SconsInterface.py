@@ -102,6 +102,7 @@ from nuitka.utils.Download import (
 )
 from nuitka.utils.Execution import (
     getExecutablePath,
+    getNullOutput,
     withEnvironmentVarsOverridden,
 )
 from nuitka.utils.FileOperations import (
@@ -513,7 +514,7 @@ def runScons(
     source_dir,
     source_dir_external,
 ):
-    # pylint: disable=too-many-branches,too-many-statements
+    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
 
     with _setupSconsEnvironment():
         compile_without_build_directory = (
@@ -587,11 +588,14 @@ def runScons(
                 source_dir_cwd = None
 
             try:
-                result = subprocess.call(
-                    scons_command,
-                    shell=False,
-                    cwd=source_dir_cwd,
-                )
+                with getNullOutput() as null_output:
+                    result = subprocess.call(
+                        scons_command,
+                        shell=False,
+                        cwd=source_dir_cwd,
+                        stdout=null_output if sys.__stdout__ is None else None,
+                        stderr=null_output if sys.__stderr__ is None else None,
+                    )
             except KeyboardInterrupt:
                 return scons_logger.sysexit("User interrupted scons build.")
             else:

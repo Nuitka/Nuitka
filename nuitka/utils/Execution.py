@@ -11,13 +11,12 @@ import errno
 import os
 import select
 import shlex
-import sys
 import threading
 from contextlib import contextmanager
 
 from nuitka.__past__ import iterItems, selectors, subprocess
 from nuitka.containers.Namedtuples import makeNamedtupleClass
-from nuitka.Tracing import general
+from nuitka.Tracing import flushStandardOutputs, general
 
 from .FileOperations import (
     getExternalUsePath,
@@ -229,8 +228,7 @@ def callExecProcess(args, shell, logger):
     a new process instead and return via 'os._exit'.
     """
     # We better flush these, "os.execl" won't do it anymore.
-    sys.stdout.flush()
-    sys.stderr.flush()
+    flushStandardOutputs()
 
     # On Windows "os.execl" does not work properly
     if os.name == "nt":

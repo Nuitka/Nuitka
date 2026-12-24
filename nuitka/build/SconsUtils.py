@@ -532,7 +532,7 @@ def createEnvironment(
 
 def decodeData(data):
     """Our own decode tries to workaround MSVC misbehavior."""
-    if sys.__stdout__.encoding:
+    if sys.__stdout__ is not None and sys.__stdout__.encoding:
         try:
             return data.decode(sys.__stdout__.encoding)
         except UnicodeDecodeError:
