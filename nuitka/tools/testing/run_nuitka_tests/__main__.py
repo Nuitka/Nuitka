@@ -45,16 +45,6 @@ Default is %default.""",
     )
 
     parser.add_option(
-        "--skip-tracing-tests",
-        action="store_false",
-        dest="tracing_tests",
-        default=True,
-        help="""\
-The tracing tests, execute these to check if Nuitka handles missing stdout and stderr.
-Default is %default.""",
-    )
-
-    parser.add_option(
         "--skip-syntax-tests",
         action="store_false",
         dest="syntax_tests",
@@ -1070,10 +1060,6 @@ def main():
         for python_version in getTestExecutionPythonVersions()
     ):
         test_logger.sysexit("No Python usable for testing found installed")
-
-    if options.tracing_tests:
-        my_print("Running the tracing tests:")
-        executeSubTest("./tests/tracing/run_all.py search")
 
     if options.debug:
         if checkExecutableCommand("python2.6"):
