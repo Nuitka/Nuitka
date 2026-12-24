@@ -32,7 +32,17 @@ from nuitka.utils.Utils import isWin32Windows
 is_quiet = False
 
 # We have to interact with displayed progress bars when doing out trace outputs.
-progress = None
+_progress = None
+
+
+def setProgress(progress):
+    # singleton, pylint: disable=global-statement
+    global _progress
+    _progress = progress
+
+
+def getProgress():
+    return _progress
 
 
 def setQuiet():
@@ -62,8 +72,8 @@ def isTerminalStream(stream):
 def printLine(*what, **kwargs):
     is_atty = isTerminalStream(sys.stdout)
 
-    if progress and is_atty:
-        progress.close()
+    if _progress and is_atty:
+        _progress.close()
 
     print(*what, **kwargs)
 
@@ -364,8 +374,8 @@ def my_print(*args, **kwargs):
 
     is_atty = file_output.isatty()
 
-    if progress and is_atty:
-        with progress.withExternalWritingPause():
+    if _progress and is_atty:
+        with _progress.withExternalWritingPause():
             _my_print(is_atty, args, kwargs)
     else:
         _my_print(is_atty, args, kwargs)
@@ -751,8 +761,8 @@ class LineBufferedStreamRedirector(object):
                 to_print = "\n".join(lines[:-1]) + "\n"
                 self.buffer = lines[-1]
 
-            if progress and self.isatty():
-                with progress.withExternalWritingPause():
+            if _progress and self.isatty():
+                with _progress.withExternalWritingPause():
                     self._writeAndFlush(to_print)
             else:
                 self._writeAndFlush(to_print)
