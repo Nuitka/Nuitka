@@ -50,8 +50,10 @@
     }
   },
   "type": "array",
+  "minItems": 1,
   "items": {
     "type": "object",
+    "minProperties": 1,
     "additionalProperties": false,
     "properties": {
       "module-name": {
@@ -59,6 +61,7 @@
       },
       "include-config": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "oneOf": [
             {
@@ -76,6 +79,7 @@
                 },
                 "key-map": {
                   "type": "object",
+                  "minProperties": 1,
                   "additionalProperties": {
                     "$ref": "#/definitions/non-empty-string"
                   }
@@ -93,6 +97,7 @@
       },
       "parameters": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
           "additionalProperties": false,
@@ -115,10 +120,12 @@
       },
       "constants": {
         "type": "object",
+        "minProperties": 1,
         "additionalProperties": false,
         "properties": {
           "declarations": {
             "type": "object",
+            "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/definitions/python-expression"
             }
@@ -127,22 +134,26 @@
       },
       "variables": {
         "type": "object",
+        "minProperties": 1,
         "additionalProperties": false,
         "properties": {
           "environment": {
             "type": "object",
+            "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/definitions/python-expression"
             }
           },
           "setup_code": {
             "type": "array",
+            "minItems": 1,
             "items": {
               "$ref": "#/definitions/python-expression"
             }
           },
           "declarations": {
             "type": "object",
+            "minProperties": 1,
             "additionalProperties": {
               "$ref": "#/definitions/python-expression"
             }
@@ -151,8 +162,10 @@
       },
       "data-files": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "dest_path": {
@@ -160,6 +173,7 @@
             },
             "dirs": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -167,6 +181,7 @@
             },
             "raw_dirs": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -174,6 +189,7 @@
             },
             "patterns": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -181,12 +197,14 @@
             },
             "downloads": {
               "type": "array",
+              "minItems": 1,
               "items": {
                 "$ref": "#/definitions/download-file"
               }
             },
             "empty_dirs": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -194,6 +212,7 @@
             },
             "empty_dir_structures": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -208,6 +227,7 @@
             },
             "include-metadata": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -221,8 +241,10 @@
       },
       "dlls": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "from_sources": {
@@ -231,12 +253,14 @@
               "properties": {
                 "source_paths": {
                   "type": "array",
+                  "minItems": 1,
                   "items": {
                     "type": "string"
                   }
                 },
                 "dest_names": {
                   "type": "array",
+                  "minItems": 1,
                   "items": {
                     "type": "string"
                   }
@@ -258,6 +282,7 @@
                 },
                 "prefixes": {
                   "type": "array",
+                  "minItems": 1,
                   "uniqueItems": true,
                   "items": {
                     "type": "string"
@@ -265,6 +290,7 @@
                 },
                 "suffixes": {
                   "type": "array",
+                  "minItems": 1,
                   "uniqueItems": true,
                   "items": {
                     "type": "string",
@@ -286,6 +312,7 @@
             "by_code": {
               "additionalProperties": false,
               "type": "object",
+              "minProperties": 1,
               "properties": {
                 "setup_code": {
                   "type": "string"
@@ -313,8 +340,10 @@
       },
       "anti-bloat": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "description": {
@@ -322,6 +351,7 @@
             },
             "context": {
               "type": "array",
+              "minItems": 1,
               "items": {
                 "type": "string"
               }
@@ -331,6 +361,7 @@
             },
             "replacements_plain": {
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/non-empty-string"
               },
@@ -340,18 +371,21 @@
             },
             "global_replacements_re": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }
             },
             "global_replacements": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "$ref": "#/definitions/python-expression"
               }
             },
             "global_replacements_plain": {
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/non-empty-string"
               },
@@ -361,30 +395,35 @@
             },
             "replacements_re": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }
             },
             "replacements": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "$ref": "#/definitions/python-expression"
               }
             },
             "change_class": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "$ref": "#/definitions/non-empty-string"
               }
             },
             "global_change_function": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "$ref": "#/definitions/non-empty-string"
               }
             },
             "change_function": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "$ref": "#/definitions/non-empty-string"
               }
@@ -397,6 +436,7 @@
             },
             "no-follow": {
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/module-pattern"
               },
@@ -407,6 +447,7 @@
             "no-auto-follow": {
               "description": "Suppress auto-follow for the named modules. The special value 'allow' overrides a rule with lower precedence: user configuration over standard configuration, then the most specific target namespace, then the most specific using-module namespace.",
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/module-name"
               },
@@ -417,6 +458,7 @@
             "lazy-imports": {
               "description": "Opt-in deferral of safe, unconditional top-level imports matching these module namespaces until first runtime use.",
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/module-name"
@@ -424,6 +466,7 @@
             },
             "limit-auto-follow": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/module-pattern"
@@ -431,6 +474,7 @@
             },
             "conditional-auto-follow": {
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/module-name"
               },
@@ -440,6 +484,7 @@
             },
             "bloat-mode-overrides": {
               "type": "object",
+              "minProperties": 1,
               "propertyNames": {
                 "$ref": "#/definitions/module-name"
               },
@@ -476,6 +521,7 @@
             },
             "frame_locals": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/non-empty-string"
@@ -489,12 +535,15 @@
       },
       "implicit-imports": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "depends": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/module-pattern-or-expression"
@@ -502,12 +551,14 @@
             },
             "pre-import-code": {
               "type": "array",
+              "minItems": 1,
               "items": {
                 "type": "string"
               }
             },
             "post-import-code": {
               "type": "array",
+              "minItems": 1,
               "items": {
                 "type": "string"
               }
@@ -520,8 +571,10 @@
       },
       "options": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "description": {
@@ -555,24 +608,29 @@
       },
       "import-hacks": {
         "type": "array",
+        "minItems": 1,
         "items": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": false,
           "properties": {
             "overridden-environment-variables": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }
             },
             "force-environment-variables": {
               "type": "object",
+              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }
             },
             "package-paths": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/module-name"
@@ -580,6 +638,7 @@
             },
             "package-dirs": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -587,6 +646,7 @@
             },
             "find-dlls-near-module": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "$ref": "#/definitions/module-name"
@@ -594,6 +654,7 @@
             },
             "acceptable-missing-dlls": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"
@@ -601,6 +662,7 @@
             },
             "global-sys-path": {
               "type": "array",
+              "minItems": 1,
               "uniqueItems": true,
               "items": {
                 "type": "string"

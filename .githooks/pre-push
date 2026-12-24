@@ -135,6 +135,7 @@ do
     spell_files=""
     all_files=""
     has_specialize_tool=0
+    has_package_config_schema=0
 
     if [ "${IFS+set}" = "set" ]
     then
@@ -170,6 +171,9 @@ do
         case "$file" in
             nuitka/tools/specialize/*)
                 has_specialize_tool=1
+                ;;
+            nuitka/package_config/*)
+                has_package_config_schema=1
                 ;;
         esac
 
@@ -237,7 +241,7 @@ do
         fi
     fi
 
-    if [ "$has_py_j2" = "1" ] || [ "$has_specialize_tool" = "1" ]
+    if [ "$has_py_j2" = "1" ] || [ "$has_specialize_tool" = "1" ] || [ "$has_package_config_schema" = "1" ]
     then
         if [ -f "bin/generate-specialized-python-code" ]
         then

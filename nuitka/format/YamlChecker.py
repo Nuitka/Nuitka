@@ -10,8 +10,8 @@ from nuitka.utils.Yaml import (
     checkSectionValues,
     getYamlDataHash,
     getYamllintPackage,
+    parsePackageConfigItems,
     parsePackageYaml,
-    parseYaml,
     validateSchema,
 )
 
@@ -27,10 +27,10 @@ def checkSchema(logger, document, effective_filename, assume_yes_for_downloads):
         effective_filename: filename to use for errors (user provided name)
         assume_yes_for_downloads: if tools should be downloaded automatically
     """
-    yaml_data = parseYaml(
+    yaml_data = parsePackageConfigItems(
         logger=logger,
-        data=getFileContents(document, mode="rb"),
-        error_message="Error, malformed yaml in '%s'." % document,
+        name=effective_filename or document,
+        file_data=getFileContents(document, mode="rb"),
     )
 
     validateSchema(
@@ -91,6 +91,7 @@ def _checkValues(logger, filename, effective_filename):
         file_data=getFileContents(filename, mode="rb"),
         assume_yes_for_downloads=False,
         check_checksums=False,
+        lazy=False,
     )
 
     result = True
@@ -156,6 +157,7 @@ def checkOrUpdateChecksum(filename, update, logger):
         filename=filename,
         assume_yes_for_downloads=False,
         check_checksums=False,
+        lazy=False,
     )
 
     lines = []

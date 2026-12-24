@@ -1,0 +1,31 @@
+# yamllint disable rule:line-length
+# yamllint disable rule:indentation
+# yamllint disable rule:comments-indentation
+# yamllint disable rule:comments
+# Not in the formatted style on purpose, it uses the forms of YAML that the
+# package configuration reader supports, therefore it is also not named like
+# a package configuration file, which the auto-format would normalize.
+---
+# Comment after the document start.
+- module-name: 'reader_pkg' # checksum: 92f41b09
+  anti-bloat:
+    - description: plain text with a#b and http://example.org inside   # comment
+      replacements_plain:
+        'PLAIN = "original"': PLAIN = "replaced plain"
+        "DOUBLE = \"original\"": "DOUBLE = \"\x41\\x42\""
+        'SINGLE = "original"': 'SINGLE = "it''s"'
+        ? 'EXPLICIT = "original"'
+        : 'EXPLICIT = "explicit key"'
+      append_plain: |
+        LITERAL = "first"
+
+
+        LITERAL += " second"
+
+  implicit-imports:
+    # A list at the indentation of its key.
+    - post-import-code:
+      - |-
+        import reader_pkg
+        reader_pkg.POST = "post import code ran"
+      when: 'True'

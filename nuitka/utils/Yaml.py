@@ -3,9 +3,10 @@
 
 """Nuitka yaml utility functions.
 
-Because we want to work with Python2.6 or higher, we play a few tricks with
-what library to use for what Python. We have inline copies of PyYAML, and
-pick the one matching the Python version.
+The package configuration files are read with our own reader for the part of
+YAML they use, which works with Python2.6 or higher, and parses the entry of
+a module only when it is used. Other YAML files are read with PyYAML, from the
+private pip space if it is not installed.
 
 Also we put loading for specific packages in here and a few helpers to work
 with these config files.
@@ -23,12 +24,16 @@ from posixpath import normpath
 from nuitka.__past__ import re_sub, unicode
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.options.Options import getMainModuleName, getUserProvidedYamlFiles
+from nuitka.package_config.PackageConfigParser import (
+    PackageConfigError,
+    parsePackageConfigEntry,
+    readPackageConfigEntries,
+)
 from nuitka.PythonVersions import python_version
 from nuitka.Tracing import general
 
 from .FileOperations import getFileContents
 from .Hashing import HashCRC32
-from .InlineCopies import importFromInlineCopy
 from .ModuleNames import checkAbsoluteModuleName, checkModuleName
 from .PrivatePipSpace import getPrivatePackage, getRequiredVersion
 
@@ -370,38 +375,11 @@ def getDeepDiffPackage(logger, assume_yes_for_downloads):
     )
 
 
-def checkDataChecksums(file_data, data):
-    # Checksum is valid, if the file contains a line with the checksum of the
-    # file content without that line.
-
-    result = []
-
-    # We are parsing the file manually here, which is not great, but strict
-    # enough for the auto-formatted files we have.
-    for line in file_data.decode("utf8").splitlines():
-        if not line.startswith("- module-name:"):
-            continue
-
-        parts = line.split(":", 2)
-
-        module_name = parts[1]
-        module_name = module_name.split("#", 2)[0]
-        module_name = module_name.strip()
-        module_name = module_name.strip("'\"")
-
-        if "# checksum: " not in line:
-            result.append(module_name)
-            continue
-
-        expected_checksum = line.split("# checksum: ")[1].strip()
-
-        yaml_module_data = data.get(module_name)
-
-        if getYamlDataHash(yaml_module_data) != expected_checksum:
-            result.append(module_name)
-            continue
-
-    return result
+def _hasMatchingChecksum(entry, module_config):
+    """Check the checksum given on the module name line of an entry."""
+    return (
+        entry.checksum is not None and getYamlDataHash(module_config) == entry.checksum
+    )
 
 
 def validateSchema(logger, name, data, assume_yes_for_downloads, reject_message):
@@ -557,6 +535,79 @@ Error, 'include-config' key 'when' of module '%s' must be a string, not '%s'."""
     return include["from"], result_to, result_key_map, result_when
 
 
+def _getPackageConfigErrorMessage(name, error):
+    return "Error, malformed package configuration '%s' line %d: %s" % (
+        name,
+        error.line_number,
+        error.reason,
+    )
+
+
+def _readModuleEntries(logger, name, file_data):
+    try:
+        return readPackageConfigEntries(file_data)
+    except PackageConfigError as e:
+        return logger.sysexit(_getPackageConfigErrorMessage(name=name, error=e))
+
+
+def _parseModuleEntry(logger, name, entry):
+    """Parse a module entry.
+
+    Returns:
+        tuple of the entry as read, and the module config without its name
+    """
+    try:
+        item = parsePackageConfigEntry(entry)
+    except PackageConfigError as e:
+        return logger.sysexit(_getPackageConfigErrorMessage(name=name, error=e))
+
+    # Do not replicate module name in data.
+    module_config = item.copy()
+    del module_config["module-name"]
+
+    return item, module_config
+
+
+class _UnparsedModuleConfig(object):
+    """Module entry of a lazily read file, parsed on first use."""
+
+    __slots__ = (
+        "logger",
+        "name",
+        "entry",
+        "assume_yes_for_downloads",
+        "check_checksums",
+    )
+
+    def __init__(self, logger, name, entry, assume_yes_for_downloads, check_checksums):
+        self.logger = logger
+        self.name = name
+        self.entry = entry
+        self.assume_yes_for_downloads = assume_yes_for_downloads
+        self.check_checksums = check_checksums
+
+    def parse(self):
+        item, module_config = _parseModuleEntry(
+            logger=self.logger, name=self.name, entry=self.entry
+        )
+
+        if self.check_checksums and not _hasMatchingChecksum(self.entry, module_config):
+            self.logger.info(
+                "Detected module '%s' with mismatching checksum in '%s'."
+                % (self.entry.module_name, self.name)
+            )
+
+            validateSchema(
+                logger=self.logger,
+                name=self.name,
+                data=[item],
+                assume_yes_for_downloads=self.assume_yes_for_downloads,
+                reject_message=None,
+            )
+
+        return module_config
+
+
 class PackageConfigYaml(object):
     __slots__ = (
         "name",
@@ -568,47 +619,55 @@ class PackageConfigYaml(object):
     )
 
     def __init__(
-        self, logger, name, file_data, assume_yes_for_downloads, check_checksums
+        self, logger, name, file_data, assume_yes_for_downloads, check_checksums, lazy
     ):
+        """Read a package configuration file.
+
+        Args:
+            check_checksums: Report entries whose checksum does not match, and
+                validate them with the schema.
+            lazy: Parse an entry only when its module config is used, and check
+                its checksum then. Otherwise everything is parsed and checked now.
+        """
         self.logger = logger
         self.name = name
         self.entry_priorities = {}
         self.include_priorities = {}
 
         assert type(file_data) is bytes
-        data = parseYaml(
-            logger=logger,
-            data=file_data,
-            error_message="""\
-Error, empty (or malformed?) user package configuration '%s' used.""" % name,
-        )
 
-        assert type(data) is list, type(data)
+        entries = _readModuleEntries(logger=logger, name=name, file_data=file_data)
 
-        self._init(logger, data)
+        if not entries:
+            logger.sysexit("""\
+Error, empty (or malformed?) user package configuration '%s' used.""" % name)
 
-        if check_checksums:
-            bad_checksum_modules = checkDataChecksums(file_data, self.data)
+        self._init(logger, entries)
 
-            if bad_checksum_modules:
-                logger.info(
-                    "Detected %d module(s) with mismatching checksum in '%s': %s"
-                    % (len(bad_checksum_modules), name, ",".join(bad_checksum_modules))
-                )
-
-                validateSchema(
+        if lazy:
+            for entry in entries:
+                self.data[entry.module_name] = _UnparsedModuleConfig(
                     logger=logger,
                     name=name,
-                    data=data,
+                    entry=entry,
                     assume_yes_for_downloads=assume_yes_for_downloads,
-                    reject_message=None,
+                    check_checksums=check_checksums,
                 )
+        else:
+            self._parseEntries(
+                entries=entries,
+                assume_yes_for_downloads=assume_yes_for_downloads,
+                check_checksums=check_checksums,
+            )
 
-    def _init(self, logger, data):
+    def _init(self, logger, entries):
         self.data = OrderedDict()
+        self.checked_sections = set()
 
-        for item in data:
-            module_name = item.get("module-name")
+        module_names = set()
+
+        for entry in entries:
+            module_name = entry.module_name
 
             if not module_name:
                 return logger.sysexit(
@@ -628,23 +687,66 @@ Error, empty (or malformed?) user package configuration '%s' used.""" % name,
                     % (self.name, module_name)
                 )
 
-            if module_name in self.data:
+            if module_name in module_names:
                 return logger.sysexit(
                     "Duplicate module name '%s' encountered." % module_name
                 )
 
-            # Do not replicate module name in data.
-            self.data[module_name] = item.copy()
-            del self.data[module_name]["module-name"]
+            module_names.add(module_name)
 
-        self.checked_sections = set()
+    def _parseEntries(self, entries, assume_yes_for_downloads, check_checksums):
+        items = []
+        bad_checksum_modules = []
+
+        for entry in entries:
+            item, module_config = _parseModuleEntry(
+                logger=self.logger, name=self.name, entry=entry
+            )
+
+            items.append(item)
+            self.data[entry.module_name] = module_config
+
+            if check_checksums and not _hasMatchingChecksum(entry, module_config):
+                bad_checksum_modules.append(entry.module_name)
+
+        if bad_checksum_modules:
+            self.logger.info(
+                "Detected %d module(s) with mismatching checksum in '%s': %s"
+                % (len(bad_checksum_modules), self.name, ",".join(bad_checksum_modules))
+            )
+
+            validateSchema(
+                logger=self.logger,
+                name=self.name,
+                data=items,
+                assume_yes_for_downloads=assume_yes_for_downloads,
+                reject_message=None,
+            )
 
     def __repr__(self):
         return "<PackageConfigYaml %s>" % self.name
 
+    def getModuleConfig(self, module_name):
+        """Config of a module or None, its 'include-config' not resolved."""
+        module_config = self.data.get(module_name)
+
+        if type(module_config) is _UnparsedModuleConfig:
+            module_config = module_config.parse()
+            self.data[module_name] = module_config
+
+        return module_config
+
+    def _getResolvedModuleConfig(self, module_name):
+        module_config = self.getModuleConfig(module_name)
+
+        if module_config is not None and "include-config" in module_config:
+            self._resolveModuleIncludes(module_name=module_name, resolution_chain=())
+
+        return module_config
+
     def _applyMainModuleConfig(self):
         """Merge the '<main>' configuration into the actual main module config."""
-        main_config = self.data.get(_main_module_config_name)
+        main_config = self._getResolvedModuleConfig(_main_module_config_name)
 
         if main_config is None:
             return
@@ -654,6 +756,9 @@ Error, empty (or malformed?) user package configuration '%s' used.""" % name,
         if main_module_name is None or main_module_name == _main_module_config_name:
             return
 
+        # The entries the main module includes itself come before those of
+        # '<main>'.
+        self._getResolvedModuleConfig(main_module_name)
         main_module_config = self.data.setdefault(main_module_name, OrderedDict())
 
         for section, section_config in main_config.items():
@@ -682,7 +787,7 @@ Error, '<main>' configuration section '%s' cannot be applied to non-list section
                 destination_config.append(main_entry)
 
     def _resolveModuleIncludes(self, module_name, resolution_chain):
-        module_config = self.data.get(module_name)
+        module_config = self.getModuleConfig(module_name)
 
         if module_config is None:
             return self.logger.sysexit(
@@ -784,7 +889,9 @@ Error, 'include-config' of module '%s' references unknown module '%s'."""
             resolution_chain=resolution_chain + (module_name,),
         )
 
-        target_section_config = self.data[target_module_name].get(target_section)
+        target_section_config = self.getModuleConfig(target_module_name).get(
+            target_section
+        )
 
         if target_section_config is None:
             return self.logger.sysexit(
@@ -872,7 +979,7 @@ Error, 'include-config' of module '%s' cannot use 'when' or 'key-map' with non-d
 
     def get(self, name, section):
         """Return a configs for that section."""
-        result = self.data.get(name)
+        result = self._getResolvedModuleConfig(name)
 
         if result is not None:
             result = result.get(section, ())
@@ -907,6 +1014,9 @@ Error, 'include-config' of module '%s' cannot use 'when' or 'key-map' with non-d
         return self.data.keys()
 
     def items(self):
+        for module_name in list(self.data):
+            self.getModuleConfig(module_name)
+
         return self.data.items()
 
     @staticmethod
@@ -950,9 +1060,19 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
         # Merging of configurations is done for all sections, so that an entry
         # can be extended by another configuration file, e.g. the standard one
         # by a user file, rather than requiring the sections to be disjoint.
-        for key, value in other.items():
+        for key in list(other.keys()):
+            if (
+                key not in self.data
+                and not source_priority
+                and type(other.data[key]) is _UnparsedModuleConfig
+            ):
+                self.data[key] = other.data[key]
+                continue
+
+            value = other.getModuleConfig(key)
+
             if key in self.data:
-                existing = OrderedDict(self.data[key])
+                existing = OrderedDict(self.getModuleConfig(key))
                 self.data[key] = existing
 
                 for section, new_entries in value.items():
@@ -1041,6 +1161,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                 filename="standard.nuitka-package.config.yml",
                 assume_yes_for_downloads=assume_yes_for_downloads,
                 check_checksums=check_checksums,
+                lazy=True,
             )
 
             _package_config.update(
@@ -1050,6 +1171,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                     filename="stdlib.nuitka-package.config.yml",
                     assume_yes_for_downloads=assume_yes_for_downloads,
                     check_checksums=check_checksums,
+                    lazy=True,
                 ),
                 source_priority=_config_priority_standard,
             )
@@ -1062,6 +1184,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         filename="stdlib2.nuitka-package.config.yml",
                         assume_yes_for_downloads=assume_yes_for_downloads,
                         check_checksums=check_checksums,
+                        lazy=True,
                     ),
                     source_priority=_config_priority_standard,
                 )
@@ -1073,6 +1196,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         filename="stdlib3.nuitka-package.config.yml",
                         assume_yes_for_downloads=assume_yes_for_downloads,
                         check_checksums=check_checksums,
+                        lazy=True,
                     ),
                     source_priority=_config_priority_standard,
                 )
@@ -1085,6 +1209,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         filename="commercial.nuitka-package.config.yml",
                         assume_yes_for_downloads=assume_yes_for_downloads,
                         check_checksums=check_checksums,
+                        lazy=True,
                     ),
                     source_priority=_config_priority_standard,
                 )
@@ -1104,17 +1229,9 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         file_data=getFileContents(user_yaml_filename, mode="rb"),
                         assume_yes_for_downloads=assume_yes_for_downloads,
                         check_checksums=check_checksums,
+                        lazy=False,
                     ),
                     source_priority=user_priority,
-                )
-
-            # Resolve 'include-config' references only now, since they may refer to
-            # modules configured in any of the loaded files.
-            for module_name in list(_package_config.data):
-                cls._resolveModuleIncludes(
-                    _package_config,
-                    module_name=module_name,
-                    resolution_chain=(),
                 )
 
             cls._applyMainModuleConfig(_package_config)
@@ -1122,18 +1239,17 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
         return _package_config
 
 
-def getYamlPackage():
-    if not hasattr(getYamlPackage, "yaml"):
-        try:
-            import yaml
-
-            getYamlPackage.yaml = yaml
-        except ImportError:
-            getYamlPackage.yaml = importFromInlineCopy(
-                "yaml", must_exist=True, delete_module=True
-            )
-
-    return getYamlPackage.yaml
+def getYamlPackage(logger, assume_yes_for_downloads):
+    """Get PyYAML package from private pip space or globally."""
+    return getPrivatePackage(
+        logger=logger,
+        package_name="pyyaml",
+        module_name="yaml",
+        package_version=getRequiredVersion(logger, "pyyaml"),
+        submodule_names=None,
+        assume_yes_for_downloads=assume_yes_for_downloads,
+        reject_message="Reading general YAML files needs PyYAML.",
+    )
 
 
 _ordered_loader = None
@@ -1154,9 +1270,9 @@ def _getYamlLoader(yaml):
     if _ordered_loader is None:
         # Prefer the "libyaml" based loader when available (built with
         # the C extension), it tokenizes in C and is several times
-        # faster on the large package configuration, while using the
-        # same Python constructor and resolver. Our inline copy has no
-        # C loader, in which case we fall back to the pure Python one.
+        # faster, while using the same Python constructor and resolver.
+        # PyYAML installed without it has no C loader, in which case we
+        # fall back to the pure Python one.
         safe_loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
         # Make sure dictionaries are ordered even before 3.6 in the result. We
@@ -1178,8 +1294,14 @@ def _getYamlLoader(yaml):
     return _ordered_loader
 
 
-def parseYaml(logger, data, error_message):
-    yaml = getYamlPackage()
+def parseYaml(logger, data, assume_yes_for_downloads, error_message):
+    """Parse general YAML with PyYAML, not for package configuration."""
+    yaml = getYamlPackage(
+        logger=logger, assume_yes_for_downloads=assume_yes_for_downloads
+    )
+
+    if yaml is None:
+        return logger.sysexit("Error, cannot read YAML without the PyYAML package.")
 
     result = yaml.load(data, _getYamlLoader(yaml))
 
@@ -1187,6 +1309,24 @@ def parseYaml(logger, data, error_message):
         return logger.sysexit(error_message)
 
     return result
+
+
+def parsePackageConfigItems(logger, name, file_data):
+    """Parse all entries of a package configuration file.
+
+    Returns:
+        list of entries in file order, as PyYAML would have produced them
+    """
+    entries = _readModuleEntries(logger=logger, name=name, file_data=file_data)
+
+    if not entries:
+        return logger.sysexit(
+            "Error, empty (or malformed?) package configuration '%s'." % name
+        )
+
+    return [
+        _parseModuleEntry(logger=logger, name=name, entry=entry)[0] for entry in entries
+    ]
 
 
 _yaml_cache = {}
@@ -1200,9 +1340,9 @@ def getYamlDataHash(data):
 
 
 def parsePackageYaml(
-    logger, package_name, filename, assume_yes_for_downloads, check_checksums
+    logger, package_name, filename, assume_yes_for_downloads, check_checksums, lazy
 ):
-    key = package_name, filename
+    key = package_name, filename, assume_yes_for_downloads, check_checksums, lazy
 
     if key not in _yaml_cache:
         if package_name is None:
@@ -1219,6 +1359,7 @@ def parsePackageYaml(
             file_data=file_data,
             assume_yes_for_downloads=assume_yes_for_downloads,
             check_checksums=check_checksums,
+            lazy=lazy,
         )
 
     return _yaml_cache[key]

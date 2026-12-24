@@ -16,10 +16,10 @@ from nuitka.utils.FileOperations import (
     renameFile,
 )
 from nuitka.utils.Yaml import (
-    PackageConfigYaml,
     getDeepDiffPackage,
     getRuamelYamlPackage,
     getYamlPackageConfigurationSchemaFilename,
+    parseYaml,
 )
 
 MASTER_KEYS = None
@@ -220,26 +220,27 @@ def deepCompareYamlFiles(logger, path1, path2, assume_yes_for_downloads):
     Returns:
         deepdiff.DeepDiff object representing the differences
     """
-    yaml1 = PackageConfigYaml(
+    # The original file need not use the canonical package configuration syntax yet.
+    yaml1 = parseYaml(
         logger=logger,
-        name=path1,
-        file_data=getFileContents(filename=path1, mode="rb"),
+        data=getFileContents(filename=path1, mode="rb"),
         assume_yes_for_downloads=assume_yes_for_downloads,
-        check_checksums=False,
+        error_message="Error, empty (or malformed?) package configuration '%s'."
+        % path1,
     )
-    yaml2 = PackageConfigYaml(
+    yaml2 = parseYaml(
         logger=logger,
-        name=path2,
-        file_data=getFileContents(filename=path2, mode="rb"),
+        data=getFileContents(filename=path2, mode="rb"),
         assume_yes_for_downloads=assume_yes_for_downloads,
-        check_checksums=False,
+        error_message="Error, empty (or malformed?) package configuration '%s'."
+        % path2,
     )
 
     deepdiff = getDeepDiffPackage(
         logger=logger, assume_yes_for_downloads=assume_yes_for_downloads
     )
 
-    diff = deepdiff.diff.DeepDiff(yaml1.items(), yaml2.items(), ignore_order=True)
+    diff = deepdiff.diff.DeepDiff(yaml1, yaml2, ignore_order=True)
 
     return diff
 

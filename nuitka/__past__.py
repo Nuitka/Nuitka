@@ -96,6 +96,11 @@ else:
     intern = sys.intern
 
 if str is bytes:
+    unichr = unichr  # Python2 code, pylint: disable=undefined-variable
+else:
+    unichr = chr
+
+if str is bytes:
     to_byte = chr
     from_byte = ord
 else:

@@ -6,6 +6,7 @@
 import ast
 import importlib
 import inspect
+import json
 import os
 import sys
 
@@ -1485,6 +1486,187 @@ from nuitka.nodes.HardImportNodes import addHardImportNodeClass, addBuiltinRefNo
                     emit(code)
 
 
+_package_config_schema_keywords = (
+    "$ref",
+    "additionalProperties",
+    "anyOf",
+    "description",
+    "enum",
+    "items",
+    "minItems",
+    "minLength",
+    "minProperties",
+    "oneOf",
+    "pattern",
+    "properties",
+    "propertyNames",
+    "required",
+    "type",
+    "uniqueItems",
+)
+
+_package_config_node_kinds = {
+    "string": "scalar",
+    "enum": "scalar",
+    "list": "list",
+    "mapping": "mapping",
+    "object": "mapping",
+}
+
+
+def _mergePackageConfigShapes(shapes):
+    result = []
+    enum_values = []
+    has_string = False
+
+    for shape in shapes:
+        if shape[0] == "string":
+            has_string = True
+        elif shape[0] == "enum":
+            enum_values.extend(value for value in shape[1] if value not in enum_values)
+        elif any(
+            _package_config_node_kinds[other[0]] == _package_config_node_kinds[shape[0]]
+            for other in result
+        ):
+            return tools_logger.sysexit(
+                "Error, package configuration schema alternatives %r cannot be told apart by their YAML node kind."
+                % (shapes,)
+            )
+        else:
+            result.append(shape)
+
+    if has_string:
+        result.insert(0, ("string",))
+    elif enum_values:
+        result.insert(0, ("enum", tuple(enum_values)))
+
+    if len(result) == 1:
+        return result[0]
+
+    return ("choice", tuple(result))
+
+
+def _makePackageConfigTypeShape(node, definitions):
+    node_type = node.get("type")
+
+    if node_type == "string":
+        return ("enum", tuple(node["enum"])) if "enum" in node else ("string",)
+
+    if node_type == "array":
+        return ("list", _makePackageConfigShape(node["items"], definitions))
+
+    if node_type != "object":
+        return tools_logger.sysexit(
+            "Error, package configuration schema type %r is not supported by the parser generation."
+            % node_type
+        )
+
+    if "properties" not in node:
+        return (
+            "mapping",
+            _makePackageConfigShape(node["additionalProperties"], definitions),
+        )
+
+    if node.get("additionalProperties") is not False:
+        return tools_logger.sysexit(
+            "Error, package configuration schema objects with properties must not allow additional ones."
+        )
+
+    return (
+        "object",
+        OrderedDict(
+            (key, _makePackageConfigShape(value, definitions))
+            for key, value in node["properties"].items()
+        ),
+    )
+
+
+def _makePackageConfigShape(node, definitions):
+    for keyword in node:
+        if keyword not in _package_config_schema_keywords:
+            return tools_logger.sysexit(
+                "Error, package configuration schema keyword '%s' is not supported by the parser generation."
+                % keyword
+            )
+
+    if "$ref" in node:
+        return _makePackageConfigShape(
+            definitions[node["$ref"].rsplit("/", 1)[-1]], definitions
+        )
+
+    alternatives = node.get("anyOf", node.get("oneOf"))
+
+    if alternatives is not None:
+        return _mergePackageConfigShapes(
+            [
+                _makePackageConfigShape(alternative, definitions)
+                for alternative in alternatives
+            ]
+        )
+
+    return _makePackageConfigTypeShape(node, definitions)
+
+
+def _formatTuple(elements):
+    if len(elements) == 1:
+        return "(%s,)" % elements[0]
+
+    return "(%s)" % ", ".join(elements)
+
+
+def _formatPackageConfigShape(shape):
+    if shape[0] == "object":
+        return '("object", {%s})' % ", ".join(
+            "%s: %s" % (json.dumps(key), _formatPackageConfigShape(value))
+            for key, value in shape[1].items()
+        )
+
+    if shape[0] in ("list", "mapping"):
+        return '("%s", %s)' % (shape[0], _formatPackageConfigShape(shape[1]))
+
+    if shape[0] == "choice":
+        return '("choice", %s)' % _formatTuple(
+            [_formatPackageConfigShape(alternative) for alternative in shape[1]]
+        )
+
+    if shape[0] == "enum":
+        return '("enum", %s)' % _formatTuple([json.dumps(value) for value in shape[1]])
+
+    assert shape == ("string",), shape
+    return '("string",)'
+
+
+def makePackageConfigSchemaShapes():
+    filename_python = getNormalizedPath(
+        "nuitka/package_config/PackageConfigSchemaGenerated.py"
+    )
+
+    schema = json.loads(
+        getFileContents(
+            getNormalizedPath("nuitka/package_config/nuitka-package-config-schema.json")
+        )
+    )
+
+    entry_shape = _makePackageConfigShape(schema["items"], schema["definitions"])
+
+    with withFileOpenedAndAutoFormattedWithClaim(
+        filename_python,
+        ignore_errors=False,
+        claim=getLicenseGeneratedCode(),
+    ) as output_python:
+
+        def emit(*args):
+            writeLine(output_python, *args)
+
+        emit('''
+"""Shapes of Nuitka package configuration entries, from its JSON schema.
+
+WARNING, this code is GENERATED. Modify nuitka-package-config-schema.json instead!
+"""
+''')
+        emit("package_config_entry_shape = %s" % _formatPackageConfigShape(entry_shape))
+
+
 def main():
     parseOptions()
 
@@ -1499,6 +1681,8 @@ def main():
     makeChildrenHavingMixinNodes()
     traceSpecialization("Make value trace merge classes...")
     makeValueTraceMergeNodes()
+    traceSpecialization("Make package configuration schema shapes...")
+    makePackageConfigSchemaShapes()
     traceSpecialization("OK.")
 
 
