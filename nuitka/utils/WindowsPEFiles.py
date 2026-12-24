@@ -4,6 +4,7 @@
 """Helpers for manipulating Windows PE binary headers."""
 
 import ctypes
+import errno
 import os
 import struct
 
@@ -11,6 +12,18 @@ from .Utils import decoratorRetries
 
 if os.name == "nt":
     import ctypes.wintypes
+    import msvcrt  # pylint: disable=import-error
+
+    # spell-checker: ignore imagehlp
+    _imagehlp = ctypes.WinDLL("imagehlp", use_last_error=True)
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+else:
+    msvcrt = None
+    _imagehlp = None
+    _kernel32 = None
+
+PAGE_READONLY = 0x02
+FILE_MAP_READ = 0x04
 
 
 def _setWindowsPECheckSum(filename, checksum):
@@ -36,47 +49,104 @@ def _setWindowsPECheckSum(filename, checksum):
         pe_file.write(struct.pack("<I", checksum))
 
 
+def _getWindowsPECheckSum(filename):
+    # MapFileAndCheckSumW converts names to the ANSI code page internally.
+    CheckSumMappedFile = _imagehlp.CheckSumMappedFile
+    CheckSumMappedFile.argtypes = (
+        ctypes.c_void_p,
+        ctypes.wintypes.DWORD,
+        ctypes.POINTER(ctypes.wintypes.DWORD),
+        ctypes.POINTER(ctypes.wintypes.DWORD),
+    )
+    CheckSumMappedFile.restype = ctypes.c_void_p
+
+    CreateFileMapping = _kernel32.CreateFileMappingW
+    CreateFileMapping.argtypes = (
+        ctypes.wintypes.HANDLE,
+        ctypes.c_void_p,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.LPCWSTR,
+    )
+    CreateFileMapping.restype = ctypes.wintypes.HANDLE
+
+    MapViewOfFile = _kernel32.MapViewOfFile
+    MapViewOfFile.argtypes = (
+        ctypes.wintypes.HANDLE,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.DWORD,
+        ctypes.wintypes.DWORD,
+        ctypes.c_size_t,
+    )
+    MapViewOfFile.restype = ctypes.c_void_p
+
+    UnmapViewOfFile = _kernel32.UnmapViewOfFile
+    UnmapViewOfFile.argtypes = (ctypes.c_void_p,)
+    UnmapViewOfFile.restype = ctypes.wintypes.BOOL
+
+    CloseHandle = _kernel32.CloseHandle
+    CloseHandle.argtypes = (ctypes.wintypes.HANDLE,)
+    CloseHandle.restype = ctypes.wintypes.BOOL
+
+    header_sum = ctypes.wintypes.DWORD(0)
+    check_sum = ctypes.wintypes.DWORD(0)
+
+    with open(filename, "rb") as pe_file:
+        file_size = os.fstat(pe_file.fileno()).st_size
+        if file_size == 0:
+            raise OSError(errno.EINVAL, "PE checksum requires an executable image")
+        if file_size > 0xFFFFFFFF:
+            raise OSError(errno.EFBIG, "PE checksum file size exceeds DWORD range")
+
+        mapping_handle = CreateFileMapping(
+            msvcrt.get_osfhandle(pe_file.fileno()), None, PAGE_READONLY, 0, 0, None
+        )
+        if mapping_handle is None:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        try:
+            view_address = MapViewOfFile(mapping_handle, FILE_MAP_READ, 0, 0, file_size)
+            if view_address is None:
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            try:
+                ctypes.set_last_error(0)
+                res = CheckSumMappedFile(
+                    view_address,
+                    file_size,
+                    ctypes.byref(header_sum),
+                    ctypes.byref(check_sum),
+                )
+                if res is None:
+                    error_code = ctypes.get_last_error()
+                    if error_code:
+                        raise ctypes.WinError(error_code)
+
+                    raise OSError(errno.EINVAL, "CheckSumMappedFile failed")
+            finally:
+                UnmapViewOfFile(view_address)
+        finally:
+            CloseHandle(mapping_handle)
+
+    return header_sum.value, check_sum.value
+
+
 def updateWindowsPECheckSum(filename, logger):
     """Recalculate and store the PE header checksum after resource edits."""
     assert os.path.exists(filename), filename
-
-    # spell-checker: ignore imagehlp
-    if type(filename) is str and str is bytes:
-        MapFileAndCheckSum = ctypes.windll.imagehlp.MapFileAndCheckSumA
-        MapFileAndCheckSum.argtypes = (
-            ctypes.wintypes.LPCSTR,
-            ctypes.POINTER(ctypes.wintypes.DWORD),
-            ctypes.POINTER(ctypes.wintypes.DWORD),
-        )
-    else:
-        MapFileAndCheckSum = ctypes.windll.imagehlp.MapFileAndCheckSumW
-        MapFileAndCheckSum.argtypes = (
-            ctypes.wintypes.LPCWSTR,
-            ctypes.POINTER(ctypes.wintypes.DWORD),
-            ctypes.POINTER(ctypes.wintypes.DWORD),
-        )
-
-    MapFileAndCheckSum.restype = ctypes.wintypes.DWORD
 
     @decoratorRetries(
         logger=logger,
         purpose="update PE checksum of file '%s'" % filename,
         consequence="the PE header checksum may remain stale",
+        exception_type=(IOError, OSError),
     )
     def _updateWindowsPECheckSum():
-        header_sum = ctypes.wintypes.DWORD(0)
-        check_sum = ctypes.wintypes.DWORD(0)
+        header_sum, check_sum = _getWindowsPECheckSum(filename)
 
-        res = MapFileAndCheckSum(
-            filename,
-            ctypes.byref(header_sum),
-            ctypes.byref(check_sum),
-        )
-        if res != 0:
-            raise OSError("MapFileAndCheckSum failed with code %d" % res)
-
-        if check_sum.value != header_sum.value:
-            _setWindowsPECheckSum(filename, check_sum.value)
+        if check_sum != header_sum:
+            _setWindowsPECheckSum(filename, check_sum)
 
     _updateWindowsPECheckSum()
 
