@@ -123,6 +123,14 @@ class ShapeBase(getMetaClassBase("Shape", require_slots=True)):
         return None
 
     @staticmethod
+    def hasShapeFlagMatchSequence():
+        return None
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return None
+
+    @staticmethod
     def hasShapeTrustedAttributes():
         return None
 
@@ -1409,6 +1417,12 @@ class ShapeLoopCompleteAlternative(ShapeBase):
 
     def hasShapeSlotMappingSubscript(self):
         return self._delegatedCheck(lambda x: x.hasShapeSlotMappingSubscript())
+
+    def hasShapeFlagMatchSequence(self):
+        return self._delegatedCheck(lambda x: x.hasShapeFlagMatchSequence())
+
+    def hasShapeFlagMatchMapping(self):
+        return self._delegatedCheck(lambda x: x.hasShapeFlagMatchMapping())
 
     def hasShapeModule(self):
         return self._delegatedCheck(lambda x: x.hasShapeModule())

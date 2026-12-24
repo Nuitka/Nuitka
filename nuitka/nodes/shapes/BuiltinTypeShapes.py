@@ -372,6 +372,14 @@ class ShapeTypeNoneType(ShapeNotContainerMixin, ShapeNotNumberMixin, ShapeBase):
         return False
 
     @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
+    @staticmethod
     def hasShapeTrustedAttributes():
         return True
 
@@ -465,6 +473,14 @@ class ShapeTypeBool(ShapeNotContainerMixin, ShapeNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
     add_shapes = add_shapes_bool
     sub_shapes = sub_shapes_bool
     mult_shapes = mult_shapes_bool
@@ -541,6 +557,14 @@ class ShapeTypeInt(ShapeNotContainerMixin, ShapeNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
     add_shapes = add_shapes_int
@@ -766,6 +790,14 @@ class ShapeTypeFloat(ShapeNotContainerMixin, ShapeNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
     helper_code = "FLOAT"
 
     add_shapes = add_shapes_float
@@ -826,6 +858,14 @@ class ShapeTypeComplex(ShapeNotContainerMixin, ShapeNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
     add_shapes = add_shapes_complex
     sub_shapes = sub_shapes_complex
     mult_shapes = mult_shapes_complex
@@ -876,6 +916,14 @@ class ShapeTypeTuple(ShapeContainerMixin, ShapeNotNumberMixin, ShapeBase):
         @staticmethod
         def hasShapeSlotMappingSubscript():
             return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return True
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
 
     add_shapes = add_shapes_tuple
     sub_shapes = sub_shapes_tuple
@@ -960,6 +1008,14 @@ class ShapeTypeTupleIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase)
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
 
 tshape_tuple_iterator = ShapeTypeTupleIterator()
 
@@ -994,6 +1050,14 @@ class ShapeTypeList(ShapeContainerMutableMixin, ShapeNotNumberMixin, ShapeBase):
         @staticmethod
         def hasShapeSlotMappingSubscript():
             return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return True
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
 
     add_shapes = add_shapes_list
     sub_shapes = sub_shapes_list
@@ -1052,6 +1116,14 @@ class ShapeTypeListIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
 
 tshape_list_iterator = ShapeTypeListIterator()
 
@@ -1075,6 +1147,14 @@ class ShapeTypeSet(ShapeContainerMutableMixin, ShapeNotNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
     add_shapes = add_shapes_set
@@ -1118,6 +1198,14 @@ class ShapeTypeSetIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
 
 tshape_set_iterator = ShapeTypeSetIterator()
 
@@ -1141,6 +1229,14 @@ class ShapeTypeFrozenset(ShapeContainerImmutableMixin, ShapeNotNumberMixin, Shap
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
     add_shapes = add_shapes_frozenset
@@ -1184,6 +1280,14 @@ class ShapeTypeDict(ShapeContainerMutableMixin, ShapeNotNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return True
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return True
 
     add_shapes = add_shapes_dict
@@ -1238,6 +1342,14 @@ class ShapeTypeDictIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase):
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
 
 tshape_dict_iterator = ShapeTypeDictIterator()
 
@@ -1258,6 +1370,14 @@ class ShapeTypeFrozendict(ShapeContainerMixin, ShapeNotNumberMixin, ShapeBase):
     @staticmethod
     def hasShapeIndexLookup():
         return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return True
 
     @staticmethod
     def isKnownToHaveAttribute(attribute_name):
@@ -1283,6 +1403,14 @@ class ShapeTypeSentinel(ShapeNotContainerMixin, ShapeNotNumberMixin, ShapeBase):
     @staticmethod
     def hasShapeSlotHash():
         return True
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
 
     @staticmethod
     def hasShapeIndexLookup():
@@ -1356,6 +1484,14 @@ class ShapeTypeStr(ShapeNotContainerMixin, ShapeNotNumberMixin, ShapeBase):
         @staticmethod
         def hasShapeSlotMappingSubscript():
             return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
 
     @staticmethod
     def getShapeIter():
@@ -1433,6 +1569,14 @@ class ShapeTypeStrIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
 
@@ -1712,6 +1856,14 @@ if python_version >= 0x300:
             return True
 
         @staticmethod
+        def hasShapeFlagMatchSequence():
+            return False
+
+        @staticmethod
+        def hasShapeFlagMatchMapping():
+            return False
+
+        @staticmethod
         def getShapeIter():
             return tshape_bytes_iterator
 
@@ -1775,6 +1927,14 @@ if python_version >= 0x300:
         def hasShapeSlotMappingSubscript():
             return False
 
+        @staticmethod
+        def hasShapeFlagMatchSequence():
+            return False
+
+        @staticmethod
+        def hasShapeFlagMatchMapping():
+            return False
+
     tshape_bytes_iterator = TypeShapeBytesIterator()
 
 
@@ -1820,6 +1980,14 @@ class ShapeTypeBytearray(ShapeContainerMutableMixin, ShapeNotNumberMixin, ShapeB
     @staticmethod
     def hasShapeSlotMappingSubscript():
         return True
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
 
     add_shapes = add_shapes_bytearray
     sub_shapes = sub_shapes_bytearray
@@ -1878,6 +2046,14 @@ class ShapeTypeBytearrayIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeB
     def hasShapeSlotMappingSubscript():
         return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
 
 tshape_bytearray_iterator = ShapeTypeBytearrayIterator()
 
@@ -1897,6 +2073,14 @@ class ShapeTypeEllipsis(ShapeNotContainerMixin, ShapeNotNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
     @staticmethod
@@ -1928,6 +2112,14 @@ class ShapeTypeSlice(ShapeNotContainerMixin, ShapeNotNumberMixin, ShapeBase):
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
     @staticmethod
@@ -1977,6 +2169,14 @@ class ShapeTypeXrange(ShapeContainerImmutableMixin, ShapeNotNumberMixin, ShapeBa
         def hasShapeSlotMappingSubscript():
             return False
 
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return True
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
+        return False
+
     def getComparisonLtShape(self, right_shape):
         if right_shape is tshape_unknown:
             return operation_result_unknown
@@ -2021,6 +2221,14 @@ class ShapeTypeXrangeIterator(ShapeIteratorMixin, ShapeNotNumberMixin, ShapeBase
 
     @staticmethod
     def hasShapeSlotMappingSubscript():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchSequence():
+        return False
+
+    @staticmethod
+    def hasShapeFlagMatchMapping():
         return False
 
 
