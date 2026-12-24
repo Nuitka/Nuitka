@@ -516,7 +516,7 @@ def parseArgs():
         if options.project_requires:
             _warnProjectOnlyOption("--project-requires")
 
-        if options.project_name is not None:
+        if options.project_name is not None and not options.main_entry_points:
             _warnProjectOnlyOption("--project-name")
 
     if options.container is None:
