@@ -90,6 +90,7 @@ from nuitka.nodes.TypeNodes import (
     ExpressionSubtypeCheck,
     ExpressionTypeCheck,
     ExpressionTypeMakeGeneric,
+    makeExpressionTypeCheckMapping,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableNameNodes import StatementAssignmentVariableName
@@ -893,11 +894,10 @@ def buildClassNode3(provider, node, source_ref):
         call_prepare = makeStatementsSequenceFromStatements(
             call_prepare,
             makeStatementConditional(
-                condition=ExpressionAttributeCheck(
-                    expression=ExpressionTempVariableRef(
+                condition=makeExpressionTypeCheckMapping(
+                    value=ExpressionTempVariableRef(
                         variable=tmp_prepared, source_ref=source_ref
                     ),
-                    attribute_name="__getitem__",
                     source_ref=source_ref,
                 ),
                 yes_branch=None,
