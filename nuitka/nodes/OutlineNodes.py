@@ -160,7 +160,7 @@ class ExpressionOutlineMixin(object):
                 trace_collection.onExceptionRaiseExit(None, exception_collection)
 
         if return_collections:
-            trace_collection.mergeMultipleBranches(return_collections)
+            trace_collection.mergeMultipleBranches(return_collections, base_pos=None)
 
         first_statement = body.subnode_statements[0]
 
