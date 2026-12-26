@@ -10,6 +10,7 @@ of Nuitka changes on PyPI packages.
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.options.CommandLineOptionsTools import makeOptionsParser
@@ -58,9 +59,9 @@ from .Conda import (
 from .GitHub import createNuitkaWatchPR
 from .Pacman import updatePacmanFile, updatePacmanLockFile
 from .Pipenv import (
-    deletePipenvEnvironment,
     updatePipenvFile,
     updatePipenvLockFile,
+    withPipenvEnvironment,
 )
 
 watch_logger = OurLogger("", base_style="blue")
@@ -225,7 +226,9 @@ def _runCompiledCase(report_filename):
         )
 
 
-def _compileCase(case_data, case_dir, installed_python, lock_filename, jobs):
+def _compileCase(
+    case_data, case_dir, installed_python, lock_filename, pipenv_environment, jobs
+):
     preferred_package_type = installed_python.getPreferredPackageType()
 
     extra_options = []
@@ -292,6 +295,7 @@ def _compileCase(case_data, case_dir, installed_python, lock_filename, jobs):
         ]
         + report_user_options
         + extra_options,
+        env=pipenv_environment,
         logger=watch_logger,
     )
 
@@ -299,41 +303,39 @@ def _compileCase(case_data, case_dir, installed_python, lock_filename, jobs):
         _runCompiledCase(report_filename)
 
 
-def _updateCaseLock(
+@contextmanager
+def _withUpdatedCaseLock(
     installed_python,
     case_data,
     reset_pipenv,
     no_pipenv_update,
     result_path,
 ):
-    # Update the pipenv file in any case, ought to be stable but we follow
-    # global changes this way.
     preferred_package_type = installed_python.getPreferredPackageType()
 
-    # Not good for actual dry run, but tough life.
     makePath(result_path)
 
     with withDirectoryChange(result_path):
-        if reset_pipenv:
-            deletePipenvEnvironment(
-                logger=watch_logger, installed_python=installed_python
-            )
-
         if preferred_package_type == "pip":
             pipenv_filename = updatePipenvFile(
                 installed_python=installed_python,
                 case_data=case_data,
             )
 
-            pipenv_filename_full = os.path.join(result_path, pipenv_filename)
-
-            # Update or create lockfile of pipenv.
             lock_filename = updatePipenvLockFile(
                 logger=watch_logger,
                 installed_python=installed_python,
-                pipenv_filename_full=pipenv_filename_full,
+                pipenv_filename_full=os.path.abspath(pipenv_filename),
                 no_pipenv_update=no_pipenv_update,
             )
+
+            with withPipenvEnvironment(
+                logger=watch_logger,
+                installed_python=installed_python,
+                lock_filename=lock_filename,
+                reset_pipenv=reset_pipenv,
+            ) as pipenv_environment:
+                yield lock_filename, pipenv_environment
         elif preferred_package_type == "pacman":
             updatePacmanFile(
                 installed_python=installed_python,
@@ -341,6 +343,7 @@ def _updateCaseLock(
             )
 
             lock_filename = updatePacmanLockFile(logger=watch_logger)
+            yield os.path.abspath(lock_filename), None
         elif preferred_package_type == "conda":
             updateCondaEnvironmentFile(
                 installed_python=installed_python,
@@ -352,12 +355,9 @@ def _updateCaseLock(
                 installed_python=installed_python,
                 case_data=case_data,
             )
+            yield os.path.abspath(lock_filename), None
         else:
             assert False, preferred_package_type
-
-        lock_filename = os.path.abspath(lock_filename)
-
-    return lock_filename
 
 
 def _getReportUserDataValue(report_root, key):
@@ -524,13 +524,14 @@ def _updateCase(
         },
     ):
         try:
-            _updateCaseLock(
+            with _withUpdatedCaseLock(
                 installed_python=installed_python,
                 case_data=case_data,
                 reset_pipenv=True,
                 no_pipenv_update=False,
                 result_path=result_path,
-            )
+            ):
+                pass
         except subprocess.CalledProcessError:
             watch_logger.info("  ... wait_for not yet met, skipping.")
             removeDirectory(
@@ -540,24 +541,55 @@ def _updateCase(
                 extra_recommendation="",
             )
             return
-        return watch_logger.sysexit(
-            "Error, test case '%s' has 'wait_for' condition '%s' now met for Python %s. "
-            "The wait_for can be dropped."
-            % (case_dir, wait_for_req, installed_python.getPythonVersion())
-        )
+        else:
+            return watch_logger.sysexit(
+                "Error, test case '%s' has 'wait_for' condition '%s' now met for Python %s. "
+                "The wait_for can be dropped."
+                % (case_dir, wait_for_req, installed_python.getPythonVersion())
+            )
+
+    lock_completed = False
 
     try:
-        lock_filename = _updateCaseLock(
+        with _withUpdatedCaseLock(
             installed_python=installed_python,
             case_data=case_data,
             reset_pipenv=reset_pipenv,
             no_pipenv_update=no_pipenv_update,
             result_path=result_path,
-        )
+        ) as (lock_filename, pipenv_environment):
+            lock_completed = True
+
+            old_report_root = convertFileToXML("compilation-report.xml")
+
+            need_compile = _isCompilationNeeded(
+                case_data=case_data,
+                case_dir=case_dir,
+                lock_filename=lock_filename,
+                old_report_root=old_report_root,
+                nuitka_update_mode=nuitka_update_mode,
+                installed_python=installed_python,
+            )
+
+            if not need_compile and os.path.exists("compiled-exit.txt"):
+                watch_logger.info(
+                    "Enforcing compilation of compiled program that failed to run."
+                )
+                need_compile = True
+
+            if need_compile:
+                _compileCase(
+                    case_data=case_data,
+                    case_dir=case_dir,
+                    installed_python=installed_python,
+                    lock_filename=lock_filename,
+                    pipenv_environment=pipenv_environment,
+                    jobs=jobs,
+                )
     except subprocess.CalledProcessError as e:
-        # Annotate exception with case context before re-raising, so the
-        # pipenv traceback (which otherwise only shows the pipenv command)
-        # is traceable to the failing watch case.
+        if lock_completed:
+            raise
+
         e.nuitka_watch_case = case_data.get("case", case_dir)  # type: ignore[attr-defined]
         e.nuitka_watch_python = installed_python.getPythonVersion()  # type: ignore[attr-defined]
         e.nuitka_watch_result_path = result_path  # type: ignore[attr-defined]
@@ -566,34 +598,6 @@ def _updateCase(
             % (e.nuitka_watch_case, e.nuitka_watch_python, result_path, e)
         )
         raise
-
-    # Check if compilation is required.
-    with withDirectoryChange(result_path):
-        old_report_root = convertFileToXML("compilation-report.xml")
-
-        need_compile = _isCompilationNeeded(
-            case_data=case_data,
-            case_dir=case_dir,
-            lock_filename=lock_filename,
-            old_report_root=old_report_root,
-            nuitka_update_mode=nuitka_update_mode,
-            installed_python=installed_python,
-        )
-
-        if not need_compile and os.path.exists("compiled-exit.txt"):
-            watch_logger.info(
-                "Enforcing compilation of compiled program that failed to run."
-            )
-            need_compile = True
-
-        if need_compile:
-            _compileCase(
-                case_data=case_data,
-                case_dir=case_dir,
-                installed_python=installed_python,
-                lock_filename=lock_filename,
-                jobs=jobs,
-            )
 
 
 def updateCase(
@@ -723,7 +727,8 @@ Nuitka binary to compile with. Defaults to one near the nuitka-watch usage.""",
         dest="reset_pipenv",
         default=False,
         help="""\
-Remove existing virtualenv and make sure to start from scratch.Default %default.""",
+Recreate each shared virtualenv for the selected Python and lock file once per
+Watch run instead of reusing the existing cache entry. Default %default.""",
     )
 
     parser.add_option(

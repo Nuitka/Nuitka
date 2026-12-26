@@ -70,6 +70,30 @@ class InstalledPython(object):
 
         return self.python_full_version
 
+    def getPythonIdentity(self):
+        """Return the base interpreter identity for cache keys and venv comparison."""
+        return check_output(
+            [
+                self.python_exe,
+                "-E",
+                "-c",
+                """import os, platform, struct, sys
+try:
+    import sysconfig
+    get_platform = sysconfig.get_platform
+except ImportError:
+    from distutils import sysconfig
+    from distutils.util import get_platform
+print(repr((sys.version, sys.platform, platform.machine(),
+    struct.calcsize('P'), getattr(sys, 'abiflags', ''),
+    sysconfig.get_config_var('SOABI'),
+    sysconfig.get_config_var('Py_GIL_DISABLED'),
+    get_platform(), os.path.realpath(getattr(sys, 'real_prefix',
+        getattr(sys, 'base_prefix', sys.prefix))))))
+""",
+            ]
+        ).strip()
+
     def is64BitPython(self):
         """Return True if this Python interpreter is 64 bits.
 

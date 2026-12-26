@@ -1004,6 +1004,11 @@ def searchPrefixPath(path, element):
     return None
 
 
+def getFilenameNextTo(path, filename):
+    """Get the path for a filename next to the given path."""
+    return os.path.join(os.path.dirname(path), filename)
+
+
 def getFilenameExtension(path):
     """Get the filename extension (dot included)
 
