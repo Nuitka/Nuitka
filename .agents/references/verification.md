@@ -112,6 +112,12 @@ log options prevent the runner from writing logs beside the test.
 python bin/compare_with_cpython tests/basics/ClassesTest36.py expect_success no_verbose_log no_inclusion_log --output-dir=tests/scratch/class-cell
 ```
 
+### Reproducing Windows code page problems
+
+For Windows locale or code page problems, see
+[Windows code page reproduction](./windows-codepages.md) for process-specific manifests and isolated
+Windows Sandbox procedures.
+
 ### C API audit
 
 Before finishing, inspect added lines in C sources, headers, templates and C emitted from Python.
