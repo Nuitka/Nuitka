@@ -1454,21 +1454,35 @@
           - 'libDelphiFMX'
       when: 'macos and arch_arm64'
 
-- module-name: 'dependency_injector._cwiring' # checksum: 86bf476b
+- module-name: 'dependency_injector._cwiring' # checksum: 21a4ab62
   implicit-imports:
     - depends:
         - 'asyncio'
+    # The 4.47.0 through 4.48.1 wheels target the Python 3.8 limited ABI.
+    # Cython queries the current interpreter ID via a private Python module.
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
-- module-name: 'dependency_injector.containers' # checksum: 9e1b9ce9
+- module-name: 'dependency_injector.containers' # checksum: d2ff400a
   implicit-imports:
     - depends:
         - 'six'
         - 'dependency_injector.wiring'
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
-- module-name: 'dependency_injector.providers' # checksum: d30f2c6e
+- module-name: 'dependency_injector.providers' # checksum: cc3eeab6
   implicit-imports:
     - depends:
         - 'dependency_injector.errors'
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
 - module-name: 'depyf' # checksum: 2e3577e5
   anti-bloat:
