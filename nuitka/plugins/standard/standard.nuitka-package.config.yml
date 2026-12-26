@@ -4579,13 +4579,13 @@
           - 'libpandaegg'
       dest_path: '.'
 
-- module-name: 'pandas' # checksum: 1899c1ff
+- module-name: 'pandas' # checksum: badb8460
   anti-bloat:
     - description: 'remove pandas testing framework'
       replacements_plain:
         'from pandas.util._tester import test': ''
         'import pandas.testing': ''
-        'from pandas import testing': 'testing = None'
+        'from pandas import testing': ''
         'from pandas import api, arrays, errors, io, plotting, testing': 'from pandas import api, arrays, errors, io, plotting'
     - description: 'avoid numba in pandas'
       no-auto-follow:
@@ -4616,6 +4616,12 @@
   implicit-imports:
     - depends:
         - 'pandas._config.localization'
+
+- module-name: 'pandas._libs.tslibs.timezones' # checksum: 57937d13
+  implicit-imports:
+    - depends:
+        - 'zoneinfo._zoneinfo'
+      when: 'version("pandas") >= (3,1)'
 
 - module-name: 'pandas._testing' # checksum: 6fb47e3c
   anti-bloat:
