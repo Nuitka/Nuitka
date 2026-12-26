@@ -15,10 +15,7 @@ import sys
 import time
 from contextlib import contextmanager
 
-from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
-    WindowsError,
-    long,
-)
+from nuitka.__past__ import long
 
 
 def getOS():
@@ -657,9 +654,10 @@ Failed to %(purpose)s in attempt %(attempt)d with error code %(errno)d.
 
 
 def raiseWindowsError(message):
-    raise WindowsError(
-        ctypes.GetLastError(),
-        "%s (%s)" % (message, ctypes.FormatError(ctypes.GetLastError())),
+    error_code = ctypes.GetLastError()
+    raise ctypes.WinError(
+        error_code,
+        "%s (%s)" % (message, ctypes.FormatError(error_code)),
     )
 
 
