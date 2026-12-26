@@ -1680,10 +1680,39 @@ behavior with the uncompiled code."""
             if module_name == self.binding_name:
                 return (True, "Included to allow post load workaround code.")
 
+    def _warnQtPluginFamilyUsage(self, module_names, child_name, family, features):
+        if family in self.noinclude_qt_plugins or not self.hasPluginFamily(family):
+            return
+
+        module_name = self.binding_package_name.getChildNamed(child_name)
+        module_used = module_name in module_names
+        plugins_selected = self.hasQtPluginSelected(family)
+
+        if module_used and not plugins_selected:
+            self.warning(
+                """\
+Using '%(module)s' without '%(family)s' Qt plugins may prevent %(features)s. \
+Use '--include-qt-plugins=%(family)s' to include the necessary files."""
+                % {"module": module_name, "family": family, "features": features}
+            )
+        elif plugins_selected and not module_used:
+            self.warning("""\
+Including '%(family)s' Qt plugins without using '%(module)s' may unnecessarily increase the distribution size. \
+Consider omitting this plugin family.""" % {"module": module_name, "family": family})
+
     def onModuleCompleteSet(self, module_set):
         self.onModuleCompleteSetGUI(
             module_set=module_set, plugin_binding_name=self.binding_name
         )
+
+        if isStandaloneMode():
+            module_names = set(module.getFullName() for module in module_set)
+            self._warnQtPluginFamilyUsage(
+                module_names=module_names,
+                child_name="QtMultimedia",
+                family="multimedia",
+                features="media playback or capture",
+            )
 
     def getVariableConstantValue(self, module_name, variable_name):
         """Resolve QT_LIB to the active binding name in pyqtgraph modules.
