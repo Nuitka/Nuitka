@@ -3,6 +3,7 @@
 
 """Reformulation of try/finally statements."""
 
+from nuitka.nodes.ExceptionNodes import StatementReraiseExceptionImplicit
 from nuitka.nodes.LoopNodes import StatementLoopBreak, StatementLoopContinue
 from nuitka.nodes.ReturnNodes import StatementReturnReturnedValue
 from nuitka.nodes.StatementNodes import (
@@ -19,7 +20,6 @@ from .TreeHelpers import (
     buildStatementsNode,
     getStatementsAppended,
     getStatementsPrepended,
-    makeReraiseExceptionStatement,
     makeStatementsSequence,
     makeStatementsSequenceFromStatement,
     makeStatementsSequenceFromStatements,
@@ -103,7 +103,7 @@ def makeTryFinallyStatement(provider, tried, final, source_ref, public_exc=False
     if tried.mayRaiseException(BaseException):
         except_handler = getStatementsAppended(
             statement_sequence=getFinal(),
-            statements=makeReraiseExceptionStatement(source_ref=source_ref),
+            statements=StatementReraiseExceptionImplicit(source_ref=source_ref),
         )
 
         if public_exc:

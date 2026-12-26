@@ -166,6 +166,7 @@ from .EvalCodes import (
 )
 from .ExceptionCodes import (
     generateBuiltinMakeExceptionCode,
+    generateExceptionAttachTracebackCode,
     generateExceptionCaughtTracebackCode,
     generateExceptionCaughtTypeCode,
     generateExceptionCaughtValueCode,
@@ -1230,7 +1231,8 @@ setStatementDispatchDict(
         "STATEMENT_LOOP_BREAK": generateLoopBreakCode,
         "STATEMENT_LOOP_CONTINUE": generateLoopContinueCode,
         "STATEMENT_RAISE_EXCEPTION": generateRaiseCode,
-        "STATEMENT_RERAISE_EXCEPTION": generateReraiseCode,
+        "STATEMENT_RERAISE_EXCEPTION_IMPLICIT": generateReraiseCode,
+        "STATEMENT_RERAISE_EXCEPTION_EXPLICIT": generateReraiseCode,
         "STATEMENT_SPECIAL_UNPACK_CHECK": generateUnpackCheckCode,
         "STATEMENT_SPECIAL_UNPACK_CHECK_FROM_ITERATED": generateUnpackCheckFromIteratedCode,
         "STATEMENT_EXEC": generateExecCode,
@@ -1240,6 +1242,7 @@ setStatementDispatchDict(
         "STATEMENT_RELEASE_LOCALS": generateReleaseLocalsDictCode,
         "STATEMENT_PRESERVE_FRAME_EXCEPTION": generateFramePreserveExceptionCode,
         "STATEMENT_RESTORE_FRAME_EXCEPTION": generateFrameRestoreExceptionCode,
+        "STATEMENT_ATTACH_EXCEPTION_TRACEBACK": generateExceptionAttachTracebackCode,
         "STATEMENT_PUBLISH_EXCEPTION": generateExceptionPublishCode,
         "STATEMENT_PUBLISH_EXCEPTION_VALUE": generateExceptionPublishValueCode,
     }

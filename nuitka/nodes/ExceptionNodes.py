@@ -103,16 +103,16 @@ class StatementRaiseException(
         return "exception raise statement"
 
 
-class StatementReraiseException(StatementRaiseExceptionMixin, StatementBase):
-    kind = "STATEMENT_RERAISE_EXCEPTION"
+class StatementReraiseExceptionBase(StatementRaiseExceptionMixin, StatementBase):
+    def __init__(self, source_ref):
+        StatementBase.__init__(self, source_ref)
 
     def finalize(self):
         del self.parent
 
-    def computeStatement(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
-        return self, None, None
+    @staticmethod
+    def isStatementReraiseException():
+        return True
 
     # TODO: Not actually true, leads to wrong frame attached if there is
     # no pending exception.
@@ -125,6 +125,25 @@ class StatementReraiseException(StatementRaiseExceptionMixin, StatementBase):
         return "exception re-raise statement"
 
 
+class StatementReraiseExceptionImplicit(StatementReraiseExceptionBase):
+    kind = "STATEMENT_RERAISE_EXCEPTION_IMPLICIT"
+
+    def computeStatement(self, trace_collection):
+        trace_collection.onExceptionReraiseExit()
+
+        return self, None, None
+
+
+class StatementReraiseExceptionExplicit(StatementReraiseExceptionBase):
+    kind = "STATEMENT_RERAISE_EXCEPTION_EXPLICIT"
+
+    def computeStatement(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
+        trace_collection.onExceptionReraiseExit()
+
+        return self, None, None
+
+
 class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
     kind = "STATEMENT_PUBLISH_EXCEPTION_VALUE"
 
@@ -132,6 +151,7 @@ class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
     auto_compute_handling = "operation"
 
     def computeStatementOperation(self, trace_collection):
+        trace_collection.onExceptionStatePublish(self).addUsage()
         return self, None, None
 
     def mayRaiseException(self, exception_type):
@@ -416,6 +436,7 @@ class ExpressionCaughtExceptionValueRef(ExpressionCaughtMixin, ExpressionBase):
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpressionRaw(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
         # TODO: Might be predictable based on the exception handler this is in.
         return self, None, None
 
@@ -427,6 +448,7 @@ class ExpressionCaughtExceptionTracebackRef(ExpressionCaughtMixin, ExpressionBas
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpressionRaw(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
         return self, None, None
 
 

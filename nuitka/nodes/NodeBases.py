@@ -310,6 +310,10 @@ class NodeBase(NodeMetaClassBase):
         return False
 
     @staticmethod
+    def isStatementReraiseException():
+        return False
+
+    @staticmethod
     def isExpressionConstantRef():
         return False
 

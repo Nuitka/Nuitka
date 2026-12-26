@@ -42,6 +42,7 @@ class TempMixin(object):
 
         self.keeper_variable_count = 0
         self.exception_keepers = (None, None)
+        self.exception_keeper_exit_targets = ()
 
         self.preserver_variable_declaration = {}
 
@@ -200,6 +201,14 @@ class TempMixin(object):
         result = self.exception_keepers
         self.exception_keepers = tuple(keeper_vars)
         assert len(self.exception_keepers) == 2
+        return result
+
+    def getExceptionKeeperExitTargets(self):
+        return self.exception_keeper_exit_targets
+
+    def setExceptionKeeperExitTargets(self, targets):
+        result = self.exception_keeper_exit_targets
+        self.exception_keeper_exit_targets = targets
         return result
 
     def addExceptionPreserverVariables(self, preserver_id):
@@ -558,6 +567,14 @@ class PythonContextBase(getMetaClassBase("Context", require_slots=True)):
         pass
 
     @abstractmethod
+    def getExceptionKeeperExitTargets(self):
+        pass
+
+    @abstractmethod
+    def setExceptionKeeperExitTargets(self, targets):
+        pass
+
+    @abstractmethod
     def addExceptionPreserverVariables(self, count):
         pass
 
@@ -869,6 +886,7 @@ class PythonModuleContext(
         "false_target",
         "keeper_variable_count",
         "exception_keepers",
+        "exception_keeper_exit_targets",
         "preserver_variable_declaration",
         "cleanup_names",
         "borrowed_value_scopes",
@@ -1096,6 +1114,7 @@ class PythonFunctionContext(
         "false_target",
         "keeper_variable_count",
         "exception_keepers",
+        "exception_keeper_exit_targets",
         "preserver_variable_declaration",
         "cleanup_names",
         "borrowed_value_scopes",
@@ -1407,6 +1426,12 @@ class PythonFunctionOutlineContext(
 
     def setExceptionKeeperVariables(self, keeper_vars):
         return self.parent.setExceptionKeeperVariables(keeper_vars)
+
+    def getExceptionKeeperExitTargets(self):
+        return self.parent.getExceptionKeeperExitTargets()
+
+    def setExceptionKeeperExitTargets(self, targets):
+        return self.parent.setExceptionKeeperExitTargets(targets)
 
     def setVariableType(self, variable, variable_declaration):
         self.parent.setVariableType(variable, variable_declaration)

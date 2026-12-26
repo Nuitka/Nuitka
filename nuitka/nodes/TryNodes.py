@@ -189,6 +189,22 @@ class StatementTry(StatementTryBase):
 
                 self.setChildReturnHandler(result)
 
+        if break_handler is not None:
+            statements = break_handler.subnode_statements
+            if len(statements) == 1 and statements[0].isStatementLoopBreak():
+                break_handler.finalize()
+                break_handler = None
+
+                self.setChildBreakHandler(None)
+
+        if continue_handler is not None:
+            statements = continue_handler.subnode_statements
+            if len(statements) == 1 and statements[0].isStatementLoopContinue():
+                continue_handler.finalize()
+                continue_handler = None
+
+                self.setChildContinueHandler(None)
+
         if return_handler is not None:
             if return_handler.subnode_statements[0].isStatementReturnReturnedValue():
                 return_handler.finalize()
@@ -202,9 +218,7 @@ class StatementTry(StatementTryBase):
             except_handler is None or not except_handler.isStatementAborting()
         ):
             if tried.isStatementAborting():
-                trace_collection.variable_actives = (
-                    collection_exception_handling.variable_actives
-                )
+                trace_collection.replaceBranch(collection_exception_handling)
             else:
                 trace_collection.mergeBranches(
                     collection_yes=collection_exception_handling, collection_no=None
@@ -218,7 +232,7 @@ class StatementTry(StatementTryBase):
                     except_handler is not None
                     and except_handler.subnode_statements[
                         0
-                    ].isStatementReraiseException()
+                    ].isStatementReraiseExceptionImplicit()
                 )
             )
             and break_handler is None

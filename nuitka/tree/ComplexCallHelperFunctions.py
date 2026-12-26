@@ -46,6 +46,7 @@ from nuitka.nodes.DictionaryNodes import (
 from nuitka.nodes.ExceptionNodes import (
     ExpressionCaughtExceptionTypeRef,
     StatementRaiseException,
+    StatementReraiseExceptionImplicit,
     makeExpressionBuiltinMakeException,
 )
 from nuitka.nodes.FunctionAttributeNodes import ExpressionFunctionErrorStr
@@ -89,7 +90,6 @@ from .InternalModule import (
 from .ReformulationTryExceptStatements import makeTryExceptSingleHandlerNode
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .TreeHelpers import (
-    makeReraiseExceptionStatement,
     makeStatementsSequence,
     makeStatementsSequenceFromStatement,
     makeStatementsSequenceFromStatements,
@@ -1998,7 +1998,7 @@ def _makeKeywordUnpackingIntersectionCheckStatement(
                     ),
                     source_ref=internal_source_ref,
                 ),
-                yes_branch=makeReraiseExceptionStatement(
+                yes_branch=StatementReraiseExceptionImplicit(
                     source_ref=internal_source_ref
                 ),
                 no_branch=_makeRaiseExceptionMustBeMapping(

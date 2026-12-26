@@ -75,7 +75,10 @@ from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantNoneRef,
     makeConstantRefNode,
 )
-from nuitka.nodes.ExceptionNodes import StatementRaiseException
+from nuitka.nodes.ExceptionNodes import (
+    StatementRaiseException,
+    StatementReraiseExceptionExplicit,
+)
 from nuitka.nodes.FunctionNodes import (
     ExpressionFunctionRef,
     makeExpressionFunctionCreation,
@@ -234,7 +237,6 @@ from .TreeHelpers import (
     getBuildContext,
     getKind,
     makeModuleFrame,
-    makeReraiseExceptionStatement,
     makeStatementsSequenceFromStatement,
     mangleName,
     parseSourceCodeToAst,
@@ -374,7 +376,7 @@ def buildRaiseNode(provider, node, source_ref):
         assert exception_trace is None
         assert exception_cause is None
 
-        result = makeReraiseExceptionStatement(source_ref=source_ref)
+        result = StatementReraiseExceptionExplicit(source_ref=source_ref)
     else:
         result = StatementRaiseException(
             exception_type=exception_type,

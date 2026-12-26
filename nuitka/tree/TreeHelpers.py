@@ -14,7 +14,6 @@ from nuitka.nodes.CodeObjectSpecs import CodeObjectSpecModule
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTupleOrConstant
 from nuitka.nodes.DictionaryNodes import makeExpressionMakeDict
-from nuitka.nodes.ExceptionNodes import StatementReraiseException
 from nuitka.nodes.FrameNodes import (
     StatementsFrameAsyncgen,
     StatementsFrameClass,
@@ -699,10 +698,6 @@ def getStatementsPrepended(statement_sequence, statements):
         statements=(statements, statement_sequence),
         source_ref=statement_sequence.getSourceReference(),
     )
-
-
-def makeReraiseExceptionStatement(source_ref):
-    return StatementReraiseException(source_ref=source_ref)
 
 
 def _mangleWithClassName(name, class_name):

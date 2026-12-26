@@ -13,16 +13,15 @@ See Developer Manual for how the CPython loops are mapped to these nodes.
 
 from .CodeHelpers import generateStatementSequenceCode
 from .ErrorCodes import getErrorExitBoolCode
-from .ExceptionCodes import getExceptionUnpublishedReleaseCode
+from .ExceptionCodes import getExceptionUnpublishedReleaseCodeForExit
 from .LabelCodes import getGotoCode, getLabelCode
 
 
 def generateLoopBreakCode(statement, emit, context):
     # pylint: disable=unused-argument
 
-    getExceptionUnpublishedReleaseCode(emit, context)
-
     break_target = context.getLoopBreakTarget()
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, break_target)
 
     if context.isReturnReleaseLoopBreakTarget(break_target):
         _releasePendingReturnValueCode(emit=emit, context=context)
@@ -33,9 +32,8 @@ def generateLoopBreakCode(statement, emit, context):
 def generateLoopContinueCode(statement, emit, context):
     # pylint: disable=unused-argument
 
-    getExceptionUnpublishedReleaseCode(emit, context)
-
     continue_target = context.getLoopContinueTarget()
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, continue_target)
 
     if context.isReturnReleaseLoopContinueTarget(continue_target):
         _releasePendingReturnValueCode(emit=emit, context=context)

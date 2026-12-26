@@ -141,6 +141,30 @@ def getExceptionUnpublishedReleaseCode(emit, context):
         emit("RELEASE_ERROR_OCCURRED_STATE(&%s);" % keeper_exception_state_name)
 
 
+def getExceptionUnpublishedReleaseCodeForExit(emit, context, target):
+    if target in context.getExceptionKeeperExitTargets():
+        getExceptionUnpublishedReleaseCode(emit, context)
+
+
+def generateExceptionAttachTracebackCode(statement, emit, context):
+    # pylint: disable=unused-argument
+    keeper_exception_state_name, keeper_lineno = context.getExceptionKeeperVariables()
+
+    emit(
+        "Nuitka_Frame_AddTraceback(&%s, %s, %s, NUITKA_TRACEBACK_SKIP_RERAISE);"
+        % (keeper_exception_state_name, context.getFrameHandle(), keeper_lineno)
+    )
+
+    emit("%s = 0;" % keeper_lineno)
+
+    if python_version < 0x3C0:
+        emit("NORMALIZE_EXCEPTION_STATE(tstate, &%s);" % keeper_exception_state_name)
+        emit(
+            "ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(%s.exception_value, %s.exception_tb);"
+            % (keeper_exception_state_name, keeper_exception_state_name)
+        )
+
+
 def generateExceptionPublishCode(statement, emit, context):
     # pylint: disable=unused-argument
 

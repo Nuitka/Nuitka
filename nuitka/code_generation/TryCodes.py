@@ -145,6 +145,14 @@ def generateTryCode(statement, emit, context):
             (keeper_exception_state_name, keeper_lineno)
         )
 
+        old_keeper_exit_targets = context.setExceptionKeeperExitTargets(
+            (
+                context.getReturnTarget(),
+                context.getLoopBreakTarget(),
+                context.getLoopContinueTarget(),
+            )
+        )
+
         (
             exception_state_name,
             exception_lineno,
@@ -185,6 +193,7 @@ INIT_ERROR_OCCURRED_STATE(&%(exception_state_name)s);
             )
 
         context.setExceptionKeeperVariables(old_keepers)
+        context.setExceptionKeeperExitTargets(old_keeper_exit_targets)
     else:
         assert except_handler is None, tried_block.asXmlText()
 
@@ -257,9 +266,24 @@ def generateTryNextExceptStopIterationCode(statement, emit, context):
     if not assign_source.isExpressionBuiltinNext1():
         return False
 
+    if assign_source.subnode_value.mayRaiseException(StopIteration):
+        return False
+
     handling_statement = handling_statements[0]
 
     if not handling_statement.isStatementConditional():
+        return False
+
+    condition = handling_statement.subnode_condition
+
+    if (
+        not condition.isExpressionComparisonExceptionMatch()
+        or not condition.subnode_left.isExpressionCaughtExceptionTypeRef()
+        or not condition.subnode_right.isExpressionBuiltinExceptionRef()
+        or condition.subnode_right.getExceptionName() != "StopIteration"
+        or handling_statement.subnode_yes_branch is None
+        or handling_statement.subnode_no_branch is None
+    ):
         return False
 
     yes_statements = handling_statement.subnode_yes_branch.subnode_statements

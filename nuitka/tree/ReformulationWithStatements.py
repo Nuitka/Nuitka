@@ -21,6 +21,7 @@ from nuitka.nodes.ExceptionNodes import (
     ExpressionCaughtExceptionTracebackRef,
     ExpressionCaughtExceptionTypeRef,
     ExpressionCaughtExceptionValueRef,
+    StatementReraiseExceptionImplicit,
 )
 from nuitka.nodes.StatementNodes import (
     StatementExpressionOnly,
@@ -43,7 +44,6 @@ from .ReformulationTryFinallyStatements import (
 from .TreeHelpers import (
     buildNode,
     buildStatementsNode,
-    makeReraiseExceptionStatement,
     makeStatementsSequenceWithNone,
 )
 
@@ -256,7 +256,7 @@ def _buildWithNode(provider, context_expr, assign_target, body, sync, source_ref
                         ),
                         makeStatementConditional(
                             condition=exit_value_exception,
-                            no_branch=makeReraiseExceptionStatement(
+                            no_branch=StatementReraiseExceptionImplicit(
                                 source_ref=with_exit_source_ref
                             ),
                             yes_branch=None,
