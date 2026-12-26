@@ -249,6 +249,7 @@ The Tcl library dir. See comments for Tk library dir.""",
                 yield "/usr/share/tcl%s" % self.tk_inter_version
                 yield "/usr/lib64/tcl/tcl%s" % self.tk_inter_version
                 yield "/usr/lib/tcl%s" % self.tk_inter_version
+                yield "/usr/local/lib/tcl%s" % self.tk_inter_version
 
             if isHomebrewPython() or isPyenvHomebrewPython():
                 yield os.path.normpath(
@@ -304,6 +305,7 @@ The Tcl library dir. See comments for Tk library dir.""",
                 yield "/usr/share/tk%s" % self.tk_inter_version
                 yield "/usr/lib64/tcl/tk%s" % self.tk_inter_version
                 yield "/usr/lib/tk%s" % self.tk_inter_version
+                yield "/usr/local/lib/tk%s" % self.tk_inter_version
 
             if isHomebrewPython() or isPyenvHomebrewPython():
                 yield os.path.normpath(
