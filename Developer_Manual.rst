@@ -1134,6 +1134,29 @@ processes:
 
    The icon to use for Windows programs if given.
 
+Cached Onefile Payload Validation
+=================================
+
+In cached onefile mode, the bootstrap in
+``nuitka/build/static_src/OnefileBootstrap.c`` avoids reading or
+decompressing unchanged payload files on startup. It checks the file
+type, size and the CRC32 remainder stored in the fractional part of the
+modification time. The seconds part is the extraction time; on Windows
+the remainder uses 100-nanosecond units, and on POSIX it uses
+microseconds. The CRC32 value zero does not permit the metadata-only
+fast path. When the metadata does not match, the normal extraction path
+checks the file contents to determine whether rewriting is necessary.
+
+This is deliberately a performance optimization for a trusted cache,
+typically using a separate extraction directory for each application
+version. Two files of the same size may have different CRC32 values with
+the same remainder, and we accept that possibility in this design.
+Encoding the full CRC32 in an artificial timestamp range would add
+complexity and make the timestamps less natural without providing
+security. Neither a CRC32 nor its remainder is a cryptographic integrity
+check. The cache validation is not intended to detect deliberate
+modification of cached files.
+
 Locating Modules and Packages
 =============================
 
