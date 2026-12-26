@@ -112,7 +112,18 @@ def extractDocFromBody(node, module):
             doc = None
 
     if doc is not None and python_version >= 0x3D0:
-        doc = doc.lstrip()
+        if "\n" not in doc:
+            doc = doc.expandtabs().lstrip(" ")
+        else:
+            # Apply the host CPython compiler's doc string indentation handling,
+            # which we can only access this way.
+            doc = compile(
+                ast.Module(body=[node.body[0]], type_ignores=[]),
+                "<docstring>",
+                "exec",
+                dont_inherit=True,
+                optimize=0,
+            ).co_consts[0]
 
     return body, doc
 
