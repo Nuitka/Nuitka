@@ -1689,6 +1689,20 @@ Do not cross compile using '--macos-target-arch=%s, instead execute with '%s'.""
             )
         )
 
+    if (
+        isStandaloneMode()
+        and isWin32Windows()
+        and getTargetSpecification().hasTargetSupportForDLLs()
+        and not shallNotDoExecCCompilerCall()
+        and not isMonolithPy()
+    ):
+        # Cyclic dependency
+        from nuitka.freezer.DllDependenciesWin32 import (
+            checkWin32DependencyToolAvailability,
+        )
+
+        checkWin32DependencyToolAvailability()
+
 
 def isVerbose():
     """:returns: bool derived from ``--verbose``"""

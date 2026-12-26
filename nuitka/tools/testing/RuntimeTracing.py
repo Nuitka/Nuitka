@@ -15,7 +15,7 @@ import re
 import sys
 
 from nuitka.freezer.DllDependenciesWin32DependsExe import (
-    getDependsExePath,
+    getDependsExePathForRuntimeTracing,
     parseDependsExeLoadedFiles,
 )
 from nuitka.utils.Execution import (
@@ -60,7 +60,7 @@ AppPath
     )
 
     command = (
-        getDependsExePath(),
+        getDependsExePathForRuntimeTracing(),
         "-c",  # Console mode
         "-ot%s" % output_filename,
         "-f1",
