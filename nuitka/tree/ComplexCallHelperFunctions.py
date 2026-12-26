@@ -1976,41 +1976,57 @@ def _makeKeywordUnpackingIntersectionCheckStatement(
             source_ref=internal_source_ref,
         ),
     )
-    update_with_error_conversion = makeTryExceptSingleHandlerNode(
-        tried=update_statements,
-        exception_name="BaseException",
-        handler_body=makeStatementConditional(
-            condition=ExpressionComparisonExceptionMatch(
-                left=ExpressionCaughtExceptionTypeRef(source_ref=internal_source_ref),
-                right=ExpressionBuiltinExceptionRef(
-                    exception_name="AttributeError", source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            yes_branch=_makeRaiseExceptionMustBeMapping(
+    # CPython 3.5.0 through 3.5.2 converted only AttributeError from the
+    # intersection into a mapping error; Python 3.5.3 added the non-mapping
+    # check for other exceptions.
+    if python_version < 0x353:
+        update_with_error_conversion = makeTryExceptSingleHandlerNode(
+            tried=update_statements,
+            exception_name="AttributeError",
+            handler_body=_makeRaiseExceptionMustBeMapping(
                 called_variable=called_variable,
                 star_dict_variable=star_dict_variable,
             ),
-            no_branch=makeStatementConditional(
-                condition=makeExpressionTypeCheckMapping(
-                    value=ExpressionTempVariableRef(
-                        variable=star_dict_variable, source_ref=internal_source_ref
+            source_ref=internal_source_ref,
+        )
+    else:
+        update_with_error_conversion = makeTryExceptSingleHandlerNode(
+            tried=update_statements,
+            exception_name="BaseException",
+            handler_body=makeStatementConditional(
+                condition=ExpressionComparisonExceptionMatch(
+                    left=ExpressionCaughtExceptionTypeRef(
+                        source_ref=internal_source_ref
+                    ),
+                    right=ExpressionBuiltinExceptionRef(
+                        exception_name="AttributeError", source_ref=internal_source_ref
                     ),
                     source_ref=internal_source_ref,
                 ),
-                yes_branch=StatementReraiseExceptionImplicit(
-                    source_ref=internal_source_ref
-                ),
-                no_branch=_makeRaiseExceptionMustBeMapping(
+                yes_branch=_makeRaiseExceptionMustBeMapping(
                     called_variable=called_variable,
                     star_dict_variable=star_dict_variable,
+                ),
+                no_branch=makeStatementConditional(
+                    condition=makeExpressionTypeCheckMapping(
+                        value=ExpressionTempVariableRef(
+                            variable=star_dict_variable, source_ref=internal_source_ref
+                        ),
+                        source_ref=internal_source_ref,
+                    ),
+                    yes_branch=StatementReraiseExceptionImplicit(
+                        source_ref=internal_source_ref
+                    ),
+                    no_branch=_makeRaiseExceptionMustBeMapping(
+                        called_variable=called_variable,
+                        star_dict_variable=star_dict_variable,
+                    ),
+                    source_ref=internal_source_ref,
                 ),
                 source_ref=internal_source_ref,
             ),
             source_ref=internal_source_ref,
-        ),
-        source_ref=internal_source_ref,
-    )
+        )
 
     duplicate_statement = makeStatementConditional(
         condition=ExpressionComparisonGt(
