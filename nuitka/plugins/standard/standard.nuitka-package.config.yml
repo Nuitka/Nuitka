@@ -1982,6 +1982,11 @@
         executable: 'yes'
       when: 'win32'
 
+- module-name: 'flet_web' # checksum: e30f17f3
+  data-files:
+    - raw_dirs:
+        - 'web'
+
 - module-name: 'folium' # checksum: 2e123618
   data-files:
     - dirs:
