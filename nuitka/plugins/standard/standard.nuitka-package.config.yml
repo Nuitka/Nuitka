@@ -10889,9 +10889,9 @@
       support_info: 'plugin-warning'
       when: 'standalone and not plugin("source-inclusion")'
 
-- module-name: 'tzdata' # checksum: c364567b
+- module-name: 'tzdata' # checksum: f1c7db6c
   data-files:
-    - dirs:
+    - patterns:
         - 'zones'
 
 - module-name: 'tzdata.zoneinfo' # checksum: 1786da2c
