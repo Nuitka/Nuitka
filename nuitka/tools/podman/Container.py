@@ -601,6 +601,32 @@ def _getContainerFilePath(container_name, plugin_container_files):
     return container_name, container_file_path
 
 
+def _getContainerPythonPathSetup(container_name, container_python_version):
+    if not isPyPAContainer(container_name) or container_python_version is not None:
+        return ""
+
+    preferred = "cp%d%d" % sys.version_info[:2]
+
+    return (
+        'preferred="/opt/python/%s-%s/bin"; '
+        'if [ -x "$preferred/python3" ]; then '
+        'export PATH="$preferred:$PATH"; '
+        "else "
+        'best_version=0; best_dir=""; '
+        "for python in /opt/python/cp*-cp*/bin/python3; do "
+        '[ -x "$python" ] || continue; '
+        "tag=${python#/opt/python/cp}; tag=${tag%%%%-*}; "
+        "abi=${python#*-cp}; abi=${abi%%%%/*}; "
+        '[ "$tag" = "$abi" ] || continue; '
+        'if [ "$tag" -gt "$best_version" ]; then '
+        'best_version="$tag"; best_dir="${python%%/*}"; '
+        "fi; done; "
+        'if [ -z "$best_dir" ]; then '
+        'echo "No supported Python found in container." >&2; exit 1; fi; '
+        'export PATH="$best_dir:$PATH"; fi; '
+    ) % (preferred, preferred)
+
+
 def _makePodmanRunCommand(
     podman_path,
     container_tag_name,
@@ -751,10 +777,14 @@ def runContainer(
             container_python_version=build_python_version,
         )
 
+    python_path_setup = _getContainerPythonPathSetup(
+        container_name, container_python_version
+    )
+
     run_command = _makePodmanRunCommand(
         podman_path=podman_path,
         container_tag_name=container_tag_name,
-        command=command,
+        command=python_path_setup + command,
         shared_paths=shared_paths,
         network=network,
         isolated=isolated,
@@ -764,7 +794,7 @@ def runContainer(
     logged_run_command = _makePodmanRunCommand(
         podman_path=podman_path,
         container_tag_name=container_tag_name,
-        command=logged_command,
+        command=python_path_setup + logged_command,
         shared_paths=shared_paths,
         network=network,
         isolated=isolated,
