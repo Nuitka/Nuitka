@@ -29,6 +29,7 @@ from nuitka.PythonVersions import (
 from nuitka.utils.FileOperations import (
     getFileContentByLine,
     getUserInputNormalizedPath,
+    stripFileContentsBOM,
 )
 from nuitka.utils.InlineCopies import importFromInlineCopy
 from nuitka.utils.Utils import (
@@ -3003,9 +3004,13 @@ def getNuitkaProjectOptions(logger, filename_arg, module_mode):
 
     # The file specified may not exist, let the later parts of Nuitka handle this.
     try:
+        # TODO: Use the Python source file encoding here, including its BOM handling.
         contents_by_line = getFileContentByLine(filename_arg, "rb")
     except (OSError, IOError):
         return []
+
+    if contents_by_line:
+        contents_by_line[0], _bom = stripFileContentsBOM(contents_by_line[0])
 
     def sysexit(count, message):
         return logger.sysexit("%s:%d %s" % (filename_arg, count + 1, message))
