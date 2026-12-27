@@ -20,6 +20,7 @@ from nuitka.reports.CompilationReportReader import (
     getCompilationOutputBinary,
     getCompilationPythonVersion,
     parseCompilationReport,
+    wasCompilationSuccessful,
 )
 from nuitka.tools.testing.Common import extractNuitkaVersionFromFilePath
 from nuitka.Tracing import OurLogger
@@ -489,7 +490,7 @@ def _isCompilationNeeded(
         )
 
         need_compile = True
-    elif old_report_root.attrib["completion"] != "yes":
+    elif not wasCompilationSuccessful(old_report_root):
         need_compile = True
     else:
         watch_logger.info(

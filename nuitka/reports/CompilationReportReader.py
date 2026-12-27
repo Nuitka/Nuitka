@@ -12,6 +12,11 @@ def parseCompilationReport(filename):
     return convertFileToXML(filename)
 
 
+def wasCompilationSuccessful(compilation_report):
+    """Whether the report records a successful compilation."""
+    return compilation_report.get("completion") == "yes"
+
+
 def extractModulesUsedByModule(compilation_report, module_name):
     # Note: Avoiding usage of "xpath", to lower requirements to not need lxml.
     for module_node in compilation_report.findall("module"):
