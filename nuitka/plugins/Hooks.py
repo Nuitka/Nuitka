@@ -83,6 +83,21 @@ def onPostProcessingResources(result_filename, onefile):
     )
 
 
+def getContainerNamesAvailable():
+    """Get container names offered by active plugins."""
+    return Plugins.getContainerNamesAvailable()
+
+
+def getContainerFileContents(container_name):
+    """Get the plugin-provided contents for a selected container."""
+    return Plugins.getContainerFileContents(container_name=container_name)
+
+
+def onContainerSelection(container_name):
+    """Notify plugins about the selected container."""
+    return Plugins.onContainerSelection(container_name=container_name)
+
+
 def onFinalResult(filename):
     """Called after the final result has been created."""
     return Plugins.onFinalResult(filename=filename)

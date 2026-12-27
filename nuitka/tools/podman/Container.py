@@ -17,6 +17,7 @@ from nuitka.options.Options import (
     assumeYesForDownloads,
     shallAllowDownloadChecksumMismatch,
 )
+from nuitka.plugins.Hooks import getContainerNamesAvailable
 from nuitka.tools.release.Release import (
     getBranchName,
     getBranchRemoteIdentifier,
@@ -34,6 +35,8 @@ from nuitka.utils.FileOperations import (
     copyFile,
     copyTree,
     getFileContents,
+    getFileList,
+    getFilenameNextTo,
     getUserInputNormalizedPath,
     makePath,
     putTextFileContents,
@@ -547,8 +550,28 @@ def renderContainerTemplate(
         putTextFileContents(container_file_path, output, encoding="utf8")
 
 
+def getAvailableContainerNames():
+    """Get the names of built-in containers and those offered by active plugins."""
+
+    result = set()
+    container_directory = getFilenameNextTo(path=__file__, filename="containers")
+    suffixes = (".containerfile", ".containerfile.in", ".containerfile.j2")
+
+    for filename in getFileList(container_directory, only_suffixes=suffixes):
+        basename = os.path.basename(filename)
+        for suffix in suffixes:
+            if basename.endswith(suffix):
+                result.add(basename[: -len(suffix)])
+                break
+
+    result.update(getContainerNamesAvailable())
+    return sorted(result)
+
+
 def _getContainerFilePath(container_name, plugin_container_files):
-    default_container_directory = os.path.join(os.path.dirname(__file__), "containers")
+    default_container_directory = getFilenameNextTo(
+        path=__file__, filename="containers"
+    )
 
     (
         container_name,

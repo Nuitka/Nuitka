@@ -163,6 +163,9 @@ Container options:
 \fB\-\-container\fR=\fI\,CONTAINER_NAME\/\fR
 Run the compilation inside the named container, building or updating the container if necessary. The name selects the container file, e.g. "CentOS8". Container files can be provided by plugins. Only an alternative command is run if '\-\-container\-command' is given. Defaults to off.
 .TP
+\fB\-\-list\-containers\fR
+List the names of available containers and exit.
+.TP
 \fB\-\-container\-command\fR=\fI\,COMMAND\/\fR
 Command to execute inside the container selected with '\-\-container' instead of compiling the program. Defaults to compiling the program inside the container.
 .TP

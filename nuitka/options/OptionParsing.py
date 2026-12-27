@@ -923,6 +923,16 @@ Only an alternative command is run if '--container-command' is given. Defaults t
 )
 
 container_group.add_option(
+    "--list-containers",
+    action="store_true",
+    dest="list_containers",
+    default=False,
+    require_compiling=False,
+    github_action=False,
+    help="List the names of available containers and exit.",
+)
+
+container_group.add_option(
     "--container-command",
     action="store",
     dest="container_command",
@@ -3488,6 +3498,17 @@ def runSpecialCommandsFromOptions(options):
         )
 
         generateHeader()
+        sys.exit(0)
+
+    if options.list_containers:
+        from nuitka.plugins.Plugins import activatePlugins
+        from nuitka.tools.podman.Container import getAvailableContainerNames
+
+        activatePlugins()
+
+        for container_name in getAvailableContainerNames():
+            print(container_name)
+
         sys.exit(0)
 
 
