@@ -28,6 +28,7 @@ from .ExpressionBasesGenerated import (
     ExpressionImportlibMetadataSelectableGroupsValueRefBase,
 )
 from .HardImportNodesGenerated import (
+    ExpressionImportlibMetadataBackportDistributionCallBase,
     ExpressionImportlibMetadataBackportEntryPointsCallBase,
     ExpressionImportlibMetadataBackportVersionCallBase,
     ExpressionImportlibMetadataDistributionCallBase,
@@ -38,6 +39,7 @@ from .HardImportNodesGenerated import (
     ExpressionPkgResourcesIterEntryPointsCallBase,
     ExpressionPkgResourcesRequireCallBase,
 )
+from .ImportHardNodes import makeHardModuleUsageAttempts
 from .KeyValuePairNodes import (
     makeExpressionKeyValuePairConstantKey,
     makeKeyValuePairExpressionsFromKwArgs,
@@ -556,6 +558,12 @@ class ExpressionImportlibMetadataDistributionFailedCallMixin(object):
             distribution_name=distribution_name, node=self, success=False
         )
 
+        trace_collection.onModuleUsageAttempts(
+            makeHardModuleUsageAttempts(
+                module_name=self.importlib_metadata_name, source_ref=self.source_ref
+            )
+        )
+
         trace_collection.onExceptionRaiseExit(BaseException)
 
         # We are kind of final, but we need to call "onDistributionUsed" still.
@@ -596,7 +604,7 @@ class ExpressionImportlibMetadataBackportDistributionFailedCall(
 
 class ExpressionImportlibMetadataBackportDistributionCall(
     ImportlibMetadataDistributionCallMixin,
-    ExpressionImportlibMetadataDistributionCallBase,
+    ExpressionImportlibMetadataBackportDistributionCallBase,
 ):
     kind = "EXPRESSION_IMPORTLIB_METADATA_BACKPORT_DISTRIBUTION_CALL"
     importlib_metadata_name = "importlib_metadata"

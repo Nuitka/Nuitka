@@ -27,6 +27,36 @@ class ExpressionImportModuleMixin(object):
         pass
 
 
+def makeHardModuleUsageAttempts(module_name, source_ref):
+    module_name = ModuleName(module_name)
+
+    (
+        _module_name,
+        module_filename,
+        module_kind,
+        finding,
+    ) = locateModule(
+        module_name=module_name,
+        parent_package=None,
+        level=0,
+    )
+
+    assert finding != "not-found", module_name
+    assert _module_name == module_name, (module_name, _module_name)
+
+    return makeParentModuleUsagesAttempts(
+        makeModuleUsageAttempt(
+            module_name=module_name,
+            filename=module_filename,
+            module_kind=module_kind,
+            finding=finding,
+            level=0,
+            source_ref=source_ref,
+            reason="import",
+        )
+    )
+
+
 class ExpressionImportHardBase(ExpressionBase):
     # pylint: disable=abstract-method
     __slots__ = (
@@ -42,31 +72,15 @@ class ExpressionImportHardBase(ExpressionBase):
 
         self.module_name = ModuleName(module_name)
 
-        (
-            _module_name,
-            self.module_filename,
-            self.module_kind,
-            self.finding,
-        ) = locateModule(
-            module_name=self.module_name,
-            parent_package=None,
-            level=0,
+        self.module_usages = makeHardModuleUsageAttempts(
+            module_name=self.module_name, source_ref=self.source_ref
         )
 
-        assert self.finding != "not-found", self.module_name
-        assert _module_name == self.module_name, (self.module_name, _module_name)
-
-        self.module_usages = makeParentModuleUsagesAttempts(
-            makeModuleUsageAttempt(
-                module_name=self.module_name,
-                filename=self.module_filename,
-                module_kind=self.module_kind,
-                finding=self.finding,
-                level=0,
-                source_ref=self.source_ref,
-                reason="import",
-            )
-        )
+        target_usage = self.module_usages[-1]
+        assert target_usage.module_name == self.module_name
+        self.module_filename = target_usage.filename
+        self.module_kind = target_usage.module_kind
+        self.finding = target_usage.finding
 
     def getModuleUsageAttempts(self):
         return self.module_usages

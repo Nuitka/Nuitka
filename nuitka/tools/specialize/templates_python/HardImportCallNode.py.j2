@@ -1,8 +1,12 @@
 {#-  Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file -#}
 
+{% set track_hard_module_usage = module_name not in ("builtins", "sys", "os", "os.path") %}
 from .ExpressionBases import ExpressionBase
 {% if mixin_name %}
 from .ChildrenHavingMixins import {{mixin_name}}
+{% endif %}
+{% if track_hard_module_usage %}
+from .ImportHardNodes import makeHardModuleUsageAttempts
 {% endif %}
 from abc import abstractmethod
 
@@ -37,7 +41,11 @@ class Expression{{module_name_title}}{{function_name_title}}{{suffix}}Call{{vari
     )
 {% endif %}
 
+{% if track_hard_module_usage %}
+    __slots__ = ("attempted", "hard_module_usages")
+{% else %}
     __slots__ = ("attempted",)
+{% endif %}
 
     spec = {{spec_name}}
 
@@ -64,12 +72,25 @@ class Expression{{module_name_title}}{{function_name_title}}{{suffix}}Call{{vari
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
 {% endif %}
+{% if track_hard_module_usage %}
+        self.hard_module_usages = None
+{% endif %}
 
 {% if not mixin_name %}
     def finalize(self):
         del self.parent
 {% endif %}
 
+{% if track_hard_module_usage %}
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="{{module_name}}", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
+
+{% endif %}
 {% if mixin_name %}
     def computeExpression(self, trace_collection):
 {% else %}
@@ -94,13 +115,30 @@ class Expression{{module_name_title}}{{function_name_title}}{{suffix}}Call{{vari
 {% endif %}
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+{% if track_hard_module_usage %}
+            self._onHardModuleUsage(trace_collection)
+{% endif %}
 
             return self, None, None
 
+{% if track_hard_module_usage %}
+        try:
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
+        finally:
+            self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
+{% else %}
         try:
             return self.replaceWithCompileTimeValue(trace_collection)
         finally:
             self.attempted = True
+{% endif %}
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
