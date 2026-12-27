@@ -438,15 +438,16 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
     int overflow;
     long depth_long = Nuitka_PyLong_AsLongAndOverflow(index_value, &overflow);
 
-    Py_DECREF(index_value);
-
     PyThreadState *tstate = PyThreadState_GET();
 
     if (unlikely(depth_long == -1 && HAS_ERROR_OCCURRED(tstate))) {
+        Py_DECREF(index_value);
         return NULL;
     }
 
     if (unlikely(overflow != 0 || depth_long > INT_MAX || depth_long < INT_MIN)) {
+        Py_DECREF(index_value);
+
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_OverflowError, "Python int too large to convert to C int");
 
         return NULL;
@@ -460,6 +461,8 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
     }
 
     if ((frame != NULL) && (Nuitka_FrameIsCompiled(frame))) {
+        Py_DECREF(index_value);
+
         PyObject *result = DICT_GET_ITEM_WITH_HASH_ERROR1(tstate, frame->f_globals, const_str_plain___name__);
 
         if (result == NULL) {
@@ -474,7 +477,10 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
         return result;
     }
 
-    return CALL_FUNCTION_WITH_SINGLE_ARG(tstate, orig_sys_getframemodulename, depth_arg ? depth_arg : const_int_0);
+    PyObject *result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, orig_sys_getframemodulename, index_value);
+    Py_DECREF(index_value);
+
+    return result;
 }
 
 // spell-checker: ignore getframemodulename
