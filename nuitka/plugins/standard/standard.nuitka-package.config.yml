@@ -11815,6 +11815,12 @@
       change_function:
         '_test': 'un-callable'
 
+- module-name: 'zoneinfo._common' # checksum: 870de7d
+  implicit-imports:
+    - depends:
+        - 'tzdata.zoneinfo'
+      when: 'has_module("tzdata.zoneinfo")'
+
 - module-name: 'zope.interface._compat' # checksum: 1b9a8332
   anti-bloat:
     - description: 'remove unittest reference'
