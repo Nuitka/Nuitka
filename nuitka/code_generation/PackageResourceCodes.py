@@ -324,8 +324,8 @@ def generateImportlibMetadataBackportEntryPointValueCode(
         )
 
 
-def generateImportlibMetadataSelectableGroupsValueCode(
-    to_name, expression, emit, context
+def _generateImportlibMetadataSelectableGroupsValueCode(
+    to_name, expression, module_name, emit, context
 ):
     with withObjectCodeTemporaryAssignment(
         to_name, "selectable_groups_value", expression, emit, context
@@ -336,68 +336,63 @@ def generateImportlibMetadataSelectableGroupsValueCode(
 
         getImportModuleNameHardCode(
             to_name=selectable_group_class_name,
-            module_name="importlib.metadata",
+            module_name=module_name,
             import_name="SelectableGroups",
             needs_check=False,
             emit=emit,
             context=context,
         )
 
-        selectable_group_dict = context.allocateTempName("selectable_group_dict")
+        if expression.subnode_pairs:
+            selectable_group_dict = context.allocateTempName("selectable_group_dict")
 
-        getDictionaryCreationCode(
-            to_name=selectable_group_dict,
-            pairs=expression.subnode_pairs,
-            emit=emit,
-            context=context,
-        )
+            getDictionaryCreationCode(
+                to_name=selectable_group_dict,
+                pairs=expression.subnode_pairs,
+                emit=emit,
+                context=context,
+            )
 
-        getCallCodePosArgsQuick(
-            to_name=result_name,
-            called_name=selectable_group_class_name,
-            expression=expression,
-            arg_names=(selectable_group_dict,),
-            emit=emit,
-            context=context,
-        )
+            getCallCodePosArgsQuick(
+                to_name=result_name,
+                called_name=selectable_group_class_name,
+                expression=expression,
+                arg_names=(selectable_group_dict,),
+                emit=emit,
+                context=context,
+            )
+        else:
+            getCallCodeNoArgs(
+                to_name=result_name,
+                called_name=selectable_group_class_name,
+                expression=expression,
+                emit=emit,
+                context=context,
+            )
+
+
+def generateImportlibMetadataSelectableGroupsValueCode(
+    to_name, expression, emit, context
+):
+    _generateImportlibMetadataSelectableGroupsValueCode(
+        to_name=to_name,
+        expression=expression,
+        module_name="importlib.metadata",
+        emit=emit,
+        context=context,
+    )
 
 
 def generateImportlibMetadataBackportSelectableGroupsValueCode(
     to_name, expression, emit, context
 ):
-    with withObjectCodeTemporaryAssignment(
-        to_name, "selectable_groups_value", expression, emit, context
-    ) as result_name:
-        selectable_group_class_name = context.allocateTempName(
-            "backport_selectable_groups_class", unique=True
-        )
-
-        getImportModuleNameHardCode(
-            to_name=selectable_group_class_name,
-            module_name="importlib_metadata",
-            import_name="SelectableGroups",
-            needs_check=False,
-            emit=emit,
-            context=context,
-        )
-
-        selectable_group_dict = context.allocateTempName("selectable_group_dict")
-
-        getDictionaryCreationCode(
-            to_name=selectable_group_dict,
-            pairs=expression.subnode_pairs,
-            emit=emit,
-            context=context,
-        )
-
-        getCallCodePosArgsQuick(
-            to_name=result_name,
-            called_name=selectable_group_class_name,
-            expression=expression,
-            arg_names=(selectable_group_dict,),
-            emit=emit,
-            context=context,
-        )
+    _generateImportlibMetadataSelectableGroupsValueCode(
+        to_name=to_name,
+        expression=expression,
+        module_name="importlib_metadata",
+        emit=emit,
+        context=context,
+    )
 
 
 def generateImportlibMetadataEntryPointsValueCode(to_name, expression, emit, context):
