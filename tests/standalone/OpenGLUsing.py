@@ -7,6 +7,14 @@ import OpenGL
 
 # nuitka-project: --mode=standalone
 
+if hasattr(OpenGL, "_rawfinder"):
+    import OpenGL._declarations
+
+    assert (
+        "OpenGL.raw.GL.VERSION.GL_1_1"
+        in OpenGL._declarations.data_declarations().module_names()
+    )
+
 #     Python test originally created or extracted from other peoples work. The
 #     parts from me are licensed as below. It is at least Free Software where
 #     it's copied from other people. In these cases, that will normally be

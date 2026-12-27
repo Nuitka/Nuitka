@@ -4353,6 +4353,129 @@
           - 'opencc'
       when: 'win32'
 
+- module-name: 'OpenGL' # checksum: 9ce694b5
+  data-files:
+    - patterns:
+        - 'raw/_declarations/*.dat'
+
+- module-name: 'OpenGL.EGL' # checksum: 80a6ae34
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.EGL'
+
+- module-name: 'OpenGL.GL' # checksum: 694734f5
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GL'
+
+- module-name: 'OpenGL.GLES1' # checksum: a9c50e02
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES1'
+
+- module-name: 'OpenGL.GLES2' # checksum: 30cc5fb8
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES2'
+
+- module-name: 'OpenGL.GLES3' # checksum: 47cb6f2e
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES3'
+
+- module-name: 'OpenGL.GLSC2' # checksum: 62a5922b
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLSC2'
+
+- module-name: 'OpenGL.GLU' # checksum: 4bd0b51
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLU'
+
+- module-name: 'OpenGL.GLX' # checksum: 7a0c77ec
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLX'
+
+- module-name: 'OpenGL.raw.EGL' # checksum: 5122181a
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.EGL._errors'
+        - 'OpenGL.raw.EGL._glgets'
+        - 'OpenGL.raw.EGL._types'
+
+- module-name: 'OpenGL.raw.GL' # checksum: fc5ffeec
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GL._errors'
+        - 'OpenGL.raw.GL._glgets'
+        - 'OpenGL.raw.GL._types'
+
+- module-name: 'OpenGL.raw.GLES1' # checksum: 441bb1c0
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES1._errors'
+        - 'OpenGL.raw.GLES1._glgets'
+        - 'OpenGL.raw.GLES1._types'
+
+- module-name: 'OpenGL.raw.GLES2' # checksum: 25348ae5
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES2._errors'
+        - 'OpenGL.raw.GLES2._glgets'
+        - 'OpenGL.raw.GLES2._types'
+
+- module-name: 'OpenGL.raw.GLES3' # checksum: 5d19c06
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES3._errors'
+        - 'OpenGL.raw.GLES3._glgets'
+        - 'OpenGL.raw.GLES3._types'
+
+- module-name: 'OpenGL.raw.GLSC2' # checksum: c75d2e02
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLSC2._errors'
+        - 'OpenGL.raw.GLSC2._glgets'
+        - 'OpenGL.raw.GLSC2._types'
+
+- module-name: 'OpenGL.raw.GLU' # checksum: 198fc524
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLU._errors'
+
+- module-name: 'OpenGL.raw.GLX' # checksum: 64f38f22
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLX._errors'
+        - 'OpenGL.raw.GLX._glgets'
+        - 'OpenGL.raw.GLX._types'
+
+- module-name: 'OpenGL.raw.WGL' # checksum: 4ef4e23f
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.WGL._errors'
+        - 'OpenGL.raw.WGL._glgets'
+        - 'OpenGL.raw.WGL._types'
+
+- module-name: 'OpenGL.Tk.context' # checksum: 30959b68
+  implicit-imports:
+    - depends:
+        - 'OpenGL.Tk.win32'
+      when: 'win32'
+    - depends:
+        - 'OpenGL.Tk.aqua'
+      when: 'macos'
+    - depends:
+        - 'OpenGL.Tk.glx'
+      when: 'not win32'
+
+- module-name: 'OpenGL.WGL' # checksum: 9f04d92a
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.WGL'
+
 - module-name: 'opentele.exception' # checksum: b9552185
   anti-bloat:
     - description: 'workaround compiled functions not updating locals'
