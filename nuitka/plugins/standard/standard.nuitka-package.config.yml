@@ -2023,6 +2023,13 @@
     - patterns:
         - 'VERSION'
 
+- module-name: 'fsspec.compression' # checksum: eebff68
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
+
 - module-name: 'fsspec.transaction' # checksum: d5c1ae4d
   anti-bloat:
     - description: 'remove optional dask usage'
@@ -2575,6 +2582,13 @@
           import imgui_bundle
         filename_code: 'os.getenv("PYGLFW_LIBRARY")'
       dest_path: 'imgui_bundle'
+
+- module-name: 'imgui_bundle.imgui_pydantic' # checksum: 297f6796
+  anti-bloat:
+    - description: 'avoid typing dependency for unavailable optional pydantic integration'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+      when: 'not has_module("pydantic")'
 
 - module-name: 'imgui_bundle.immapp.immapp_notebook' # checksum: 7d07a2d1
   anti-bloat:
@@ -3835,6 +3849,12 @@
     - acceptable-missing-dlls:
         - 'libomp'
 
+- module-name: 'numba._dispatcher' # checksum: 5014bde7
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'numba.core.caching' # checksum: e98d7428
   anti-bloat:
     # The source files of the compiled program are not available at run time,
@@ -4070,7 +4090,11 @@
         - 'numpy.random.entropy'
         - 'numpy.random.mtrand'
 
-- module-name: 'numpy.random.bit_generator' # checksum: 7c0e00ef
+- module-name: 'numpy.random.bit_generator' # checksum: 9b65fb77
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
   implicit-imports:
     - depends:
         - 'secrets'
@@ -4831,6 +4855,12 @@
     - depends:
         - 'passlib.handlers.sha2_crypt'
 
+- module-name: 'pathspec._typing' # checksum: 27701200
+  anti-bloat:
+    - description: 'use fallback without optional typing_extensions'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'patsy.build' # checksum: 20b0ea72
   anti-bloat:
     - description: 'remove pytest reference'
@@ -5034,6 +5064,12 @@
   implicit-imports:
     - depends:
         - 'get_variable("pil_image_plugins")'
+
+- module-name: 'PIL.ImageFont' # checksum: 2c252a91
+  anti-bloat:
+    - description: 'avoid optional packaging dependency for FreeType version warning'
+      no-auto-follow:
+        'packaging': 'ignore'
 
 - module-name: 'PIL.ImageShow' # checksum: 1ae9e8b3
   anti-bloat:
@@ -5546,6 +5582,13 @@
     - depends:
         - 'uuid'
 
+- module-name: 'pydantic.mypy' # checksum: b959d3c2
+  anti-bloat:
+    - description: 'avoid TOML parsing dependency when mypy is absent'
+      no-auto-follow:
+        'tomli': 'ignore'
+      when: 'not has_module("mypy")'
+
 - module-name: 'pydantic.typing' # checksum: 20909c2d
   implicit-imports:
     - depends:
@@ -5596,7 +5639,7 @@
     - dirs:
         - '.'
 
-- module-name: 'pygame' # checksum: ee84f0f5
+- module-name: 'pygame' # checksum: ab3e621b
   data-files:
     - patterns:
         - 'freesansbold.ttf'
@@ -5613,6 +5656,9 @@
           - ''
 
   anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
     - no-auto-follow:
         'pygame.tests': 'ignore'
       when: 'not use_unittest'
@@ -5627,6 +5673,13 @@
   options:
     - description: 'PyGame is a GUI framework'
       macos_bundle: 'recommend'
+
+- module-name: 'pygame.pkgdata' # checksum: 43e08cd8
+  anti-bloat:
+    - description: 'avoid optional pkg_resources dependency for package data'
+      no-auto-follow:
+        'pkg_resources': 'ignore'
+      when: 'standalone and not use_setuptools'
 
 - module-name: 'pygame_menu' # checksum: ae5ca038
   data-files:
@@ -6642,11 +6695,15 @@
         'from unittest.mock import Mock': ''
         'isinstance(instance_attr, Mock)': 'False'
 
-- module-name: 'pytz' # checksum: 5e067c2f
+- module-name: 'pytz' # checksum: 8c40f61c
   data-files:
     - dirs:
         - 'zoneinfo'
   anti-bloat:
+    - description: 'avoid pkg_resources fallback for included timezone data'
+      no-auto-follow:
+        'pkg_resources': 'ignore'
+      when: 'standalone and not use_setuptools'
     - description: 'remove docutils usage'
       change_function:
         '_test': "'(lambda: None)'"
@@ -7210,6 +7267,12 @@
   anti-bloat:
     - no-auto-follow:
         'matplotlib': 'plotting will lack matplotlib'
+
+- module-name: 'scipy.spatial._qhull' # checksum: 5014bde7
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
 
 - module-name: 'scipy.spatial.transform' # checksum: 2634b8e1
   implicit-imports:
@@ -8365,6 +8428,13 @@
   implicit-imports:
     - depends:
         - 'sqlalchemy.sql.default_comparator'
+
+- module-name: 'sqlalchemy.util.compat' # checksum: ae048cf4
+  anti-bloat:
+    - description: 'use the standard library importlib metadata on supported Python versions'
+      no-auto-follow:
+        'importlib_metadata': 'ignore'
+      when: 'python38_or_higher'
 
 - module-name: 'sqlalchemy.util.preloaded' # checksum: e2f7fa57
   implicit-imports:
@@ -10755,6 +10825,20 @@
     - depends:
         - 'queue'
 
+- module-name: 'urllib3.response' # checksum: eebff68
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
+
+- module-name: 'urllib3.util.request' # checksum: a060ea22
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd as _unused_module_zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
+
 - module-name: 'ursina' # checksum: 3605583f
   data-files:
     - dirs:
@@ -11366,6 +11450,12 @@
         'mod == "dask"': 'False'
         'dsk.available': 'False'
       when: 'not use_dask'
+
+- module-name: 'xarray.core.types' # checksum: 27701200
+  anti-bloat:
+    - description: 'use fallback without optional typing_extensions'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
 
 - module-name: 'xarray.core.utils' # checksum: ff47c8d1
   anti-bloat:
