@@ -701,17 +701,26 @@ class ExpressionImportModuleHard(
         if self.module is None or not self.guaranteed:
             return True
 
+        # Importing a parent-bound submodule (e.g. 'import importlib.resources')
+        # populates 'sys.modules' and binds the attribute onto its parent package.
+        if self.module_name != self.value_name:
+            return True
+
         # The fromlist submodule imports execute module code, even if the
         # module itself is guaranteed to be importable. They can also fail,
-        # which "mayRaiseException" then picks up from here. The value matches
-        # the pre-imports emitted by code generation.
+        # matching the pre-imports emitted by code generation.
         return bool(self.fromlist_module_names)
 
     def mayRaiseException(self, exception_type):
-        return not self.allowed or self.mayHaveSideEffects()
+        return self.mayRaiseExceptionOperation()
 
     def mayRaiseExceptionOperation(self):
-        return not self.allowed or self.mayHaveSideEffects()
+        return (
+            not self.allowed
+            or self.module is None
+            or not self.guaranteed
+            or bool(self.fromlist_module_names)
+        )
 
     def getTypeShape(self):
         if self.module_name in sys.builtin_module_names:
