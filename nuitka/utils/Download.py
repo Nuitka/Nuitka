@@ -101,7 +101,7 @@ Fully automatic, cached. Proceed and download""" % (message,),
             if download_mode == DOWNLOAD_MODE_NO:
                 reject_message += " Make sure to allow downloading it when prompted."
 
-            return general.sysexit(reject_message)
+            return general.sysexit(reject_message, wrap_text=True)
 
         return False
 
@@ -444,7 +444,7 @@ def getCachedDownload(
             addFileExecutablePermission(exe_path)
         else:
             if reject:
-                return general.sysexit(reject)
+                return general.sysexit(reject, wrap_text=True)
 
             return None
 

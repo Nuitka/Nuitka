@@ -62,7 +62,7 @@ def _getDependsExePath(message):
         specificity="",  # Note: If there ever was an update, put version here.
         message=message,
         reject="""\
-Dependency Walker (https://dependencywalker.com) is not available. \
+Dependency Walker (https://dependencywalker.com) is not available.
 For unattended builds, use '--assume-yes-for-downloads' to allow the download.""",
         download_mode=getDownloadMode(assumeYesForDownloads()),
         allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),

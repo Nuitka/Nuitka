@@ -129,7 +129,7 @@ def getNsisBinaryPath(installer_tool_path):
                 unzip=True,
                 flatten=False,
                 message="""\
-Nuitka will use NSIS from the official upstream download to create the \
+Nuitka will use NSIS from the official upstream download to create the
 Windows installer, it will be cached for future use.""",
                 reject="Error, NSIS is required to create a Windows installer with the 'nsis' backend.",
                 download_mode=getDownloadMode(assumeYesForDownloads()),

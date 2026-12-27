@@ -91,7 +91,7 @@ def _getAppImageToolPath(installer_tool_path):
                 unzip=False,
                 flatten=False,
                 message="""\
-Nuitka will download appimagetool from the official upstream release to \
+Nuitka will download appimagetool from the official upstream release to
 create the Linux installer, it will be cached for future use.""",
                 reject="Error, appimagetool is required to create a Linux installer.",
                 download_mode=getDownloadMode(assumeYesForDownloads()),

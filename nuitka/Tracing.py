@@ -209,12 +209,12 @@ def _getIoctlGWINSZ(fd):
         return None
 
 
-def _getTerminalSizeWin32():
+def _getTerminalSizeWin32(fd):
     try:
         from ctypes import create_string_buffer, windll
 
-        # handles are -10 to -12
-        h = windll.kernel32.GetStdHandle(-12)
+        STD_INPUT_HANDLE = -10
+        h = windll.kernel32.GetStdHandle(STD_INPUT_HANDLE - fd)
         buffer = create_string_buffer(22)
 
         res = windll.kernel32.GetConsoleScreenBufferInfo(h, buffer)
@@ -242,28 +242,72 @@ def _getTerminalSizeWin32():
         return None
 
 
-def _getTerminalSize():
+def _getTerminalSize(fd):
     # For Python2, we get to do it ourselves.
 
     if str is bytes:
         if isWin32Windows():
-            columns = _getTerminalSizeWin32()
+            columns = _getTerminalSizeWin32(fd)
         else:
-            # Try all file handles.
-            columns = _getIoctlGWINSZ(0) or _getIoctlGWINSZ(1) or _getIoctlGWINSZ(2)
+            columns = _getIoctlGWINSZ(fd)
 
         if columns:
-            return columns[1]
-
-        try:
-            return int(os.getenv("COLUMNS", "1000"))
-        except ValueError:
-            return 1000
+            width = columns[1]
+        else:
+            try:
+                width = int(os.getenv("COLUMNS", "1000"))
+            except ValueError:
+                width = 1000
     else:
         try:
-            return os.get_terminal_size()[0]
+            width = os.get_terminal_size(fd)[0]
         except OSError:
-            return 1000
+            width = 1000
+
+    # An uninitialized terminal can report zero columns.
+    return width if width > 0 else None
+
+
+def _formatTerminalParagraphs(message, stream, prefix=""):
+    """Reflow prose, preserving explicit paragraph breaks and unbroken URLs/options."""
+
+    width = None
+
+    if isTerminalStream(stream):
+        # Standard streams can be wrapped (e.g. by SCons).
+        if stream is sys.stderr:
+            width = _getTerminalSize(2)
+        elif stream is sys.stdout:
+            width = _getTerminalSize(1)
+
+    if width is not None and prefix and width - len(prefix) < 20:
+        width = 80
+
+    paragraphs = [
+        " ".join(line.strip() for line in paragraph.splitlines())
+        for paragraph in message.split("\n\n")
+    ]
+
+    if width is not None:
+        paragraphs = [
+            textwrap.fill(
+                paragraph,
+                width=width,
+                initial_indent=prefix,
+                subsequent_indent=prefix,
+                break_on_hyphens=False,
+                break_long_words=False,
+                expand_tabs=False,
+                replace_whitespace=False,
+            )
+            for paragraph in paragraphs
+        ]
+    else:
+        paragraphs = [
+            prefix + paragraph if paragraph else "" for paragraph in paragraphs
+        ]
+
+    return _removeNotBreakingSpaces("\n\n".join(paragraphs))
 
 
 def _aliasStyle(style):
@@ -420,31 +464,17 @@ class OurLogger(object):
     def _printFormatted(self, prefix, leader, message, style, keep_format, file_handle):
         style = style or self.base_style
 
-        if isTerminalStream(sys.stderr) and not keep_format:
-            width = _getTerminalSize() or 10000
-        else:
-            width = 10000
-
         if leader is not None:
             message_prefix = prefix + "  "
         else:
             message_prefix = prefix
 
-        if width - len(message_prefix) < 20:
-            width = 80
-
-        formatted_message = textwrap.fill(
-            message,
-            width=width,
-            initial_indent=message_prefix,
-            subsequent_indent=message_prefix,
-            break_on_hyphens=False,
-            break_long_words=False,
-            expand_tabs=False,
-            replace_whitespace=False,
-        )
-
-        formatted_message = _removeNotBreakingSpaces(formatted_message)
+        if keep_format:
+            formatted_message = _removeNotBreakingSpaces(message_prefix + message)
+        else:
+            formatted_message = _formatTerminalParagraphs(
+                message=message, stream=file_handle, prefix=message_prefix
+            )
 
         if leader is not None:
             formatted_message = prefix + leader + "\n" + formatted_message
@@ -497,7 +527,13 @@ class OurLogger(object):
         self.warning(message=message, mnemonic=mnemonic)
 
     def sysexit(
-        self, message="", style=None, mnemonic=None, exit_code=1, reporting=False
+        self,
+        message="",
+        style=None,
+        mnemonic=None,
+        exit_code=1,
+        reporting=False,
+        wrap_text=False,
     ):
         from nuitka.Progress import closeProgressBar
 
@@ -507,18 +543,16 @@ class OurLogger(object):
             style = "red"
 
         if message:
-            if exit_code != 0:
-                self.my_print(
-                    "FATAL: %s" % message,
-                    style=style,
-                    file=sys.stderr,
-                )
-            else:
-                self.my_print(
-                    message,
-                    style=style,
-                    file=sys.stderr,
-                )
+            output = "FATAL: %s" % message if exit_code != 0 else message
+
+            self._printFormatted(
+                prefix="",
+                leader=None,
+                message=output,
+                style=style,
+                keep_format=not wrap_text,
+                file_handle=sys.stderr,
+            )
 
         if mnemonic is not None:
             self._warnMnemonic(mnemonic, style=style, output_function=self.warning)
@@ -640,6 +674,7 @@ class OurSconsLogger(OurLogger):
         mnemonic=None,
         exit_code=1,
         reporting=False,
+        wrap_text=False,
         env=None,
     ):
         if env is not None:
@@ -666,6 +701,7 @@ class OurSconsLogger(OurLogger):
                 mnemonic=mnemonic,
                 exit_code=exit_code,
                 reporting=reporting,
+                wrap_text=wrap_text,
             )
 
 
@@ -700,12 +736,19 @@ def queryUser(question, choices, default, default_non_interactive):
     assert default in choices, (default, choices)
     assert default_non_interactive in choices, (default, choices)
 
-    prompt = "%s? %s : " % (
-        question,
+    choice_text = (
         "/".join(
             "[%s]" % choice.title() if choice == default else choice.title()
             for choice in choices
-        ),
+        )
+        + " :"
+    )
+
+    prompt = (
+        _formatTerminalParagraphs(
+            "%s? %s" % (question, doNotBreakSpaces(choice_text)[0]), sys.stdout
+        )
+        + " "
     )
 
     # Integrates with progress bar by closing it.

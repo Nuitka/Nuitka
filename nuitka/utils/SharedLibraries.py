@@ -1041,8 +1041,8 @@ def getPatchElfPathForQt(logger, assume_yes_for_downloads):
             check_binary=_checkPatchElfBinaryForQt,
             assume_yes_for_downloads=assume_yes_for_downloads,
             reject_message="""\
-Error, needs 'patchelf' version 0.12 or newer for Qt plugin support, and \
-downloading it into the private pip space was not allowed. Use patchelf \
+Error, needs 'patchelf' version 0.12 or newer for Qt plugin support, and
+downloading it into the private pip space was not allowed. Use patchelf
 0.12 or newer, or downgrade to patchelf 0.9.""",
         )
 
@@ -1092,8 +1092,8 @@ def checkPatchElfPresenceAndUsability(logger):
             None
             if fallback_binary_path is not None
             else """\
-Error, needs 'patchelf' on your system, to modify 'RPATH' settings that \
-need to be updated. Please install 'patchelf', or allow downloading one with \
+Error, needs 'patchelf' on your system, to modify 'RPATH' settings that
+need to be updated. Please install 'patchelf', or allow downloading one with
 '--assume-yes-for-downloads'."""
         ),
     )
