@@ -11376,6 +11376,29 @@
         'ExtractIconW(handle, sys.executable, 0)': 'ExtractIconW(handle, sys.argv[0], 0)'
       when: 'standalone and win32'
 
+- module-name: 'WebView2' # checksum: 6dbaeadd
+  data-files:
+    - patterns:
+        - 'Microsoft.Web.WebView2.Core.dll'
+        - 'Microsoft.Web.WebView2.WinForms.dll'
+      when: 'win32'
+  dlls:
+    - from_filenames:
+        relative_path: 'runtimes/win-x86/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_x86'
+    - from_filenames:
+        relative_path: 'runtimes/win-x64/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_amd64'
+    - from_filenames:
+        relative_path: 'runtimes/win-arm64/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_arm64'
+
 - module-name: 'werkzeug.debug.repr' # checksum: f8cccd39
   anti-bloat:
     - no-auto-follow:
