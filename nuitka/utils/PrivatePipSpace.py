@@ -35,6 +35,7 @@ from .Execution import (
 from .FileOperations import (
     deleteFile,
     getFileContentByLine,
+    getFilenameNextTo,
     getNormalizedPathJoin,
     putBinaryFileContents,
     removeDirectory,
@@ -1261,7 +1262,7 @@ def _parseRequirements(logger):
         _private_pip_constraints = OrderedDict()
 
         for line in getFileContentByLine(
-            os.path.join(os.path.dirname(__file__), "requirements-private.txt")
+            getFilenameNextTo(path=__file__, filename="requirements-private.txt")
         ):
             line = line.strip()
 

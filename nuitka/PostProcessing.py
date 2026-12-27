@@ -61,6 +61,7 @@ from nuitka.utils.FileOperations import (
     changeFilenameExtension,
     deleteFile,
     getFileContents,
+    getFilenameNextTo,
     getFileSize,
     hasFilenameExtension,
     makeFilesystemEncodable,
@@ -634,9 +635,10 @@ Error, expected 'libpython dependency not found. Please report the bug.""")
         removeFileExecutablePermission(result_filename)
 
     if isWin32Windows() and (shallMakeModule() or shallMakeDll()):
-        candidate = os.path.join(
-            os.path.dirname(result_filename),
-            "lib" + changeFilenameExtension(os.path.basename(result_filename), ".a"),
+        candidate = getFilenameNextTo(
+            path=result_filename,
+            filename="lib"
+            + changeFilenameExtension(os.path.basename(result_filename), ".a"),
         )
 
         deleteFile(candidate, must_exist=False)

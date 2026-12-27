@@ -27,6 +27,7 @@ from nuitka.utils.FileOperations import (
     getExternalUsePath,
     getFileContentByLine,
     getFilenameExtension,
+    getFilenameNextTo,
     getFileSize,
     getNormalizedPath,
     getNormalizedPathJoin,
@@ -693,8 +694,7 @@ def reportSconsUnexpectedOutput(env, cmdline, stdout, stderr):
         _checked_msvc_language_pack = True
 
         cl_path = getExecutablePath(env.the_compiler, env=env)
-        bin_dir = os.path.dirname(cl_path)
-        eng_dir = os.path.join(bin_dir, "1033")
+        eng_dir = getFilenameNextTo(path=cl_path, filename="1033")
 
         if not os.path.exists(eng_dir):
             scons_logger.warning("""\

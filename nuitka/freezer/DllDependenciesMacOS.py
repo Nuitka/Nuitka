@@ -29,6 +29,7 @@ from nuitka.Tracing import inclusion_logger
 from nuitka.utils.FileOperations import (
     areSamePaths,
     changeFilenameExtension,
+    getFilenameNextTo,
     getNormalizedPath,
     getNormalizedPathJoin,
     getReportPath,
@@ -305,9 +306,9 @@ def _getNonVersionedDllFilenames(dll_filename, package_name):
         package_prefix = package_name.asString() + "."
 
         if os.path.basename(dll_filename).startswith(package_prefix):
-            dll_filename = os.path.join(
-                os.path.dirname(dll_filename),
-                os.path.basename(dll_filename)[len(package_prefix) :],
+            dll_filename = getFilenameNextTo(
+                path=dll_filename,
+                filename=os.path.basename(dll_filename)[len(package_prefix) :],
             )
 
             for filename in _getNonVersionedDllFilenames2(dll_filename):
@@ -394,8 +395,8 @@ def _resolveBinaryPathDLLsMacOS(
             parts = os.path.basename(resolved_path).split(".")
 
             if parts[0] == package_name.asString():
-                resolved_path = os.path.join(
-                    os.path.dirname(resolved_path), ".".join(parts[1:])
+                resolved_path = getFilenameNextTo(
+                    path=resolved_path, filename=".".join(parts[1:])
                 )
 
         # Some extension modules seem to reference themselves by a different

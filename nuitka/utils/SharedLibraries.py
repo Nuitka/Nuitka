@@ -40,6 +40,7 @@ from .FileOperations import (
     copyFile,
     copyFileWithPermissions,
     getFileList,
+    getFilenameNextTo,
     getNormalizedAbsolutePath,
     getNormalizedPathJoin,
     listDir,
@@ -126,7 +127,7 @@ def locateDLL(dll_name):
         so_name = ctypes.util._get_soname(dll_name)
 
         if so_name is not None:
-            return os.path.join(os.path.dirname(dll_name), so_name)
+            return getFilenameNextTo(path=dll_name, filename=so_name)
         else:
             return dll_name
 

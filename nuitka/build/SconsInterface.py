@@ -113,6 +113,7 @@ from nuitka.utils.FileOperations import (
     encodeToFilesystemEncoding,
     getDirectoryRealPath,
     getExternalUsePath,
+    getFilenameNextTo,
     getNormalizedPath,
     getNormalizedPathJoin,
     getWindowsShortPathName,
@@ -232,10 +233,9 @@ def _getCompiledSconsBinaryCall():
         return None
 
     executable = sys.modules["__main__"].__compiled__.original_argv0
-    executable_dir = os.path.dirname(executable)
     _binary_name, binary_ext = os.path.splitext(os.path.basename(executable))
 
-    scons_binary = os.path.join(executable_dir, "scons" + binary_ext)
+    scons_binary = getFilenameNextTo(path=executable, filename="scons" + binary_ext)
 
     if os.path.exists(scons_binary):
         return [scons_binary]

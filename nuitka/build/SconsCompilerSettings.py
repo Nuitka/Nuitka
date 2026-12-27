@@ -21,6 +21,7 @@ from nuitka.utils.Download import (
 from nuitka.utils.Execution import check_call, executeProcess
 from nuitka.utils.FileOperations import (
     getFileContentsHash,
+    getFilenameNextTo,
     getFilenameRealPath,
     getFileSize,
     getNormalizedAbsolutePath,
@@ -3019,9 +3020,8 @@ version (>= 5.3).""" % (env.the_compiler, env.gcc_version))
                 "gcc", "g++"
             )
 
-            the_gpp_compiler = os.path.join(
-                os.path.dirname(env.the_compiler),
-                the_gpp_compiler_name,
+            the_gpp_compiler = getFilenameNextTo(
+                path=env.the_compiler, filename=the_gpp_compiler_name
             )
 
             the_gpp_compiler_path = getExecutablePath(the_gpp_compiler, env=env)

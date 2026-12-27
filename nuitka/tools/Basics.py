@@ -7,6 +7,7 @@ import os
 import sys
 
 from nuitka.utils.Execution import getEnvironmentPathAdded
+from nuitka.utils.FileOperations import getFilenameNextTo
 
 
 def goHome():
@@ -30,7 +31,7 @@ def setupPATH():
     os.environ["PATH"] = (
         os.environ["PATH"]
         + os.pathsep
-        + os.path.join(os.path.dirname(sys.executable), "scripts")
+        + getFilenameNextTo(path=sys.executable, filename="scripts")
     )
 
 

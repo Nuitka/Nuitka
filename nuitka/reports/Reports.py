@@ -88,6 +88,7 @@ from nuitka.utils.Distributions import (
     isDistributionVendored,
 )
 from nuitka.utils.FileOperations import (
+    getFilenameNextTo,
     getFileSize,
     getNormalizedPath,
     getReportPath,
@@ -1546,7 +1547,7 @@ def writeCompilationReports(aborted):
                 not os.path.exists(template_filename)
                 and os.path.sep not in template_filename
             ):
-                candidate = os.path.join(os.path.dirname(__file__), template_filename)
+                candidate = getFilenameNextTo(path=__file__, filename=template_filename)
 
                 if not candidate.endswith(".rst.j2"):
                     candidate += ".rst.j2"
