@@ -12,6 +12,7 @@ from SCons.Script import (  # type: ignore # pylint: disable=I0021,import-error
     GetOption,
 )
 
+from nuitka.PythonVersions import python_version
 from nuitka.Tracing import scons_details_logger, scons_logger
 from nuitka.utils.Download import (
     DOWNLOAD_MODE_ASK,
@@ -20,6 +21,7 @@ from nuitka.utils.Download import (
 )
 from nuitka.utils.Execution import check_call, executeProcess
 from nuitka.utils.FileOperations import (
+    copyFile,
     getFileContentsHash,
     getFilenameNextTo,
     getFilenameRealPath,
@@ -31,6 +33,7 @@ from nuitka.utils.FileOperations import (
     getReportPath,
     getWindowsLongPathName,
     listDir,
+    makePath,
     openTextFile,
     putTextFileContents,
     relpath,
@@ -2851,7 +2854,68 @@ def _enableMsvcWindowsLinkerSettings(env):
             env.Append(LINKFLAGS=["/DEPENDENTLOADFLAG:0xA00"])
 
 
+def _workaroundMingwDefaultManifest(env):
+    # WinLibs GCC 15.3.0's endfile spec expands the default manifest path
+    # without escaping spaces, in the if-exists spec function.
+    # TODO: When switching the default to GCC 16, re-test paths with spaces
+    # and remove this workaround if the upstream bug is fixed.
+    # See Nuitka issue #4245 and brechtsanders/winlibs_mingw#298.
+    compiler_path = getExecutablePath(env.the_compiler, env=env)
+
+    # On Windows, os.path.realpath resolves junctions and short names only
+    # with Python 3.8 or later. GCC may also search an overridden prefix.
+    if (
+        python_version >= 0x380
+        and " " not in getFilenameRealPath(compiler_path)
+        and not env["ENV"].get("GCC_EXEC_PREFIX")
+        and not env["ENV"].get("LIBRARY_PATH")
+    ):
+        return
+
+    result = executeProcess(
+        (compiler_path, "-print-file-name=default-manifest.o"),
+        env=env["ENV"],
+    )
+
+    if result.exit_code != 0:
+        return scons_logger.sysexit(
+            "Error, failed to locate GCC default manifest: %s"
+            % decodeData(result.stderr),
+            env=env,
+        )
+
+    manifest_path = decodeData(result.stdout).strip()
+    if manifest_path == "default-manifest.o":
+        return
+
+    if " " not in manifest_path:
+        return
+
+    # GCC's if-exists function requires an absolute pathname, so a relative
+    # search prefix suppresses its broken implicit manifest path expansion.
+    manifest_dir = getNormalizedPathJoin(env.source_dir, "mingw-default-manifest")
+    manifest_dir_relative = relpath(manifest_dir)
+    if os.path.isabs(manifest_dir_relative):
+        return scons_logger.sysexit(
+            "Error, the GCC default manifest workaround requires the build and working directories on the same drive.",
+            env=env,
+        )
+
+    makePath(manifest_dir)
+    manifest_filename = getNormalizedPathJoin(manifest_dir, "default-manifest.o")
+    copyFile(source_path=manifest_path, dest_path=manifest_filename)
+    env.Append(
+        LINKFLAGS=[
+            "-B%s" % getPathWithForwardSlashes(manifest_dir_relative + os.path.sep),
+            getPathWithForwardSlashes(relpath(manifest_filename)),
+        ]
+    )
+
+
 def _enableMingwWindowsLinkerSettings(env):
+    if env.exe_target:
+        _workaroundMingwDefaultManifest(env)
+
     # GNU ld's PE linker script KEEP()s '.pdata*', so '-ffunction-sections' cannot
     # GC functions on x86_64 and bloats no-LTO binaries; '--gc-sections' alone still
     # removes compiler ident banners ('.rdata$zzz') and unused CRT sections. LLVM lld
