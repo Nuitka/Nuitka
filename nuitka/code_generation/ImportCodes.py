@@ -232,6 +232,14 @@ def _emitFromlistModuleImports(expression, module_value_name, emit, context):
     # submodules before the values are looked up on the imported module.
     for fromlist_module_name in expression.getFromlistModuleNames():
         fromlist_module = _getIncludedModule(module_name=fromlist_module_name)
+        needs_parent_binding = fromlist_module is not None and isHardModuleDynamic(
+            fromlist_module_name
+        )
+
+        if needs_parent_binding:
+            binding_needed_name = context.allocateTempName(
+                "fromlist_binding_needed", type_name="bool", unique=True
+            )
 
         if fromlist_module is not None:
             submodule_import_call = _getIncludedModuleImportCall(
@@ -244,7 +252,7 @@ def _emitFromlistModuleImports(expression, module_value_name, emit, context):
                 emit(
                     """\
 %(res_name)s = HAS_ATTR_BOOL(tstate, %(module_value_name)s, %(attribute_name)s);
-
+%(binding_needed_code)s
 if (%(res_name)s == false) {
     PyObject *fromlist_module = %(submodule_import_call)s;
 
@@ -258,6 +266,11 @@ if (%(res_name)s == false) {
 """
                     % {
                         "res_name": res_name,
+                        "binding_needed_code": (
+                            "%s = %s == 0;" % (binding_needed_name, res_name)
+                            if needs_parent_binding
+                            else ""
+                        ),
                         "module_value_name": module_value_name,
                         "attribute_name": context.getConstantCode(
                             fromlist_module_name.getBasename().asString()
@@ -273,7 +286,7 @@ if (%(res_name)s == false) {
                 emit(
                     """\
 %(res_name)s = HAS_ATTR_BOOL2(tstate, %(module_value_name)s, %(attribute_name)s);
-
+%(binding_needed_code)s
 if (%(res_name)s == 0) {
     PyObject *fromlist_module = %(submodule_import_call)s;
 
@@ -287,6 +300,11 @@ if (%(res_name)s == 0) {
 """
                     % {
                         "res_name": res_name,
+                        "binding_needed_code": (
+                            "%s = %s == 0;" % (binding_needed_name, res_name)
+                            if needs_parent_binding
+                            else ""
+                        ),
                         "module_value_name": module_value_name,
                         "attribute_name": context.getConstantCode(
                             fromlist_module_name.getBasename().asString()
@@ -315,8 +333,12 @@ if (%(res_name)s == 0) {
 
         getErrorExitBoolCode(condition=error_condition, emit=emit, context=context)
 
-        if fromlist_module is not None:
+        if needs_parent_binding:
+            # CPython only imports the child when the package has no such
+            # attribute. Do not replace an already existing attribute.
+            emit("if (%s) {" % binding_needed_name)
             _emitParentModuleBindings(fromlist_module, emit=emit, context=context)
+            emit("}")
 
 
 def generateImportModuleFixedLazyCode(to_name, expression, emit, context):

@@ -16,6 +16,7 @@ from nuitka.HardImportRegistry import (
     hard_modules_non_stdlib,
     hard_modules_stdlib,
     isHardModule,
+    isHardModuleDynamic,
     isHardModuleWithoutSideEffect,
     trust_constant,
     trust_importable,
@@ -789,6 +790,13 @@ class ExpressionImportModuleHard(
             full_name = self.value_name.getChildNamed(attribute_name)
             full_name = ModuleName(hard_modules_aliases.get(full_name, full_name))
 
+            if isHardModuleDynamic(full_name):
+                # Dynamically registered hard modules are only hard imports
+                # by name. Their parent attributes can be replaced at run
+                # time (e.g. by extension modules publishing submodules).
+                trace_collection.onExceptionRaiseExit(BaseException)
+                return lookup_node, None, None
+
             if isHardModule(full_name):
                 trace_collection.onExceptionRaiseExit(BaseException)
 
@@ -848,6 +856,12 @@ class ExpressionImportModuleHard(
                 )
             else:
                 if trust is trust_undefined:
+                    if isHardModuleDynamic(self.value_name):
+                        # Dynamic hard import registration does not establish
+                        # trust in the module's attributes.
+                        trace_collection.onExceptionRaiseExit(BaseException)
+                        return lookup_node, None, None
+
                     # Need to attempt module imports if this is for an import
                     # lookup of code like "from value_name import attribute_name".
                     if self.is_package:
