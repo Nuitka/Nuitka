@@ -21,7 +21,9 @@ from nuitka.utils.Download import (
 )
 from nuitka.utils.Execution import check_call, executeProcess
 from nuitka.utils.FileOperations import (
+    appendFileToFile,
     copyFile,
+    doesFileStartWithBytes,
     getFileContentsHash,
     getFilenameNextTo,
     getFilenameRealPath,
@@ -35,6 +37,7 @@ from nuitka.utils.FileOperations import (
     listDir,
     makePath,
     openTextFile,
+    putBinaryFileContents,
     putTextFileContents,
     relpath,
 )
@@ -1124,9 +1127,38 @@ def _addConstantBlobFileLinker(env, blob_filename):
 def _addConstantBlobFileCode(env, blob_filename):
 
     symbol_name = _getSymbolName(blob_filename)
-    blob_checksum = (
-        getFileContentsHash(blob_filename) if env.resource_mode == "c23_embed" else None
-    )
+    if env.resource_mode == "c23_embed":
+        if (
+            env.clang_mode or env.clangcl_mode or env.zig_mode
+        ) and doesFileStartWithBytes(
+            filename=blob_filename,
+            search=(
+                b"\xfe\xff",  # UTF-16 BE
+                b"\xff\xfe",  # UTF-16/32 LE
+                b"\x00\x00\xfe\xff",  # UTF-32 BE
+                b"\x2b\x2f\x76",  # UTF-7
+                b"\xf7\x64\x4c",  # UTF-1
+                b"\xdd\x73\x66\x73",  # UTF-EBCDIC
+                b"\x0e\xfe\xff",  # SCSU
+                b"\xfb\xee\x28",  # BOCU-1
+                b"\x84\x31\x95\x33",  # GB-18030
+            ),
+        ):
+            # Clang rejects binary #embed resources starting with certain BOMs.
+            # Put a harmless byte before the data and skip it at compile time.
+            # Keep the original blob (and its checksum) unchanged.
+            embed_filename = blob_filename + ".embed"
+            putBinaryFileContents(filename=embed_filename, contents=b"N")
+            appendFileToFile(source_path=blob_filename, dest_path=embed_filename)
+            embed_offset = " clang::offset(1)"
+        else:
+            embed_filename = blob_filename
+            embed_offset = ""
+
+        blob_checksum = getFileContentsHash(blob_filename)
+    else:
+        blob_checksum = None
+
     blob_basename = os.path.basename(blob_filename)
     assert blob_basename.endswith(".bin"), blob_basename
     constants_generated_filename = getNormalizedPathJoin(
@@ -1169,8 +1201,13 @@ unsigned char %s_data[] =
                 # containing it, and not the current working directory, so
                 # the blob must be referenced relative to the generated file.
                 output.write(
-                    '#embed "%s"\n'
-                    % getPathWithForwardSlashes(relpath(blob_filename, env.source_dir))
+                    '#embed "%s"%s\n'
+                    % (
+                        getPathWithForwardSlashes(
+                            relpath(embed_filename, env.source_dir)
+                        ),
+                        embed_offset,
+                    )
                 )
             else:
                 with open(blob_filename, "rb") as f:
