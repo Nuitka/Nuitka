@@ -1696,7 +1696,7 @@ int Nuitka_BuiltinModule_SetAttr(PyObject *self, PyObject *name, PyObject *value
     CHECK_OBJECT(name);
 
     // This is used for "del" as well.
-    assert(value == NULL || Py_REFCNT(value) > 0);
+    CHECK_OBJECT_X(value);
 
     // only checks the builtins that we can refresh at this time, if we have
     // many value to check maybe need create a dict first.

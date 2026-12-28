@@ -50,7 +50,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *CALL_FUNCTION(PyThreadState *tstate, PyObj
 
     CHECK_OBJECT(function_object);
     CHECK_OBJECT(positional_args);
-    assert(named_args == NULL || Py_REFCNT(named_args) > 0);
+    CHECK_OBJECT_X(named_args);
 
     ternaryfunc call_slot = Py_TYPE(function_object)->tp_call;
 

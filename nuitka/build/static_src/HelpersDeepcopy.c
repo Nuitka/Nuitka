@@ -561,7 +561,7 @@ static void CHECK_OBJECT_TYPE_NAMED(char const *name, PyObject *value) {
         abortCorruptNamedObject(type_name, "NULL");
     }
 
-    if (Py_REFCNT((PyObject *)type) <= 0) {
+    if (!Nuitka_CheckObjectRefcnt((PyObject *)type)) {
         abortCorruptNamedRefcount(type_name, (PyObject *)type);
     }
 }
@@ -571,7 +571,7 @@ static void CHECK_OBJECT_DEEP_NAMED_RECURSIVE(char const *name, PyObject *value)
         abortCorruptNamedObject(name, "NULL");
     }
 
-    if (Py_REFCNT(value) <= 0) {
+    if (!Nuitka_CheckObjectRefcnt(value)) {
         abortCorruptNamedRefcount(name, value);
     }
 
