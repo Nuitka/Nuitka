@@ -360,7 +360,7 @@ The Tcl library dir. See comments for Tk library dir.""",
                         )
                     )
         elif not isWin32Windows():
-            candidate_dirs.extend(("/usr/lib64", "/usr/lib"))
+            candidate_dirs.extend(("/usr/lib64", "/usr/lib", "/usr/local/lib"))
 
         seen_dirs = set()
         for candidate_dir in candidate_dirs:
