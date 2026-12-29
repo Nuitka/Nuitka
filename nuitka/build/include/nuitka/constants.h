@@ -131,6 +131,15 @@ extern PyObject **global_constants;
 #define const_str_plain_ModuleInfo global_constants[0]
 #define const_str_plain_get_importer global_constants[0]
 #define const_str_plain_iter_importer_modules global_constants[0]
+#define const_str_plain__normalized_name global_constants[0]
+#define const_str_plain_entry_points global_constants[0]
+#define const_str_plain_find_distributions global_constants[0]
+#define const_str_plain_DistributionFinder global_constants[0]
+#define const_str_plain_Context global_constants[0]
+#define const_str_plain_SelectableGroups global_constants[0]
+#define const_str_plain_load global_constants[0]
+#define const_str_plain_EntryPoints global_constants[0]
+#define const_str_plain_select global_constants[0]
 // '.'
 #define const_str_dot global_constants[0]
 // '_'

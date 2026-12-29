@@ -6713,7 +6713,7 @@ static PyObject *_nuitka_loader_find_distributions(PyObject *self, PyObject *arg
         }
 
         if (include) {
-            PyObject *distribution = Nuitka_Distribution_New(tstate, distribution_name);
+            PyObject *distribution = Nuitka_Distribution_New(tstate, distribution_name, false);
 
             if (unlikely(distribution == NULL)) {
                 Py_DECREF(name);

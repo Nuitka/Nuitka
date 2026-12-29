@@ -153,6 +153,20 @@ def getConstantDefaultPopulation():
     # For the pkgutil.iter_modules replacement helper.
     result += ("ModuleInfo", "get_importer", "iter_importer_modules")
 
+    # For the importlib.metadata.entry_points replacement helper.
+    if python_version >= 0x3A0:
+        result += (
+            "_normalized_name",
+            "entry_points",
+            "find_distributions",
+            "DistributionFinder",
+            "Context",
+            "SelectableGroups",
+            "load",
+            "EntryPoints",
+            "select",
+        )
+
     # For meta path based loader, iter_modules and Python3 "__name__" to
     # "__package__" parsing
     result.append(".")

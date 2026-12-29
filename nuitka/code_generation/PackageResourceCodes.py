@@ -21,10 +21,13 @@ from .CodeHelpers import (
 from .ConstantCodes import addDistributionMetadataValue
 from .DictCodes import getDictionaryCreationCode
 from .ImportCodes import getImportModuleNameHardCode
+from .LineNumberCodes import emitLineNumberUpdateCode
 from .PythonAPICodes import (
+    CArg,
     ConstantArg,
     OptionalArg,
     generateCAPIObjectCode,
+    getCAPIObjectCode,
     makeArgDescFromExpression,
 )
 from .TupleCodes import getTupleCreationCode
@@ -140,31 +143,34 @@ def generatePkgResourcesDistributionValueCode(to_name, expression, emit, context
 def generateImportlibMetadataEntryPointsSince310CallCode(
     to_name, expression, emit, context
 ):
-    with withObjectCodeTemporaryAssignment(
-        to_name, "entrypoints_value", expression, emit, context
-    ) as result_name:
-        entry_points_function_name = context.allocateTempName(
-            "importlib_metadata_entry_points_function", unique=True
-        )
+    context.setCurrentSourceCodeReference(expression.getCompatibleSourceReference())
 
-        getImportModuleNameHardCode(
-            to_name=entry_points_function_name,
-            module_name="importlib.metadata",
-            import_name="entry_points",
-            needs_check=False,
-            emit=emit,
-            context=context,
-        )
-
-        getCallCodeKwPairs(
-            to_name=result_name,
-            expression=expression,
+    if expression.subnode_params:
+        params_name = context.allocateTempName("entry_points_params")
+        getDictionaryCreationCode(
+            to_name=params_name,
             pairs=expression.subnode_params,
-            called_name=entry_points_function_name,
-            called_attribute_name=None,
             emit=emit,
             context=context,
         )
+        release_names = (params_name,)
+    else:
+        params_name = context.getConstantCode({})
+        release_names = ()
+
+    emitLineNumberUpdateCode(expression, emit, context)
+
+    getCAPIObjectCode(
+        to_name=to_name,
+        capi="Nuitka_ImportlibMetadata_EntryPoints",
+        arg_names=("tstate", params_name),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        ref_count=1,
+        release_names=release_names,
+        emit=emit,
+        context=context,
+    )
 
 
 def generateImportlibMetadataBackportEntryPointsCallCode(
@@ -211,7 +217,7 @@ def generateImportlibMetadataDistributionValueCode(to_name, expression, emit, co
         to_name=to_name,
         capi="Nuitka_Distribution_New",
         tstate=True,
-        arg_desc=(ConstantArg(original_name),),
+        arg_desc=(ConstantArg(original_name), CArg("true")),
         may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),

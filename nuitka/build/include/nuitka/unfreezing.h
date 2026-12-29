@@ -225,7 +225,12 @@ extern void getModuleNameWithPackageLoadedPrefix(char *buffer, size_t buffer_siz
 extern PyObject *Nuitka_Loader_New(struct Nuitka_MetaPathBasedLoaderEntry const *entry);
 
 // Create a distribution object from the given metadata.
-extern PyObject *Nuitka_Distribution_New(PyThreadState *tstate, PyObject *name);
+extern PyObject *Nuitka_Distribution_New(PyThreadState *tstate, PyObject *name, bool internal);
+
+#if PYTHON_VERSION >= 0x3a0
+// Runtime entry point enumeration for recognized calls in compiled code.
+extern PyObject *Nuitka_ImportlibMetadata_EntryPoints(PyThreadState *tstate, PyObject *params);
+#endif
 
 // Check if we provide a distribution object ourselves.
 extern bool Nuitka_DistributionNext(Py_ssize_t *pos, PyObject **distribution_name_ptr);
