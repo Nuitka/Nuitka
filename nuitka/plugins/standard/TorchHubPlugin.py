@@ -12,6 +12,7 @@ from nuitka.importing.Importing import locateModule
 from nuitka.importing.Recursion import recurseTo
 from nuitka.options.Options import isStandaloneMode
 from nuitka.plugins.PluginBase import NuitkaPluginBase
+from nuitka.PythonVersions import python_version
 from nuitka.tree.SourceHandling import readSourceCodeFromFilename
 from nuitka.utils.ModuleNames import ModuleName
 
@@ -385,14 +386,11 @@ def _resolveTorchHubDirectory(repo_spec):
 
     @staticmethod
     def _extractStringConstant(node):
-        constant_type = getattr(ast, "Constant", None)
-
-        if isinstance(node, ast.Str):
-            return node.s
-
-        if constant_type is not None and isinstance(node, constant_type):
-            if isinstance(node.value, basestring):
+        if python_version >= 0x380:
+            if isinstance(node, ast.Constant) and isinstance(node.value, basestring):
                 return node.value
+        elif isinstance(node, ast.Str):
+            return node.s
 
         return None
 
