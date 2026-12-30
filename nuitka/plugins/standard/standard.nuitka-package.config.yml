@@ -4640,7 +4640,7 @@
       change_function:
         '_overrides': "'(lambda method, *args, **kwargs: method)'"
 
-- module-name: 'paddle' # checksum: 1b5d195c
+- module-name: 'paddle' # checksum: 8805cd3a
   dlls:
     - from_filenames:
         relative_path: 'libs'
@@ -4650,6 +4650,79 @@
           - 'war'
           - 'common'
           - 'phi'
+    # Windows GPU wheels load these sibling NVIDIA packages dynamically.
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cublas/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cuda_nvrtc/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cuda_runtime/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cudnn/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cufft/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'curand/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cusolver/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cusparse/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'nvjitlink/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
 
 - module-name: 'paddle.base.core' # checksum: a81e13c9
   anti-bloat:
