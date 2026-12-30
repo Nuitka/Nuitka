@@ -903,9 +903,65 @@ static PyObject *getSysModulesEntryValue(PyThreadState *tstate, PyObject *sys_mo
     return NULL;
 }
 
+static struct Nuitka_MetaPathBasedLoaderEntry const *findInternalSysModulesRuntimeEntry(PyThreadState *tstate,
+                                                                                        PyObject *key) {
+    if (!Nuitka_String_CheckExact(key)) {
+        return NULL;
+    }
+
+    Py_ssize_t key_size;
+#if PYTHON_VERSION >= 0x300
+    char const *key_name = PyUnicode_AsUTF8AndSize(key, &key_size);
+
+    if (unlikely(key_name == NULL)) {
+        // A string containing lone surrogates cannot name a UTF-8 loader entry.
+        // Leave genuine failures such as MemoryError untouched.
+        _CHECK_AND_CLEAR_EXCEPTION_OCCURRED(tstate, PyExc_UnicodeEncodeError);
+        return NULL;
+    }
+#else
+    key_size = PyString_GET_SIZE(key);
+    char const *key_name = Nuitka_String_AsString_Unchecked(key);
+#endif
+
+    if (memchr(key_name, 0, (size_t)key_size) != NULL) {
+        return NULL;
+    }
+
+    for (int i = 0; i < loader_entry_count; i++) {
+        struct Nuitka_MetaPathBasedLoaderEntry const *candidate = loader_entries[i];
+
+        if ((candidate->flags & NUITKA_INTERNAL_MODULE_FLAG) == 0 ||
+            (candidate->flags & NUITKA_EXTENSION_MODULE_FLAG) != 0 || candidate->m_get_display_name == NULL ||
+            candidate->m_get_module_value == NULL) {
+            continue;
+        }
+
+        char const *name = candidate->m_get_display_name();
+
+        if (strlen(name) == (size_t)key_size && memcmp(name, key_name, (size_t)key_size) == 0) {
+            return candidate;
+        }
+
+        if (Nuitka_LoaderEntryCompareName(candidate, key_name)) {
+            return candidate;
+        }
+    }
+
+    return NULL;
+}
+
 PyObject *Nuitka_LookupSysModulesValue(PyThreadState *tstate, PyObject *sys_modules,
                                        struct Nuitka_MetaPathBasedLoaderEntry const *entry, PyObject *key) {
     checkSysModulesDict(sys_modules);
+
+    if (entry == NULL && PyDict_CheckExact(sys_modules)) {
+        entry = findInternalSysModulesRuntimeEntry(tstate, key);
+
+        if (HAS_ERROR_OCCURRED(tstate) != false) {
+            return NULL;
+        }
+    }
 
     if (entry == NULL) {
         if (PyDict_CheckExact(sys_modules)) {
