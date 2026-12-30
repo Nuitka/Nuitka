@@ -2632,6 +2632,25 @@
     - depends:
         - 'pygments.lexers.python'
 
+- module-name: 'itk' # checksum: a616470a
+  data-files:
+    - empty_dirs:
+        - 'Configuration'
+  implicit-imports:
+    - depends:
+        - 'itk.Configuration.*'
+      when: 'standalone'
+
+- module-name: 'itk.support.base' # checksum: c9f71c75
+  anti-bloat:
+    - description: 'enumerate compiled ITK configuration modules through their importer'
+      replacements_plain:
+        'files = os.listdir(candidate_config_path)': |-
+          import pkgutil
+              import itk.Configuration
+              files = [item.name + ".py" for item in pkgutil.iter_modules(itk.Configuration.__path__)]
+      when: 'standalone'
+
 - module-name: 'jaraco.text' # checksum: 6792b73d
   data-files:
     - patterns:
