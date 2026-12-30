@@ -25,8 +25,12 @@ def getSourceFilesIndexFilename(source_dir):
     return getNormalizedPathJoin(source_dir, "source_files_index.txt")
 
 
-def _getSourceDirFilenames(source_dir):
+def _getSourceDirFilenames(source_dir, include_objects):
     for full_filename, filename_base in listDir(source_dir):
+        if include_objects and hasFilenameExtension(filename_base, (".o", ".obj")):
+            yield filename_base
+            continue
+
         if not hasFilenameExtension(filename_base, (".c", ".cpp", ".h")):
             continue
 
@@ -61,7 +65,9 @@ def createSourceFilesIndex(source_dir):
         if sub_dirname == "plugins" and not os.path.exists(dirname):
             continue
 
-        for filename in _getSourceDirFilenames(dirname):
+        for filename in _getSourceDirFilenames(
+            dirname, include_objects=sub_dirname == "plugins"
+        ):
             if index_prefix is None:
                 index_filenames.append(filename)
             else:
@@ -213,6 +219,10 @@ def getSourceFilenamesFromIndex(env, source_dir):
             if header_dirname not in header_dirnames:
                 header_dirnames.append(header_dirname)
 
+            continue
+
+        if hasFilenameExtension(filename, (".o", ".obj")):
+            result.append(getNormalizedPathJoin(source_dir, filename))
             continue
 
         result.append(

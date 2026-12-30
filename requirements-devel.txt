@@ -1,5 +1,5 @@
 # This requirement is optional to use and for development purposes mainly.
-# spell-checker: ignore Pygments,pytest,pyyaml,rstcheck,tqdm
+# spell-checker: ignore Pygments,pytest,rstcheck,tqdm
 
 
 # Make testing more reliable on Python2 with timeout features added.
@@ -31,12 +31,6 @@ pytest; python_version == '2.7' or python_version >= '3.4'
 
 # Onefile compression - on Python 3.14+ the stdlib 'compression.zstd' is used instead of 'zstandard'
 zstandard >= 0.15; python_version >= '3.5' and python_version < '3.14'
-
-# Plugins need that
-pyyaml == 6.0.1; python_version >= '3.6'
-# Python3.5 was dropped sooner than Python2.
-pyyaml == 5.3.1; python_version == '3.5'
-pyyaml == 5.4.1; python_version == '2.7'
 
 # Packaging
 wheel

@@ -10,17 +10,34 @@ allow to easily make checks on them.
 
 import fnmatch
 import os
+import re
 
+from nuitka.__past__ import basestring, unicode
 from nuitka.containers.Namedtuples import makeNamedtupleClass
 
 from .CStrings import encodePythonStringToC
 from .Hashing import getStringHash
+
+_absolute_module_name_re = re.compile(r"\A[^\s/\\*+.]+(\.[^\s/\\*+.]+)*\Z")
 
 
 def checkModuleName(value):
     return ".." not in str(value) and not (
         str(value).endswith(".") or str(value) == "."
     )
+
+
+def checkAbsoluteModuleName(value):
+    if not isinstance(value, basestring):
+        return False
+
+    if str is not unicode and type(value) is unicode:
+        try:
+            value = str(value)
+        except UnicodeEncodeError:
+            return False
+
+    return _absolute_module_name_re.match(value) is not None
 
 
 # Trigger names for shared use.

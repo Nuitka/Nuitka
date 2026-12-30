@@ -253,12 +253,16 @@ class NuitkaPluginDllFiles(NuitkaYamlPluginBase):
         setup_codes = dll_config.get("setup_code")
         filename_code = dll_config.get("filename_code")
 
-        filename = self.queryRuntimeInformationMultiple(
+        query_result = self.queryRuntimeInformationMultiple(
             "%s_%s" % (full_name.asString(), count),
             setup_codes=setup_codes,
             values=(("filename", filename_code),),
-        ).filename
+        )
 
+        if query_result is None:
+            return
+
+        filename = query_result.filename
         if not filename:
             self.warning(
                 """\

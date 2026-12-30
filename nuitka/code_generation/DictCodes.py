@@ -15,19 +15,30 @@ from .CodeHelpers import (
     generateChildExpressionCode,
     generateChildExpressionsCode,
     generateExpressionCode,
+    promoteBorrowedValue,
+    promoteBorrowedValueForControlFlowEscape,
     withBorrowedValueScope,
     withCleanupFinally,
     withObjectCodeTemporaryAssignment,
+    withSubCollector,
 )
+from .DeferredReleaseCodes import checkDeferredReleaseUse
 from .ErrorCodes import (
     getErrorExitBoolCode,
     getErrorExitCode,
+    getErrorExitReleaseCode,
     getReleaseCode,
     getReleaseCodes,
 )
+from .LabelCodes import getGotoCode, getLabelCode
 from .PythonAPICodes import (
+    generateCAPIBoolCode,
+    generateCAPIErrorCode,
     generateCAPIObjectCode,
     generateCAPIObjectCode0,
+    getCAPIBoolCode,
+    getCAPIErrorCode,
+    getCAPIObjectCode,
     makeArgDescFromExpression,
 )
 
@@ -69,19 +80,21 @@ def _generateBuiltinDictValueCode(to_name, expression, emit, context):
         dict_name = None
 
     if seq_name is not None:
-        emit(
-            "%s = TO_DICT(tstate, %s, %s);"
-            % (to_name, seq_name, "NULL" if dict_name is None else dict_name)
-        )
-
-        getErrorExitCode(
-            check_name=to_name,
+        getCAPIObjectCode(
+            to_name=to_name,
+            capi="TO_DICT",
+            arg_names=(
+                "tstate",
+                seq_name,
+                "NULL" if dict_name is None else dict_name,
+            ),
+            may_raise=expression.mayRaiseExceptionOperation(),
+            conversion_check=False,
+            ref_count=1,
             release_names=(seq_name, dict_name),
             emit=emit,
             context=context,
         )
-
-        context.addCleanupTempName(to_name)
 
 
 def generateBuiltinDictCode(to_name, expression, emit, context):
@@ -94,25 +107,23 @@ def generateBuiltinDictCode(to_name, expression, emit, context):
 
 
 def generateBuiltinFrozendictCode(to_name, expression, emit, context):
-    with withObjectCodeTemporaryAssignment(
-        to_name, "frozendict_value", expression, emit, context
-    ) as value_name:
-        dict_name = context.allocateTempName("frozendict_dict")
+    dict_name = context.allocateTempName("frozendict_dict")
 
-        _generateBuiltinDictValueCode(
-            to_name=dict_name, expression=expression, emit=emit, context=context
-        )
+    _generateBuiltinDictValueCode(
+        to_name=dict_name, expression=expression, emit=emit, context=context
+    )
 
-        emit("%s = PyFrozenDict_New(%s);" % (value_name, dict_name))
-
-        getErrorExitCode(
-            check_name=value_name,
-            release_names=(dict_name,),
-            emit=emit,
-            context=context,
-        )
-
-        context.addCleanupTempName(value_name)
+    getCAPIObjectCode(
+        to_name=to_name,
+        capi="PyFrozenDict_New",
+        arg_names=(dict_name,),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        ref_count=1,
+        release_names=(dict_name,),
+        emit=emit,
+        context=context,
+    )
 
 
 def generateDictionaryCreationCode(to_name, expression, emit, context):
@@ -147,17 +158,242 @@ def getDictionaryCreationCode(to_name, pairs, emit, context):
         )
 
 
+def _getDictSetItemName(value_needs_release):
+    if value_needs_release:
+        return (
+            "DICT_SET_ITEM_UNTRACKED1" if python_version >= 0x3E0 else "DICT_SET_ITEM1"
+        )
+
+    return "DICT_SET_ITEM_UNTRACKED" if python_version >= 0x3E0 else "DICT_SET_ITEM"
+
+
+def _emitDictSetItemCode(
+    to_name,
+    dict_key_name,
+    dict_value_name,
+    key_needs_release,
+    value_needs_release,
+    needs_check,
+    emit,
+    context,
+):
+    set_item_name = _getDictSetItemName(value_needs_release)
+
+    infallible = not needs_check
+    res_name = None
+
+    if infallible:
+        emit(
+            "%s_INFALLIBLE(tstate, %s, %s, %s);"
+            % (set_item_name, to_name, dict_key_name, dict_value_name)
+        )
+    else:
+        res_name = context.getBoolResName()
+
+        emit(
+            "%s = %s(tstate, %s, %s, %s);"
+            % (res_name, set_item_name, to_name, dict_key_name, dict_value_name)
+        )
+
+    if key_needs_release:
+        emit("Py_DECREF(%s);" % dict_key_name)
+
+    context.unregisterBorrowedValue(dict_key_name)
+    context.unregisterBorrowedValue(dict_value_name)
+
+    if not infallible:
+        getErrorExitBoolCode(
+            condition="%s == false" % res_name,
+            needs_check=needs_check,
+            emit=emit,
+            context=context,
+        )
+
+
+def _emitDictSetItemFromArrayCode(
+    to_name, dict_items_name, pair_index, needs_check, emit, context
+):
+    set_item_name = _getDictSetItemName(value_needs_release=False)
+
+    key_code = "%s[%d]" % (dict_items_name, pair_index * 2)
+    value_code = "%s[%d]" % (dict_items_name, pair_index * 2 + 1)
+
+    if not needs_check:
+        emit(
+            "%s_INFALLIBLE(tstate, %s, %s, %s);"
+            % (set_item_name, to_name, key_code, value_code)
+        )
+    else:
+        res_name = context.getBoolResName()
+
+        emit(
+            "%s = %s(tstate, %s, %s, %s);"
+            % (res_name, set_item_name, to_name, key_code, value_code)
+        )
+
+        getErrorExitBoolCode(
+            condition="%s == false" % res_name,
+            needs_check=needs_check,
+            emit=emit,
+            context=context,
+        )
+
+
+def _getDictItemsReleaseCode(dict_items_name, item_count, use_xdecref, emit):
+    emit(
+        "Nuitka_ObjectArray_%s(%s, %d);"
+        % ("XDECREF" if use_xdecref else "DECREF", dict_items_name, item_count)
+    )
+
+
+def _generateStagedDictionaryItemsCode(dict_items_name, pairs, emit, context):
+    dict_element_name = context.allocateTempName("dict_element")
+
+    for count, pair in enumerate(pairs):
+        for index, expression in (
+            (count * 2, pair.getKeyNode()),
+            (count * 2 + 1, pair.getValueNode()),
+        ):
+            generateExpressionCode(
+                to_name=dict_element_name,
+                expression=expression,
+                emit=emit,
+                context=context,
+            )
+
+            checkDeferredReleaseUse(
+                usage="dict",
+                tmp_name=dict_element_name,
+                context=context,
+                detail=expression.getSourceReference().getAsString(),
+            )
+
+            if context.needsCleanup(dict_element_name):
+                context.removeCleanupTempName(dict_element_name)
+                emit(
+                    "Nuitka_ObjectArray_SET_ITEM(%s, %d, %s);"
+                    % (dict_items_name, index, dict_element_name)
+                )
+            else:
+                emit(
+                    "Nuitka_ObjectArray_SET_ITEM0(%s, %d, %s);"
+                    % (dict_items_name, index, dict_element_name)
+                )
+
+            context.unregisterBorrowedValue(dict_element_name)
+
+
+def _getStagedDictionaryCreationCode(to_name, pairs, is_hashable_key, emit, context):
+    assert not context.needsCleanup(to_name)
+
+    needs_exception_exit = not all(is_hashable_key) or any(
+        pair.mayRaiseException(BaseException) for pair in pairs
+    )
+
+    if needs_exception_exit:
+        exception_target = context.allocateLabel("dict_build_exception")
+        outer_exception_target = context.allocateLabel("dict_build_exception_pass")
+        old_exception_target = context.setExceptionEscape(exception_target)
+
+    with withSubCollector(emit, context) as staged_emit:
+        dict_items_name = context.allocateTempName(
+            "dict_items", type_name="PyObject *[%d]" % (len(pairs) * 2)
+        )
+
+        if needs_exception_exit:
+            staged_emit(
+                "memset(%s, 0, sizeof(%s));" % (dict_items_name, dict_items_name)
+            )
+            staged_emit("%s = NULL;" % to_name)
+
+        _generateStagedDictionaryItemsCode(
+            dict_items_name=dict_items_name,
+            pairs=pairs,
+            emit=staged_emit,
+            context=context,
+        )
+
+        staged_emit("%s = MAKE_DICT_PRESIZED(tstate, %d);" % (to_name, len(pairs)))
+
+        for count in range(len(pairs)):
+            _emitDictSetItemFromArrayCode(
+                to_name=to_name,
+                dict_items_name=dict_items_name,
+                pair_index=count,
+                needs_check=not is_hashable_key[count],
+                emit=staged_emit,
+                context=context,
+            )
+
+        _getDictItemsReleaseCode(
+            dict_items_name=dict_items_name,
+            item_count=len(pairs) * 2,
+            use_xdecref=False,
+            emit=staged_emit,
+        )
+
+        if needs_exception_exit:
+            staged_emit("// Exception handling pass through code for dict_build:")
+            staged_emit("if (0) {")
+            getLabelCode(exception_target, staged_emit)
+            staged_emit("Py_XDECREF(%s);" % to_name)
+            staged_emit("%s = NULL;" % to_name)
+            _getDictItemsReleaseCode(
+                dict_items_name=dict_items_name,
+                item_count=len(pairs) * 2,
+                use_xdecref=True,
+                emit=staged_emit,
+            )
+            getGotoCode(outer_exception_target, staged_emit)
+            staged_emit("}")
+
+    if needs_exception_exit:
+        context.setExceptionEscape(old_exception_target)
+
+        emit("// Exception handling pass through code for dict_build:")
+        emit("if (0) {")
+        getLabelCode(outer_exception_target, emit)
+
+        release_code = getErrorExitReleaseCode(context)
+        if release_code:
+            emit(release_code)
+
+        getGotoCode(old_exception_target, emit)
+        emit("}")
+
+    context.addCleanupTempName(to_name)
+
+
 def _getDictionaryCreationCode(to_name, pairs, emit, context):
-    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+    # pylint: disable=too-many-locals
 
     pairs_count = len(pairs)
     assert pairs_count > 0
 
+    is_hashable_key = [pair.isKeyKnownToBeHashable() for pair in pairs]
+
+    # Since Python 3.5, dict displays evaluate all keys and values before
+    # hashing/inserting any keys into the dictionary.
+    if (
+        python_version >= 0x350
+        and pairs_count > 1
+        and any(
+            pair.mayKeyHaveHashSideEffects() or not pair.isKeyCompileTimeConstant()
+            for pair in pairs[:-1]
+        )
+    ):
+        _getStagedDictionaryCreationCode(
+            to_name=to_name,
+            pairs=pairs,
+            is_hashable_key=is_hashable_key,
+            emit=emit,
+            context=context,
+        )
+        return
+
     # Unique per dictionary, they might be nested, but used for all of them.
     dict_key_name = context.allocateTempName("dict_key")
     dict_value_name = context.allocateTempName("dict_value")
-
-    is_hashable_key = [pair.isKeyKnownToBeHashable() for pair in pairs]
 
     if all(is_hashable_key):
         for pair in pairs[1:]:
@@ -170,33 +406,76 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
         needs_exception_exit = True
 
     def generateValueCode(dict_value_name, pair):
+        value_node = pair.getValueNode()
+
         generateExpressionCode(
             to_name=dict_value_name,
-            expression=pair.getValueNode(),
+            expression=value_node,
             emit=emit,
             context=context,
+        )
+
+        checkDeferredReleaseUse(
+            usage="dict",
+            tmp_name=dict_value_name,
+            context=context,
+            detail=value_node.getSourceReference().getAsString(),
         )
 
     # TODO: There must be a way to avoid using a node like getKeyNode does, to
     # create the pair creation code, maybe this kind of virtual constants can
     # be asked, but then this code should be shared.
     def generateKeyCode(dict_key_name, pair):
+        key_node = pair.getKeyNode()
+
         generateExpressionCode(
             to_name=dict_key_name,
-            expression=pair.getKeyNode(),
+            expression=key_node,
             emit=emit,
             context=context,
         )
 
-    def generatePairCode(pair):
+        checkDeferredReleaseUse(
+            usage="dict",
+            tmp_name=dict_key_name,
+            context=context,
+            detail=key_node.getSourceReference().getAsString(),
+        )
+
+    def generatePairCode(pair, key_may_escape):
         # Strange as it is, CPython 3.5 and before evaluated the key/value pairs
         # strictly in order, but for each pair, the value first.
         if python_version < 0x350:
             generateValueCode(dict_value_name, pair)
+            promoteBorrowedValue(
+                value_name=dict_value_name,
+                later_expressions=(pair.getKeyNode(),),
+                emit=emit,
+                context=context,
+            )
             generateKeyCode(dict_key_name, pair)
         else:
             generateKeyCode(dict_key_name, pair)
+            promoteBorrowedValue(
+                value_name=dict_key_name,
+                later_expressions=(pair.getValueNode(),),
+                emit=emit,
+                context=context,
+            )
             generateValueCode(dict_value_name, pair)
+
+        if (
+            key_may_escape
+            or pair.mayKeyHaveHashSideEffects()
+            or (pairs_count > 1 and not pair.isKeyCompileTimeConstant())
+        ):
+            key_may_escape = True
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=dict_key_name, emit=emit, context=context
+            )
+            promoteBorrowedValueForControlFlowEscape(
+                value_name=dict_value_name, emit=emit, context=context
+            )
 
         key_needs_release = context.needsCleanup(dict_key_name)
         if key_needs_release:
@@ -206,9 +485,11 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
         if value_needs_release:
             context.removeCleanupTempName(dict_value_name)
 
-        return key_needs_release, value_needs_release
+        return key_needs_release, value_needs_release, key_may_escape
 
-    key_needs_release, value_needs_release = generatePairCode(pairs[0])
+    key_needs_release, value_needs_release, key_may_escape = generatePairCode(
+        pairs[0], False
+    )
 
     if python_version >= 0x3B0 and _hasOnlyUnicodeKeys(pairs):
         emit("%s = MAKE_DICT_PRESIZED_UNICODE(tstate, %d);" % (to_name, pairs_count))
@@ -222,50 +503,20 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
 
         for count, pair in enumerate(pairs):
             if count > 0:
-                key_needs_release, value_needs_release = generatePairCode(pair)
-
-            needs_check = not is_hashable_key[count]
-
-            if value_needs_release:
-                if python_version >= 0x3E0:
-                    set_item_name = "DICT_SET_ITEM_UNTRACKED1"
-                else:
-                    set_item_name = "DICT_SET_ITEM1"
-            else:
-                if python_version >= 0x3E0:
-                    set_item_name = "DICT_SET_ITEM_UNTRACKED"
-                else:
-                    set_item_name = "DICT_SET_ITEM"
-
-            infallible = not needs_check
-            res_name = None
-
-            if infallible:
-                emit(
-                    "%s_INFALLIBLE(tstate, %s, %s, %s);"
-                    % (set_item_name, to_name, dict_key_name, dict_value_name)
-                )
-            else:
-                res_name = context.getBoolResName()
-
-                emit(
-                    "%s = %s(tstate, %s, %s, %s);"
-                    % (res_name, set_item_name, to_name, dict_key_name, dict_value_name)
+                key_needs_release, value_needs_release, key_may_escape = (
+                    generatePairCode(pair, key_may_escape)
                 )
 
-            if key_needs_release:
-                emit("Py_DECREF(%s);" % dict_key_name)
-
-            context.unregisterBorrowedValue(dict_key_name)
-            context.unregisterBorrowedValue(dict_value_name)
-
-            if not infallible:
-                getErrorExitBoolCode(
-                    condition="%s == false" % res_name,
-                    needs_check=needs_check,
-                    emit=emit,
-                    context=context,
-                )
+            _emitDictSetItemCode(
+                to_name=to_name,
+                dict_key_name=dict_key_name,
+                dict_value_name=dict_value_name,
+                key_needs_release=key_needs_release,
+                value_needs_release=value_needs_release,
+                needs_check=not is_hashable_key[count],
+                emit=emit,
+                context=context,
+            )
 
 
 def generateDictOperationUpdateCode(statement, emit, context):
@@ -273,6 +524,12 @@ def generateDictOperationUpdateCode(statement, emit, context):
     generateExpressionCode(
         to_name=value_arg_name,
         expression=statement.subnode_value,
+        emit=emit,
+        context=context,
+    )
+    promoteBorrowedValue(
+        value_name=value_arg_name,
+        later_expressions=(statement.subnode_dict_arg,),
         emit=emit,
         context=context,
     )
@@ -286,45 +543,30 @@ def generateDictOperationUpdateCode(statement, emit, context):
     )
 
     with context.withCurrentSourceCodeReference(statement.getSourceReference()):
-        res_name = context.getIntResName()
-
         emit("assert(PyDict_Check(%s));" % dict_arg_name)
-        emit(
-            "%s = DICT_UNPACK_FROM(tstate, %s, %s);"
-            % (res_name, dict_arg_name, value_arg_name)
-        )
-
-        getErrorExitBoolCode(
-            condition="%s != 0" % res_name,
+        getCAPIErrorCode(
+            capi="DICT_UNPACK_FROM",
+            arg_names=("tstate", dict_arg_name, value_arg_name),
+            may_raise=statement.mayRaiseExceptionOperation(),
             release_names=(dict_arg_name, value_arg_name),
-            needs_check=statement.mayRaiseException(BaseException),
+            res_type="int_nonzero",
             emit=emit,
             context=context,
         )
 
 
 def generateDictOperationItemCode(to_name, expression, emit, context):
-    dict_name, key_name = generateChildExpressionsCode(
-        expression=expression, emit=emit, context=context
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi="DICT_GET_ITEM_WITH_ERROR",
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
     )
-
-    with withObjectCodeTemporaryAssignment(
-        to_name, "dict_value", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = DICT_GET_ITEM_WITH_ERROR(tstate, %s, %s);"
-            % (value_name, dict_name, key_name)
-        )
-
-        getErrorExitCode(
-            check_name=value_name,
-            release_names=(dict_name, key_name),
-            needs_check=expression.mayRaiseException(BaseException),
-            emit=emit,
-            context=context,
-        )
-
-        context.addCleanupTempName(value_name)
 
 
 def generateDictOperationGet2Code(to_name, expression, emit, context):
@@ -419,7 +661,7 @@ def generateDictOperationSetdefault2Code(to_name, expression, emit, context):
         capi="DICT_SETDEFAULT2",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=not expression.known_hashable_key,
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -433,7 +675,7 @@ def generateDictOperationSetdefault3Code(to_name, expression, emit, context):
         capi="DICT_SETDEFAULT3",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=not expression.known_hashable_key,
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -447,7 +689,7 @@ def generateDictOperationPop2Code(to_name, expression, emit, context):
         capi="DICT_POP2",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=expression.mayRaiseException(BaseException),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -461,7 +703,7 @@ def generateDictOperationPop3Code(to_name, expression, emit, context):
         capi="DICT_POP3",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=not expression.known_hashable_key,
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -475,7 +717,7 @@ def generateDictOperationPopitemCode(to_name, expression, emit, context):
         capi="DICT_POPITEM",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=expression.mayRaiseException(BaseException),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -535,7 +777,7 @@ if (%(res_name)s == 1) {
     getErrorExitBoolCode(
         condition="%s != 0" % res_name,
         release_names=release_names,
-        needs_check=expression.mayRaiseException(BaseException),
+        needs_check=expression.mayRaiseExceptionOperation(),
         emit=emit,
         context=context,
     )
@@ -631,13 +873,59 @@ def generateDictOperationUpdate3Code(to_name, expression, emit, context):
     assignConstantNoneResult(to_name, emit, context)
 
 
+def generateMappingKeysIteratorCode(to_name, expression, emit, context):
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi=(
+            "DICT_MAPPING_KEYS_ITERATOR_315"
+            if expression.isExpressionMappingKeysIteratorSince315()
+            else "DICT_MAPPING_KEYS_ITERATOR"
+        ),
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
+def generateDictCheckBuiltinIterationCode(to_name, expression, emit, context):
+    generateCAPIBoolCode(
+        to_name=to_name,
+        capi="DICT_CHECK_BUILTIN_ITERATION",
+        tstate=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        res_type="bool",
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
+def generateDictSubclassCopyCode(to_name, expression, emit, context):
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi="DICT_SUBCLASS_COPY",
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
+
+
 def generateDictOperationCopyCode(to_name, expression, emit, context):
     generateCAPIObjectCode(
         to_name=to_name,
         capi="DICT_COPY",
         tstate=True,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -650,8 +938,8 @@ def generateDictOperationClearCode(to_name, expression, emit, context):
         to_name=None,
         capi="DICT_CLEAR",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -666,8 +954,8 @@ def generateDictOperationItemsCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_ITEMS",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -680,8 +968,8 @@ def generateDictOperationIteritemsCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_ITERITEMS",
         tstate=True,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=expression.mayRaiseException(BaseException),
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -694,8 +982,8 @@ def generateDictOperationViewitemsCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_VIEWITEMS",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -708,8 +996,8 @@ def generateDictOperationKeysCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_KEYS",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -722,8 +1010,8 @@ def generateDictOperationIterkeysCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_ITERKEYS",
         tstate=True,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -736,8 +1024,8 @@ def generateDictOperationViewkeysCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_VIEWKEYS",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -750,8 +1038,8 @@ def generateDictOperationValuesCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_VALUES",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -809,8 +1097,8 @@ def generateDictOperationItervaluesCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_ITERVALUES",
         tstate=True,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -823,8 +1111,8 @@ def generateDictOperationViewvaluesCode(to_name, expression, emit, context):
         to_name=to_name,
         capi="DICT_VIEWVALUES",
         tstate=False,
-        arg_desc=(("dict_arg", expression.subnode_dict_arg),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,
@@ -833,39 +1121,24 @@ def generateDictOperationViewvaluesCode(to_name, expression, emit, context):
 
 
 def generateDictOperationInCode(to_name, expression, emit, context):
-    inverted = expression.isExpressionDictOperationNotIn()
-
-    dict_name, key_name = generateChildExpressionsCode(
-        expression=expression, emit=emit, context=context
-    )
-
-    # Reverse child order.
     if expression.isExpressionDictOperationHaskey():
-        dict_name, key_name = key_name, dict_name
-
-    res_name = context.getIntResName()
-
-    emit(
-        "%s = DICT_HAS_ITEM(tstate, %s, %s);"
-        % (
-            res_name,
-            key_name,
-            dict_name,
+        dict_name, key_name = generateChildExpressionsCode(
+            expression=expression, emit=emit, context=context
         )
-    )
+    else:
+        key_name, dict_name = generateChildExpressionsCode(
+            expression=expression, emit=emit, context=context
+        )
 
-    getErrorExitBoolCode(
-        condition="%s == -1" % res_name,
+    getCAPIBoolCode(
+        to_name=to_name,
+        capi="DICT_HAS_ITEM",
+        arg_names=("tstate", dict_name, key_name),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        inverted=expression.isExpressionDictOperationNotIn(),
         release_names=(dict_name, key_name),
-        needs_check=expression.known_hashable_key is not True,
         emit=emit,
         context=context,
-    )
-
-    to_name.getCType().emitAssignmentCodeFromBoolCondition(
-        to_name=to_name,
-        condition="%s %s 0" % (res_name, "==" if inverted else "!="),
-        emit=emit,
     )
 
 
@@ -877,11 +1150,23 @@ def generateDictOperationSetCode(statement, emit, context):
         emit=emit,
         context=context,
     )
+    promoteBorrowedValue(
+        value_name=value_arg_name,
+        later_expressions=(statement.subnode_dict_arg, statement.subnode_key),
+        emit=emit,
+        context=context,
+    )
 
     dict_arg_name = context.allocateTempName("dictset_dict", unique=True)
     generateExpressionCode(
         to_name=dict_arg_name,
         expression=statement.subnode_dict_arg,
+        emit=emit,
+        context=context,
+    )
+    promoteBorrowedValue(
+        value_name=dict_arg_name,
+        later_expressions=(statement.subnode_key,),
         emit=emit,
         context=context,
     )
@@ -905,18 +1190,13 @@ DICT_SET_ITEM_INFALLIBLE(tstate, %s, %s, %s);
             (value_arg_name, dict_arg_name, key_arg_name), emit=emit, context=context
         )
     else:
-        res_name = context.getBoolResName()
-
-        emit("""\
-assert(PyDict_CheckExact(%s));
-%s = DICT_SET_ITEM(tstate, %s, %s, %s);
-""" % (dict_arg_name, res_name, dict_arg_name, key_arg_name, value_arg_name))
-
-        getErrorExitBoolCode(
-            condition="%s == false" % res_name,
+        emit("assert(PyDict_CheckExact(%s));" % dict_arg_name)
+        getCAPIErrorCode(
+            capi="DICT_SET_ITEM",
+            arg_names=("tstate", dict_arg_name, key_arg_name, value_arg_name),
+            may_raise=True,
             release_names=(value_arg_name, dict_arg_name, key_arg_name),
             emit=emit,
-            needs_check=True,
             context=context,
         )
 
@@ -929,11 +1209,23 @@ def generateDictOperationSetCodeKeyValue(statement, emit, context):
         emit=emit,
         context=context,
     )
+    promoteBorrowedValue(
+        value_name=key_arg_name,
+        later_expressions=(statement.subnode_value, statement.subnode_dict_arg),
+        emit=emit,
+        context=context,
+    )
 
     value_arg_name = context.allocateTempName("dictset38_value")
     generateExpressionCode(
         to_name=value_arg_name,
         expression=statement.subnode_value,
+        emit=emit,
+        context=context,
+    )
+    promoteBorrowedValue(
+        value_name=value_arg_name,
+        later_expressions=(statement.subnode_dict_arg,),
         emit=emit,
         context=context,
     )
@@ -958,58 +1250,31 @@ DICT_SET_ITEM_INFALLIBLE(tstate, %s, %s, %s);
             (value_arg_name, dict_arg_name, key_arg_name), emit=emit, context=context
         )
     else:
-        res_name = context.getBoolResName()
-
-        emit("""\
-assert(PyDict_CheckExact(%s));
-%s = DICT_SET_ITEM(tstate, %s, %s, %s);
-""" % (dict_arg_name, res_name, dict_arg_name, key_arg_name, value_arg_name))
-
-        getErrorExitBoolCode(
-            condition="%s == false" % res_name,
+        emit("assert(PyDict_CheckExact(%s));" % dict_arg_name)
+        getCAPIErrorCode(
+            capi="DICT_SET_ITEM",
+            arg_names=("tstate", dict_arg_name, key_arg_name, value_arg_name),
+            may_raise=True,
             release_names=(value_arg_name, dict_arg_name, key_arg_name),
             emit=emit,
-            needs_check=True,
             context=context,
         )
 
 
 def generateDictOperationRemoveCode(statement, emit, context):
-    dict_arg_name = context.allocateTempName("dictdel_dict", unique=True)
-    generateExpressionCode(
-        to_name=dict_arg_name,
-        expression=statement.subnode_dict_arg,
+    generateCAPIErrorCode(
+        capi="DICT_REMOVE_ITEM",
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(statement),
+        may_raise=statement.mayRaiseExceptionOperation(),
+        source_ref=(
+            statement.subnode_key.getSourceReference()
+            if states.is_full_compat
+            else statement.getSourceReference()
+        ),
         emit=emit,
         context=context,
     )
-
-    key_arg_name = context.allocateTempName("dictdel_key", unique=True)
-    generateExpressionCode(
-        to_name=key_arg_name,
-        expression=statement.subnode_key,
-        emit=emit,
-        context=context,
-    )
-
-    with context.withCurrentSourceCodeReference(
-        statement.subnode_key.getSourceReference()
-        if states.is_full_compat
-        else statement.getSourceReference()
-    ):
-        res_name = context.getBoolResName()
-
-        emit(
-            "%s = DICT_REMOVE_ITEM(tstate, %s, %s);"
-            % (res_name, dict_arg_name, key_arg_name)
-        )
-
-        getErrorExitBoolCode(
-            condition="%s == false" % res_name,
-            release_names=(dict_arg_name, key_arg_name),
-            needs_check=statement.mayRaiseException(BaseException),
-            emit=emit,
-            context=context,
-        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

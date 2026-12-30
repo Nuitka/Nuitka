@@ -3,7 +3,7 @@
 
 """Function attribute nodes for dynamic '__qualname__' and callable error strings."""
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionFunctionErrorStrMixin
 from .ExpressionBases import CompileTimeConstantExpressionBase, ExpressionBase
 from .NodeBases import SideEffectsFromChildrenMixin
 from .NodeMakingHelpers import makeConstantReplacementNode
@@ -56,7 +56,9 @@ class ExpressionFunctionQualnameRef(CompileTimeConstantExpressionBase):
 
 
 class ExpressionFunctionErrorStr(
-    SideEffectsFromChildrenMixin, ChildHavingValueMixin, ExpressionBase
+    SideEffectsFromChildrenMixin,
+    ChildrenExpressionFunctionErrorStrMixin,
+    ExpressionBase,
 ):
     """Node for C-API '_PyObject_FunctionStr' value of a callable.
 
@@ -70,9 +72,13 @@ class ExpressionFunctionErrorStr(
     named_children = ("value",)
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionFunctionErrorStrMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseException(exception_type)

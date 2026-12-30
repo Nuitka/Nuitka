@@ -10,7 +10,7 @@ know how to handle these.
 import os
 import sys
 
-from nuitka.Constants import TargetVersionInfo, isConstant
+from nuitka.Constants import TargetVersionInfo
 from nuitka.nodes.BuiltinOpenNodes import makeBuiltinOpenRefNode
 from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantSysVersionInfoRef,
@@ -20,7 +20,6 @@ from nuitka.nodes.HardImportNodes import getHardImportNodeClasses
 from nuitka.nodes.SysModulesNodes import makeExpressionSysModulesRef
 from nuitka.options.Options import shallMakeModule
 from nuitka.PythonVersions import getFutureModuleKeys, python_version
-from nuitka.States import states
 from nuitka.targets.Targets import (
     TargetCompileTimeEvaluationNotAvailable,
     getTargetSpecification,
@@ -42,6 +41,7 @@ hard_modules = set(
         "importlib",
         "importlib.resources",
         "importlib.metadata",
+        "importlib.util",
         "_frozen_importlib",
         "_frozen_importlib_external",
         "pathlib",
@@ -90,18 +90,21 @@ hard_modules = hard_modules | hard_modules_non_stdlib
 
 hard_modules_version = {
     "imp": (None, 0x300, None),
-    "cStringIO": (None, 0x300, None),
     "typing": (0x350, None, None),
     "_frozen_importlib": (0x300, None, None),
     "_frozen_importlib_external": (0x350, None, None),
+    "importlib": (0x270, None, None),
     "importlib.resources": (0x370, None, None),
     "importlib.metadata": (0x380, None, None),
+    "importlib.util": (0x300, None, None),
     # Python 3.13 made "pathlib" a package.
     "pathlib": (0x3D0, None, None),
     "pathlib._abc": (0x3D0, None, None),
     "pathlib._local": (0x3D0, None, None),
+    "ctypes._aix": (0x370, None, None),
     "ctypes.wintypes": (None, None, "win32"),
-    "builtin": (0x300, None, None),
+    "builtins": (0x300, None, None),
+    "sysconfig": (0x270, None, None),
     "unittest.mock": (0x300, None, None),
 }
 
@@ -268,27 +271,6 @@ module_typing_trust = {
     "TYPE_CHECKING": trust_constant,
 }
 
-
-def makeTypingModuleTrust():
-    result = {}
-
-    if python_version >= 0x350:
-        import typing
-
-        constant_typing_values = ("TYPE_CHECKING", "Text")
-        for name in typing.__all__:
-            if name not in constant_typing_values:
-                trust = trust_exist
-                if states.is_debug:
-                    assert not isConstant(getattr(typing, name))
-            else:
-                trust = trust_constant
-                if states.is_debug:
-                    assert isConstant(getattr(typing, name))
-
-            result[name] = trust
-
-
 module_os_trust = {
     "name": trust_constant,
     "listdir": trust_node,
@@ -303,6 +285,9 @@ module_os_trust = {
     "pathsep": trust_constant,
     "linesep": trust_constant,
 }
+
+if python_version >= 0x360:
+    module_os_trust["fspath"] = trust_node
 
 module_os_path_trust = {
     "exists": trust_node,
@@ -319,6 +304,23 @@ module_os_path_trust = {
 module_ctypes_trust = {
     "CDLL": trust_node,
 }
+
+module_importlib_util_trust = {
+    "MAGIC_NUMBER": trust_exist,
+    "cache_from_source": trust_exist,
+    "decode_source": trust_exist,
+    "resolve_name": trust_exist,
+    "source_from_cache": trust_exist,
+    "spec_from_file_location": trust_exist,
+    "spec_from_loader": trust_exist,
+}
+
+if python_version >= 0x350:
+    module_importlib_util_trust["LazyLoader"] = trust_exist
+    module_importlib_util_trust["module_from_spec"] = trust_exist
+
+if python_version >= 0x370:
+    module_importlib_util_trust["source_hash"] = trust_exist
 
 
 # Trust values derived from the host Python must not leak into cross targets.
@@ -351,6 +353,7 @@ hard_modules_trust = {
     "typing": module_typing_trust,
     "__future__": dict((key, trust_future) for key in getFutureModuleKeys()),
     "importlib": module_importlib_trust,
+    "importlib.util": module_importlib_util_trust,
     "importlib.metadata": {
         "version": trust_node,
         "distribution": trust_node,
@@ -463,6 +466,8 @@ def setupHardImportsForTarget(target_spec):
         module_importlib_trust["metadata"] = trust_undefined
     if "resources" not in module_importlib_trust:
         module_importlib_trust["resources"] = trust_undefined
+    if "util" not in module_importlib_trust:
+        module_importlib_trust["util"] = trust_undefined
 
 
 def getHardModuleConstant(module_name, attribute_name):

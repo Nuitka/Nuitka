@@ -74,7 +74,7 @@ static PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, Nuitka_StringObject *
 
 NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE1(PyThreadState *tstate, PyDictObject *dict,
                                                              Nuitka_StringObject *key) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = GET_STRING_DICT_VALUE(dict, key);
     Py_XINCREF(result);
@@ -269,7 +269,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, 
 
 NUITKA_MAY_BE_UNUSED static PyObject *GET_STRING_DICT_VALUE1(PyThreadState *tstate, PyDictObject *dict,
                                                              Nuitka_StringObject *key) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = GET_STRING_DICT_VALUE(dict, key);
     Py_XINCREF(result);
@@ -296,8 +296,7 @@ extern void DICT_SET_ITEM1_INFALLIBLE(PyThreadState *tstate, PyObject *dict, PyO
 // Set a key in a dictionary using a caller supplied hash and equality
 // function. A NULL equality function selects normal key equality. This is for
 // caches with their own key rules and must not be used for ordinary Python
-// dictionaries. Watched dictionaries and free-threaded builds currently
-// delegate to CPython and therefore use normal equality.
+// dictionaries.
 extern bool DICT_SET_ITEM_WITH_HASH_AND_EQ(PyThreadState *tstate, PyObject *dict, PyObject *key, Py_hash_t hash,
                                            richcmpfunc equal_func, PyObject *value);
 
@@ -383,15 +382,15 @@ static inline PyObject *DICT_GET_ITEM0_WITH_HASH(PyThreadState *tstate, PyObject
 extern int DICT_HAS_ITEM(PyThreadState *tstate, PyObject *dict, PyObject *key);
 
 #if PYTHON_VERSION >= 0x3c0
-// Check if a dictionary has CPython watchers attached. Such dictionaries must
-// go through CPython for mutations to send watcher events and preserve the
-// version tag bits used by the watcher machinery.
+// Check if a dictionary has CPython watchers attached. The watcher bits are
+// stored in the version tag before Python 3.14, and in the watcher tag after.
 static inline bool NUITKA_DICT_IS_WATCHED(PyDictObject *dict) {
 #if PYTHON_VERSION < 0x3d0
     return (dict->ma_version_tag & DICT_VERSION_MASK) != 0;
 #elif PYTHON_VERSION < 0x3e0
     return (dict->ma_version_tag & DICT_WATCHER_MASK) != 0;
-#elif PYTHON_VERSION < 0x3f0
+#elif PYTHON_VERSION < 0x3e5
+    // CPython 3.14.5 added FT_ATOMIC_LOAD_UINT64_ACQUIRE.
     return (dict->_ma_watcher_tag & DICT_WATCHER_MASK) != 0;
 #else
     return (FT_ATOMIC_LOAD_UINT64_ACQUIRE(dict->_ma_watcher_tag) & DICT_WATCHER_MASK) != 0;
@@ -582,6 +581,27 @@ extern PyObject *DICT_VIEWVALUES(PyObject *dict);
 extern PyObject *DICT_VIEWITEMS(PyObject *dict);
 
 extern PyObject *DICT_COPY(PyThreadState *tstate, PyObject *dict);
+
+static inline bool DICT_CHECK_BUILTIN_ITERATION(PyObject *value) {
+    CHECK_OBJECT(value);
+
+#if PYTHON_VERSION < 0x367 || PYTHON_VERSION == 0x370
+    // Older CPython versions use the built-in dictionary iteration for all dict subclasses.
+    return PyDict_Check(value) != 0;
+#else
+    // Since CPython 3.6.7 and 3.7.1, an overridden iterator slot selects the mapping protocol (bpo-34320).
+    return PyDict_Check(value) && Py_TYPE(value)->tp_iter == PyDict_Type.tp_iter;
+#endif
+}
+
+// Like DICT_COPY, but accepts dictionaries including subclasses. Callers must
+// select this only when the built-in dictionary iteration semantics apply.
+extern PyObject *DICT_SUBCLASS_COPY(PyThreadState *tstate, PyObject *dict);
+#if PYTHON_VERSION >= 0x3f0
+extern PyObject *DICT_MAPPING_KEYS_ITERATOR_315(PyThreadState *tstate, PyObject *mapping, PyObject *keys_func);
+#else
+extern PyObject *DICT_MAPPING_KEYS_ITERATOR(PyThreadState *tstate, PyObject *mapping);
+#endif
 extern void DICT_CLEAR(PyObject *dict);
 
 extern bool Nuitka_DictNext(PyObject *dict, Py_ssize_t *pos, PyObject **key_ptr, PyObject **value_ptr);
@@ -599,13 +619,35 @@ extern bool Nuitka_FrozenDictNext(PyObject *frozendict, Py_ssize_t *pos, PyObjec
     !defined(_NUITKA_EXPERIMENTAL_DISABLE_FREELIST_DICT)
 #define NUITKA_DICT_HAS_FREELIST 1
 extern PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate);
+#if PYTHON_VERSION >= 0x3e0
+extern PyObject *MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate);
+#endif
 #else
 #define NUITKA_DICT_HAS_FREELIST 0
 static inline PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate) {
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyObject *result = PyDict_New();
     assert(result != NULL);
+    return result;
+}
+#endif
+
+#if PYTHON_VERSION >= 0x270 && PYTHON_VERSION < 0x3e0
+static inline PyObject *MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate) {
+    PyObject *result = MAKE_DICT_EMPTY(tstate);
+    assert(!_PyObject_GC_IS_TRACKED(result));
+
+    return result;
+}
+#elif !NUITKA_DICT_HAS_FREELIST
+static inline PyObject *MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate) {
+    PyObject *result = MAKE_DICT_EMPTY(tstate);
+
+    // Python 2.6 and 3.14 or higher create empty dictionaries tracked already.
+    assert(_PyObject_GC_IS_TRACKED(result));
+    Nuitka_GC_UnTrack(result);
+
     return result;
 }
 #endif

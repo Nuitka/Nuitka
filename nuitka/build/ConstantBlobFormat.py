@@ -19,6 +19,7 @@ _tag_define_names = (
     ("true", "NUITKA_CONSTANT_BLOB_TAG_TRUE"),
     ("false", "NUITKA_CONSTANT_BLOB_TAG_FALSE"),
     ("tuple", "NUITKA_CONSTANT_BLOB_TAG_TUPLE"),
+    ("tuple_alpha_suffix", "NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX"),
     ("list", "NUITKA_CONSTANT_BLOB_TAG_LIST"),
     ("dict", "NUITKA_CONSTANT_BLOB_TAG_DICT"),
     ("dict_unicode", "NUITKA_CONSTANT_BLOB_TAG_DICT_UNICODE"),

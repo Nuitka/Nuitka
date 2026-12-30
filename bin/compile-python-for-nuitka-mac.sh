@@ -112,6 +112,10 @@ if [[ "$(uname)" == "Darwin" ]]; then
     fi
 
     export MACOSX_DEPLOYMENT_TARGET=10.9
+
+    if [[ "$BUILD_CONFIG" == "Release" ]]; then
+        export CFLAGS="${CFLAGS:+$CFLAGS }-fno-asynchronous-unwind-tables -fno-unwind-tables"
+    fi
 else
     echo "Unsupported OS: $(uname)"
     exit 1

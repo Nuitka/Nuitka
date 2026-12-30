@@ -4,11 +4,11 @@
 """Plugin to provide transformers package support."""
 
 import ast
-import os
 import re
 
 from nuitka.options.Options import isStandaloneMode
 from nuitka.plugins.PluginBase import NuitkaPluginBase
+from nuitka.utils.FileOperations import getFilenameNextTo
 
 _transformers_can_set_attn_flag_name = (
     "_nuitka_transformers_can_set_attn_implementation"
@@ -260,8 +260,8 @@ class NuitkaPluginTransformers(NuitkaPluginBase):
             ):
                 import_structure_value = self._getImportStructureDefinition(
                     module_name=module_name,
-                    source_filename=os.path.join(
-                        os.path.dirname(source_filename), "models"
+                    source_filename=getFilenameNextTo(
+                        path=source_filename, filename="models"
                     ),
                     prefix="models",
                 )

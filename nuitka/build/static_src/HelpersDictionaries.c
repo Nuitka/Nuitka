@@ -49,7 +49,7 @@ static void Nuitka_Py_dictkeys_free_keys_object(PyDictKeysObject *keys, bool use
         return;
     }
 #endif
-    PyMem_Free(keys);
+    NuitkaMem_Free(keys);
 }
 
 #endif
@@ -172,20 +172,10 @@ static inline void split_keys_entry_added(PyDictKeysObject *keys) {
 #define STORE_INDEX(keys, size, idx, value) ((int##size##_t *)(keys->dk_indices))[idx] = (int##size##_t)value
 #endif
 
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr);
-Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr);
-
-#if PYTHON_VERSION >= 0x3b0
-static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
-                                            richcmpfunc equal_func);
-#endif
-
 #ifdef Py_GIL_DISABLED
+static Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                                                   PyObject **value_addr);
 static PyObject *Nuitka_Py_dict_lookup_threadsafe_borrowed(PyDictObject *mp, PyObject *key, Py_hash_t hash);
-static PyObject *Nuitka_Py_dict_lookup_threadsafe_borrowedWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash,
-                                                                 richcmpfunc equal_func);
-static Py_ssize_t Nuitka_Py_dict_lookup_threadsafeWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash,
-                                                         PyObject **value_addr, richcmpfunc equal_func);
 #endif
 
 PyObject *DICT_GET_ITEM0(PyThreadState *tstate, PyObject *dict, PyObject *key) {
@@ -787,7 +777,6 @@ retry:
     return result;
 }
 
-#if PYTHON_VERSION < 0x300
 PyObject *DICT_KEYS(PyObject *dict) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
@@ -797,22 +786,17 @@ PyObject *DICT_KEYS(PyObject *dict) {
     PyObject *result;
     Py_ssize_t size;
 
-    /* Preallocate the list of tuples, to avoid allocations during
-     * the loop over the items, which could trigger GC, which
-     * could resize the dict. :-(
-     */
+    // Allocating the list can trigger garbage collection and resize the dictionary.
 retry:
     size = mp->ma_used;
     result = MAKE_LIST_EMPTY(tstate, size);
     CHECK_OBJECT(result);
 
     if (unlikely(size != mp->ma_used)) {
-        // Garbage collection can compactify dictionaries.
         Py_DECREF(result);
         goto retry;
     }
 
-    // Nothing must cause any functions to be called
     PyDictEntry *ep = mp->ma_table;
     Py_ssize_t mask = mp->ma_mask;
 
@@ -830,9 +814,7 @@ retry:
 
     return result;
 }
-#endif
 
-#if PYTHON_VERSION < 0x300
 PyObject *DICT_VALUES(PyObject *dict) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
@@ -842,22 +824,17 @@ PyObject *DICT_VALUES(PyObject *dict) {
     PyObject *result;
     Py_ssize_t size;
 
-    /* Preallocate the list of tuples, to avoid allocations during
-     * the loop over the items, which could trigger GC, which
-     * could resize the dict. :-(
-     */
+    // Allocating the list can trigger garbage collection and resize the dictionary.
 retry:
     size = mp->ma_used;
     result = MAKE_LIST_EMPTY(tstate, size);
     CHECK_OBJECT(result);
 
     if (unlikely(size != mp->ma_used)) {
-        // Garbage collection can compactify dictionaries.
         Py_DECREF(result);
         goto retry;
     }
 
-    // Nothing must cause any functions to be called
     PyDictEntry *ep = mp->ma_table;
     Py_ssize_t mask = mp->ma_mask;
 
@@ -874,11 +851,7 @@ retry:
 
     return result;
 }
-#endif
 
-#endif
-
-#if PYTHON_VERSION < 0x300
 typedef struct {
     PyObject_HEAD PyDictObject *di_dict;
     Py_ssize_t di_used;
@@ -1100,11 +1073,7 @@ static PyDictObject *_Nuitka_AllocatePyDictObject(PyThreadState *tstate) {
 
         Nuitka_Py_NewReference((PyObject *)result_mp);
     } else {
-#if PYTHON_VERSION >= 0x3e0
-        result_mp = _Nuitka_AllocatePyDictObjectFresh();
-#else
         result_mp = (PyDictObject *)Nuitka_GC_New(&PyDict_Type);
-#endif
     }
 #endif
 #else
@@ -1164,9 +1133,7 @@ NUITKA_MAY_BE_UNUSED static PyDictKeysObject *_Nuitka_AllocatePyDictKeysObject(P
 #if PYTHON_VERSION >= 0x360 && !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT
 
 NUITKA_MAY_BE_UNUSED static Py_ssize_t _Nuitka_Py_PyDict_KeysSize(PyDictKeysObject *keys) {
-#if PYTHON_VERSION < 0x360
-    return sizeof(PyDictKeysObject) + (DK_SIZE(keys) - 1) * sizeof(PyDictKeyEntry);
-#elif PYTHON_VERSION < 0x370
+#if PYTHON_VERSION < 0x370
     return (sizeof(PyDictKeysObject) - Py_MEMBER_SIZE(PyDictKeysObject, dk_indices) + DK_IXSIZE(keys) * DK_SIZE(keys) +
             DK_USABLE_FRACTION(DK_SIZE(keys)) * sizeof(PyDictKeyEntry));
 #elif PYTHON_VERSION < 0x3b0
@@ -1183,8 +1150,10 @@ NUITKA_MAY_BE_UNUSED static Py_ssize_t _Nuitka_Py_PyDict_KeysSize(PyDictKeysObje
 static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
 #if PYTHON_VERSION < 0x3b0
     Py_ssize_t values_size = sizeof(PyObject *) * size;
+    PyDictValues *result = (PyDictValues *)NuitkaMem_Malloc(values_size);
+    assert(result != NULL);
 
-    return (PyDictValues *)NuitkaMem_Malloc(values_size);
+    return result;
 #elif PYTHON_VERSION < 0x3d0
     Py_ssize_t values_size = sizeof(PyObject *) * size;
 
@@ -1205,6 +1174,7 @@ static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
     assert(suffix_size % sizeof(PyObject *) == 0);
     size_t n = (size + 1) * sizeof(PyObject *) + suffix_size;
     PyDictValues *result = (PyDictValues *)NuitkaMem_Malloc(n);
+    assert(result != NULL);
 
     result->embedded = 0;
     result->size = 0;
@@ -1218,9 +1188,6 @@ static inline PyDictValues *_Nuitka_PyDict_new_values(Py_ssize_t size) {
 
 static PyDictValues *_Nuitka_PyDict_copy_values(PyDictValues *values) {
     PyDictValues *new_values = _Nuitka_PyDict_new_values(values->capacity);
-    if (unlikely(new_values == NULL)) {
-        return NULL;
-    }
 
     new_values->size = values->size;
 
@@ -1269,27 +1236,39 @@ static inline int Nuitka_DictKeysEqualUnicode(PyObject *key1, PyObject *key2, ri
 }
 
 #if PYTHON_VERSION >= 0x3c0
+static char const *Nuitka_DictEventMessage(PyDict_WatchEvent event) {
+    switch (event) {
+    case PyDict_EVENT_ADDED:
+        return "in PyDict_EVENT_ADDED watcher callback";
+    case PyDict_EVENT_MODIFIED:
+        return "in PyDict_EVENT_MODIFIED watcher callback";
+    case PyDict_EVENT_DELETED:
+        return "in PyDict_EVENT_DELETED watcher callback";
+    case PyDict_EVENT_CLONED:
+        return "in PyDict_EVENT_CLONED watcher callback";
+    case PyDict_EVENT_CLEARED:
+        return "in PyDict_EVENT_CLEARED watcher callback";
+    case PyDict_EVENT_DEALLOCATED:
+        return "in PyDict_EVENT_DEALLOCATED watcher callback";
+    }
+
+    return "in unknown dict watcher callback";
+}
+
 static void Nuitka_DictSendEvent(PyThreadState *tstate, int watcher_bits, PyDict_WatchEvent event, PyDictObject *mp,
                                  PyObject *key, PyObject *value) {
     PyInterpreterState *interp = tstate->interp;
 
     for (int i = 0; i < DICT_MAX_WATCHERS; i++) {
         if (watcher_bits & 1) {
-#if PYTHON_VERSION >= 0x3f0
+#if PYTHON_VERSION >= 0x3d0
             PyDict_WatchCallback cb = (PyDict_WatchCallback)FT_ATOMIC_LOAD_PTR_ACQUIRE(interp->dict_state.watchers[i]);
 #else
             PyDict_WatchCallback cb = interp->dict_state.watchers[i];
 #endif
 
             if (cb && cb(event, (PyObject *)mp, key, value) < 0) {
-                PyObject *context = PyUnicode_FromFormat("dict watcher callback for <dict at %p>", (void *)mp);
-
-                if (context == NULL) {
-                    context = Py_NewRef(Py_None);
-                }
-
-                Nuitka_WriteUnraisable(tstate, context);
-                Py_DECREF(context);
+                Nuitka_WriteUnraisableMsg(tstate, Nuitka_DictEventMessage(event), NULL);
             }
         }
 
@@ -1297,41 +1276,26 @@ static void Nuitka_DictSendEvent(PyThreadState *tstate, int watcher_bits, PyDict
     }
 }
 
-// Notify dictionary watchers and update the version tag where CPython keeps
-// one. The mutation helpers use this instead of delegating watched
-// dictionaries to CPython, so caller supplied hash and equality rules remain
-// effective.
+// Notify dictionary watchers. Mutation helpers send events before changing
+// the dictionary and update the version tag afterwards.
 static void Nuitka_DictNotifyEvent(PyThreadState *tstate, PyDictObject *mp, PyDict_WatchEvent event, PyObject *key,
                                    PyObject *value) {
+    int watcher_bits;
+
 #if PYTHON_VERSION < 0x3d0
-    int watcher_bits = mp->ma_version_tag & DICT_VERSION_MASK;
-
-    if (watcher_bits != 0) {
-        Nuitka_DictSendEvent(tstate, watcher_bits, event, mp, key, value);
-    }
-
-    mp->ma_version_tag = DICT_NEXT_VERSION(tstate->interp) | watcher_bits;
+    watcher_bits = mp->ma_version_tag & DICT_VERSION_MASK;
 #elif PYTHON_VERSION < 0x3e0
-    int watcher_bits = mp->ma_version_tag & DICT_WATCHER_MASK;
-
-    if (watcher_bits != 0) {
-        Nuitka_DictSendEvent(tstate, watcher_bits, event, mp, key, value);
-    }
-
-    mp->ma_version_tag = DICT_NEXT_VERSION(tstate->interp) | (mp->ma_version_tag & DICT_WATCHER_AND_MODIFICATION_MASK);
-#elif PYTHON_VERSION < 0x3f0
-    int watcher_bits = mp->_ma_watcher_tag & DICT_WATCHER_MASK;
-
-    if (watcher_bits != 0) {
-        Nuitka_DictSendEvent(tstate, watcher_bits, event, mp, key, value);
-    }
+    watcher_bits = mp->ma_version_tag & DICT_WATCHER_MASK;
+#elif PYTHON_VERSION < 0x3e5
+    // CPython 3.14.5 added FT_ATOMIC_LOAD_UINT64_ACQUIRE.
+    watcher_bits = mp->_ma_watcher_tag & DICT_WATCHER_MASK;
 #else
-    int watcher_bits = FT_ATOMIC_LOAD_UINT64_ACQUIRE(mp->_ma_watcher_tag) & DICT_WATCHER_MASK;
+    watcher_bits = (int)(FT_ATOMIC_LOAD_UINT64_ACQUIRE(mp->_ma_watcher_tag) & DICT_WATCHER_MASK);
+#endif
 
     if (watcher_bits != 0) {
         Nuitka_DictSendEvent(tstate, watcher_bits, event, mp, key, value);
     }
-#endif
 }
 
 #endif
@@ -1387,7 +1351,6 @@ static inline Py_ssize_t Nuitka_Py_dictkeys_get_index(const PyDictKeysObject *ke
 // From CPython
 #define PERTURB_SHIFT 5
 
-// 3.13+
 #if PYTHON_VERSION >= 0x3d0
 
 static inline Py_ALWAYS_INLINE
@@ -1776,7 +1739,8 @@ read_failed:
     return ix;
 }
 
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr) {
+static Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash,
+                                                   PyObject **value_addr) {
     return Nuitka_Py_dict_lookup_threadsafeWithEq(mp, key, hash, value_addr, NULL);
 }
 
@@ -1849,6 +1813,20 @@ PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, Nuitka_StringObject *key) {
         hash = PyUnicode_Type.tp_hash((PyObject *)key);
     }
 
+#if _NUITKA_GIL_PROTECTED
+    if (likely(dict->ma_keys->dk_kind != DICT_KEYS_GENERAL)) {
+        PyObject **value_addr = NULL;
+        Py_ssize_t ix = Nuitka_PyDictLookupStr(dict, (PyObject *)key, hash, &value_addr);
+
+        if (ix >= 0 && value_addr != NULL) {
+            CHECK_OBJECT_X(*value_addr);
+            return *value_addr;
+        }
+
+        return NULL;
+    }
+#endif
+
     Nuitka_Py_dict_ensure_shared_on_read(dict);
 
     PyObject *result;
@@ -1872,89 +1850,7 @@ PyObject *GET_STRING_DICT_VALUE(PyDictObject *dict, Nuitka_StringObject *key) {
     CHECK_OBJECT_X(result);
     return result;
 }
-
-#else // Py_GIL_DISABLED
-
-Py_ssize_t Nuitka_Py_dict_lookup_threadsafe(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject **value_addr) {
-    Py_ssize_t ix = Nuitka_PyDictLookup(mp, key, hash, &value_addr);
-    Py_XNewRef(*value_addr);
-    return ix;
-}
-
 #endif
-
-static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
-                                            richcmpfunc equal_func) {
-    PyDictKeysObject *dk;
-    DictKeysKind kind;
-    Py_ssize_t ix;
-
-    _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(mp);
-restart:
-    dk = mp->ma_keys;
-    kind = (DictKeysKind)dk->dk_kind;
-
-    if (kind != DICT_KEYS_GENERAL) {
-        if (PyUnicode_CheckExact(key)) {
-#ifdef Py_GIL_DISABLED
-            if (kind == DICT_KEYS_SPLIT) {
-                ix = Nuitka_Py_unicodekeys_lookup_unicode_threadsafeWithEq(dk, key, hash, equal_func);
-
-                if (ix == DKIX_KEY_CHANGED) {
-                    LOCK_KEYS(dk);
-                    ix = Nuitka_Py_unicodekeys_lookup_unicodeWithEq(dk, key, hash, equal_func);
-                    UNLOCK_KEYS(dk);
-                }
-            } else
-#endif
-            {
-                ix = Nuitka_Py_unicodekeys_lookup_unicodeWithEq(dk, key, hash, equal_func);
-            }
-        } else {
-            INCREF_KEYS_FT(dk);
-            LOCK_KEYS_IF_SPLIT(dk, kind);
-
-            ix = Nuitka_Py_unicodekeys_lookup_genericWithEq(mp, dk, key, hash, equal_func);
-
-            UNLOCK_KEYS_IF_SPLIT(dk, kind);
-            DECREF_KEYS_FT(dk, IS_DICT_SHARED(mp));
-
-            // Dictionary lookup changed the dictionary, retry.
-            if (ix == DKIX_KEY_CHANGED) {
-                goto restart;
-            }
-        }
-
-        if (ix >= 0) {
-            if (kind == DICT_KEYS_SPLIT) {
-                *value_addr = &mp->ma_values->values[ix];
-            } else {
-                *value_addr = &DK_UNICODE_ENTRIES(dk)[ix].me_value;
-            }
-        } else {
-            *value_addr = NULL;
-        }
-    } else {
-        ix = Nuitka_Py_dictkeys_generic_lookupWithEq(mp, dk, key, hash, equal_func);
-
-        // Dictionary lookup changed the dictionary, retry.
-        if (ix == DKIX_KEY_CHANGED) {
-            goto restart;
-        }
-
-        if (ix >= 0) {
-            *value_addr = &DK_ENTRIES(dk)[ix].me_value;
-        } else {
-            *value_addr = NULL;
-        }
-    }
-
-    return ix;
-}
-
-Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
-    return Nuitka_PyDictLookupWithEq(mp, key, hash, value_addr, NULL);
-}
 
 #else
 static Py_ssize_t Nuitka_Py_unicodekeys_lookup_genericWithEq(PyDictObject *mp, PyDictKeysObject *dk, PyObject *key,
@@ -2129,6 +2025,7 @@ static Py_ssize_t Nuitka_Py_dictkeys_generic_lookupWithEq(PyDictObject *mp, PyDi
         i = mask & (i * 5 + perturb + 1);
     }
 }
+#endif
 
 static Py_ssize_t Nuitka_PyDictLookupWithEq(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr,
                                             richcmpfunc equal_func) {
@@ -2166,7 +2063,6 @@ restart:
             UNLOCK_KEYS_IF_SPLIT(dk, kind);
             DECREF_KEYS_FT(dk, IS_DICT_SHARED(mp));
 
-            // Dictionary lookup changed the dictionary, retry.
             if (ix == DKIX_KEY_CHANGED) {
                 goto restart;
             }
@@ -2184,7 +2080,6 @@ restart:
     } else {
         ix = Nuitka_Py_dictkeys_generic_lookupWithEq(mp, dk, key, hash, equal_func);
 
-        // Dictionary lookup changed the dictionary, retry.
         if (ix == DKIX_KEY_CHANGED) {
             goto restart;
         }
@@ -2202,7 +2097,6 @@ restart:
 Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
     return Nuitka_PyDictLookupWithEq(mp, key, hash, value_addr, NULL);
 }
-#endif
 
 Py_ssize_t Nuitka_PyDictLookupStr(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr) {
     assert(PyUnicode_CheckExact(key));
@@ -2261,17 +2155,16 @@ static void Nuitka_DictFTKeysSetIndex(PyDictKeysObject *keys, Py_ssize_t i, Py_s
 }
 
 static uint8_t Nuitka_DictFTCalculateLog2Keysize(Py_ssize_t minsize) {
-    Py_ssize_t log2_size;
+    uint8_t log2_size;
 
-    for (log2_size = NUITKA_DICT_FT_LOG_MINSIZE; (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
+    for (log2_size = NUITKA_DICT_FT_LOG_MINSIZE;
+         log2_size < SIZEOF_SIZE_T * 8 - 1 && (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
     }
 
-    return (uint8_t)log2_size;
+    return log2_size;
 }
 
 static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8_t log2_size, bool unicode) {
-    Py_ssize_t usable = DK_USABLE_FRACTION(((Py_ssize_t)1) << log2_size);
-    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
     int log2_bytes;
 
     if (log2_size < 8) {
@@ -2288,7 +2181,21 @@ static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8
         log2_bytes = log2_size + 2;
     }
 
-    size_t keys_size = sizeof(PyDictKeysObject) + (((size_t)1) << log2_bytes) + entry_size * (size_t)usable;
+    if (unlikely(log2_bytes >= SIZEOF_SIZE_T * 8 - 1)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t index_bytes = ((size_t)1) << log2_bytes;
+    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
+    size_t usable = DK_USABLE_FRACTION(((size_t)1) << log2_size);
+
+    if (unlikely(usable > ((size_t)PY_SSIZE_T_MAX - sizeof(PyDictKeysObject) - index_bytes) / entry_size)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t keys_size = sizeof(PyDictKeysObject) + index_bytes + entry_size * usable;
 
     PyDictKeysObject *keys = _Nuitka_AllocatePyDictKeysObject(tstate, keys_size);
 
@@ -2305,12 +2212,12 @@ static PyDictKeysObject *Nuitka_DictFTNewKeysObject(PyThreadState *tstate, uint8
     keys->dk_log2_index_bytes = (uint8_t)log2_bytes;
     keys->dk_kind = unicode ? DICT_KEYS_UNICODE : DICT_KEYS_GENERAL;
     keys->dk_version = 0;
-    keys->dk_usable = usable;
+    keys->dk_usable = (Py_ssize_t)usable;
     keys->dk_nentries = 0;
     keys->dk_mutex = (PyMutex){0};
 
-    memset(&keys->dk_indices[0], 0xff, ((size_t)1) << log2_bytes);
-    memset(&keys->dk_indices[((size_t)1) << log2_bytes], 0, entry_size * (size_t)usable);
+    memset(&keys->dk_indices[0], 0xff, index_bytes);
+    memset(&keys->dk_indices[index_bytes], 0, entry_size * usable);
 
     return keys;
 }
@@ -2338,7 +2245,7 @@ static void Nuitka_DictFTValuesFree(PyDictValues *values, bool shared) {
     if (shared) {
         NuitkaMem_FreeDelayed(values);
     } else {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -2443,7 +2350,7 @@ static void Nuitka_DictFTBuildIndicesGeneral(PyDictKeysObject *keys, PyDictKeyEn
 static int Nuitka_DictFTResize(PyThreadState *tstate, PyDictObject *mp, uint8_t log2_new_size, bool unicode) {
     assert(log2_new_size >= NUITKA_DICT_FT_LOG_MINSIZE);
 
-    if (log2_new_size >= SIZEOF_SIZE_T * 8) {
+    if (unlikely(log2_new_size >= SIZEOF_SIZE_T * 8)) {
         PyErr_NoMemory();
         return -1;
     }
@@ -2638,6 +2545,9 @@ static Py_ssize_t Nuitka_DictFTInsertSplitKey(PyDictKeysObject *keys, PyObject *
     return ix;
 }
 
+// TODO: The free-threaded helpers cache keys, values, ix, and old_value, then
+// notify watchers. A callback or sys.unraisablehook can mutate the dictionary
+// and invalidate that state; revalidate or retry after notification.
 static void Nuitka_DictFTInsertSplitValue(PyThreadState *tstate, PyDictObject *mp, PyObject *key, PyObject *value,
                                           Py_ssize_t ix, bool track) {
     ASSERT_DICT_LOCKED(mp);
@@ -2657,12 +2567,21 @@ static void Nuitka_DictFTInsertSplitValue(PyThreadState *tstate, PyDictObject *m
         FT_ATOMIC_STORE_PTR_RELEASE(values->values[ix], Py_NewRef(value));
         Nuitka_DictFTValuesAddToInsertionOrder(values, ix);
         FT_ATOMIC_STORE_SSIZE_RELAXED(mp->ma_used, FT_ATOMIC_LOAD_SSIZE_RELAXED(mp->ma_used) + 1);
+
+        if (track) {
+            NUITKA_DICT_UPDATE_VERSION(tstate, mp);
+        }
     } else if (old_value != value) {
         if (track) {
             Nuitka_DictNotifyEvent(tstate, mp, PyDict_EVENT_MODIFIED, key, value);
         }
 
         FT_ATOMIC_STORE_PTR_RELEASE(values->values[ix], Py_NewRef(value));
+
+        if (track) {
+            NUITKA_DICT_UPDATE_VERSION(tstate, mp);
+        }
+
         Py_DECREF(old_value);
     }
 }
@@ -2712,6 +2631,10 @@ static int Nuitka_DictFTInsertCombinedDict(PyThreadState *tstate, PyDictObject *
         FT_ATOMIC_STORE_PTR_RELEASE(entry->me_value, Py_NewRef(value));
     }
 
+    if (track) {
+        NUITKA_DICT_UPDATE_VERSION(tstate, mp);
+    }
+
     FT_ATOMIC_STORE_SSIZE_RELAXED(keys->dk_usable, FT_ATOMIC_LOAD_SSIZE_RELAXED(keys->dk_usable) - 1);
     FT_ATOMIC_STORE_SSIZE_RELAXED(keys->dk_nentries, nentries + 1);
 
@@ -2759,6 +2682,10 @@ static int Nuitka_DictFTInsertToEmptyDict(PyThreadState *tstate, PyDictObject *m
     }
 
     FT_ATOMIC_STORE_SSIZE_RELAXED(mp->ma_used, FT_ATOMIC_LOAD_SSIZE_RELAXED(mp->ma_used) + 1);
+
+    if (track) {
+        NUITKA_DICT_UPDATE_VERSION(tstate, mp);
+    }
 
     FT_ATOMIC_STORE_SSIZE_RELAXED(newkeys->dk_usable, newkeys->dk_usable - 1);
     FT_ATOMIC_STORE_SSIZE_RELAXED(newkeys->dk_nentries, 1);
@@ -2830,6 +2757,10 @@ static int Nuitka_DictFTInsertDict(PyThreadState *tstate, PyDictObject *mp, PyOb
             FT_ATOMIC_STORE_PTR_RELEASE(entry->me_value, Py_NewRef(value));
         }
 
+        if (track) {
+            NUITKA_DICT_UPDATE_VERSION(tstate, mp);
+        }
+
         Py_DECREF(old_value);
     }
 
@@ -2857,6 +2788,7 @@ static int Nuitka_DictFTDeleteItem(PyThreadState *tstate, PyDictObject *mp, PyOb
     Nuitka_DictNotifyEvent(tstate, mp, PyDict_EVENT_DELETED, key, NULL);
 
     FT_ATOMIC_STORE_SSIZE_RELAXED(mp->ma_used, FT_ATOMIC_LOAD_SSIZE_RELAXED(mp->ma_used) - 1);
+    NUITKA_DICT_UPDATE_VERSION(tstate, mp);
 
     if (FT_ATOMIC_LOAD_PTR(mp->ma_values) != NULL) {
         FT_ATOMIC_STORE_PTR_RELEASE(mp->ma_values->values[ix], NULL);
@@ -3089,7 +3021,8 @@ static bool Nuitka_DictKeysIsEmpty(PyDictKeysObject *keys) {
 static uint8_t Nuitka_DictCalculateLog2Keysize(Py_ssize_t minsize) {
     uint8_t log2_size;
 
-    for (log2_size = NUITKA_DICT_LOG_MINSIZE; (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
+    for (log2_size = NUITKA_DICT_LOG_MINSIZE;
+         log2_size < SIZEOF_SIZE_T * 8 - 1 && (((Py_ssize_t)1) << log2_size) < minsize; log2_size++) {
     }
 
     return log2_size;
@@ -3114,8 +3047,6 @@ static void Nuitka_DictKeysSetIndex(PyDictKeysObject *keys, Py_ssize_t i, Py_ssi
 }
 
 static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t log2_size, bool unicode) {
-    Py_ssize_t usable = DK_USABLE_FRACTION(((Py_ssize_t)1) << log2_size);
-    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
     int log2_bytes;
 
     if (log2_size < 8) {
@@ -3132,7 +3063,21 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t
         log2_bytes = log2_size + 2;
     }
 
-    size_t keys_size = sizeof(PyDictKeysObject) + (((size_t)1) << log2_bytes) + entry_size * (size_t)usable;
+    if (unlikely(log2_bytes >= SIZEOF_SIZE_T * 8 - 1)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t index_bytes = ((size_t)1) << log2_bytes;
+    size_t entry_size = unicode ? sizeof(PyDictUnicodeEntry) : sizeof(PyDictKeyEntry);
+    size_t usable = DK_USABLE_FRACTION(((size_t)1) << log2_size);
+
+    if (unlikely(usable > ((size_t)PY_SSIZE_T_MAX - sizeof(PyDictKeysObject) - index_bytes) / entry_size)) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    size_t keys_size = sizeof(PyDictKeysObject) + index_bytes + entry_size * usable;
 
     PyDictKeysObject *keys = _Nuitka_AllocatePyDictKeysObject(tstate, keys_size);
 
@@ -3149,20 +3094,20 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, uint8_t
     keys->dk_log2_index_bytes = (uint8_t)log2_bytes;
     keys->dk_kind = unicode ? DICT_KEYS_UNICODE : DICT_KEYS_GENERAL;
     keys->dk_version = 0;
-    keys->dk_usable = usable;
+    keys->dk_usable = (Py_ssize_t)usable;
     keys->dk_nentries = 0;
 
-    memset(&keys->dk_indices[0], 0xff, ((size_t)1) << log2_bytes);
-    memset(&keys->dk_indices[((size_t)1) << log2_bytes], 0, entry_size * (size_t)usable);
+    memset(&keys->dk_indices[0], 0xff, index_bytes);
+    memset(&keys->dk_indices[index_bytes], 0, entry_size * usable);
 
     return keys;
 }
 
 static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) {
 #if PYTHON_VERSION >= 0x3d0
-    PyMem_Free(keys);
+    NuitkaMem_Free(keys);
 #else
-    PyObject_Free(keys);
+    NuitkaObject_Free(keys);
 #endif
 }
 
@@ -3238,7 +3183,7 @@ static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) 
 
     size_t prefix_size = ((uint8_t *)values)[-1];
 
-    PyMem_Free((char *)values - prefix_size);
+    NuitkaMem_Free((char *)values - prefix_size);
 }
 #else
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
@@ -3256,7 +3201,7 @@ static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) 
         return;
     }
 
-    PyMem_Free(values);
+    NuitkaMem_Free(values);
 }
 #endif
 
@@ -3389,6 +3334,11 @@ static void Nuitka_DictBuildIndicesGeneral(PyDictKeysObject *keys, PyDictKeyEntr
 
 static int Nuitka_DictResize(PyThreadState *tstate, PyDictObject *mp, uint8_t log2_new_size, bool unicode) {
     assert(log2_new_size >= NUITKA_DICT_LOG_MINSIZE);
+
+    if (unlikely(log2_new_size >= SIZEOF_SIZE_T * 8)) {
+        PyErr_NoMemory();
+        return -1;
+    }
 
     PyDictKeysObject *oldkeys = mp->ma_keys;
     PyDictValues *oldvalues = mp->ma_values;
@@ -3571,11 +3521,13 @@ static int Nuitka_DictDeleteItemCompact(PyThreadState *tstate, PyDictObject *mp,
 
     PyObject *old_value = *value_addr;
 
+    NUITKA_DICT_NOTIFY_EVENT(tstate, mp, PyDict_EVENT_DELETED, key, NULL);
+
     if (mp->ma_values != NULL) {
         mp->ma_values->values[ix] = NULL;
         Nuitka_DictValuesDeleteFromInsertionOrder(mp->ma_values, ix);
         mp->ma_used--;
-        NUITKA_DICT_NOTIFY_EVENT(tstate, mp, PyDict_EVENT_DELETED, key, NULL);
+        NUITKA_DICT_UPDATE_VERSION(tstate, mp);
         Py_DECREF(old_value);
 
         return 0;
@@ -3603,7 +3555,7 @@ static int Nuitka_DictDeleteItemCompact(PyThreadState *tstate, PyDictObject *mp,
     }
 
     mp->ma_used--;
-    NUITKA_DICT_NOTIFY_EVENT(tstate, mp, PyDict_EVENT_DELETED, key, NULL);
+    NUITKA_DICT_UPDATE_VERSION(tstate, mp);
 
     Py_DECREF(old_key);
     Py_DECREF(old_value);
@@ -3736,11 +3688,11 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, Py_ssiz
     return keys;
 }
 
-static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { PyObject_Free(keys); }
+static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { NuitkaObject_Free(keys); }
 
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
     if (values != NULL && Nuitka_DictKeysIsEmpty(keys) == false) {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -4103,11 +4055,11 @@ static PyDictKeysObject *Nuitka_DictNewKeysObject(PyThreadState *tstate, Py_ssiz
     return keys;
 }
 
-static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { PyMem_Free(keys); }
+static void Nuitka_DictKeysFreeStruct(PyDictKeysObject *keys) { NuitkaMem_Free(keys); }
 
 static void Nuitka_DictValuesFree(PyDictKeysObject *keys, PyDictValues *values) {
     if (values != NULL && Nuitka_DictKeysIsEmpty(keys) == false) {
-        PyMem_Free(values);
+        NuitkaMem_Free(values);
     }
 }
 
@@ -4482,13 +4434,7 @@ static int Nuitka_DictResizeLegacy(PyDictObject *mp, Py_ssize_t minused) {
             oldtable = small_copy;
         }
     } else {
-#if defined(_WIN32)
-        // Windows Python 2.x may use a different CRT than the compiled
-        // program, so use the allocator functions to stay on CPython's heap.
-        new_table = (PyDictEntry *)PyMem_Malloc(new_size_bytes);
-#else
-        new_table = (PyDictEntry *)PyMem_MALLOC(new_size_bytes);
-#endif
+        new_table = (PyDictEntry *)NuitkaMem_Malloc(new_size_bytes);
 
         if (unlikely(new_table == NULL)) {
             PyErr_NoMemory();
@@ -4516,11 +4462,7 @@ static int Nuitka_DictResizeLegacy(PyDictObject *mp, Py_ssize_t minused) {
     }
 
     if (is_oldtable_malloced) {
-#if defined(_WIN32)
-        PyMem_Free(oldtable);
-#else
-        PyMem_FREE(oldtable);
-#endif
+        NuitkaMem_Free(oldtable);
     }
 
     return 0;
@@ -4565,7 +4507,7 @@ static PyObject *Nuitka_DictGetItemWithHash(PyThreadState *tstate, PyObject *dic
     CHECK_OBJECT(key);
     assert(hash != -1);
 
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
 
     PyDictObject *dict_object = (PyDictObject *)dict;
 
@@ -4919,6 +4861,10 @@ PyObject *TO_DICT(PyThreadState *tstate, PyObject *seq_obj, PyObject *dict_obj) 
         // Fast path for dictionaries.
         if (PyDict_CheckExact(seq_obj)) {
             result = DICT_COPY(tstate, seq_obj);
+
+            if (unlikely(result == NULL)) {
+                return NULL;
+            }
         } else {
             result = MAKE_DICT_EMPTY(tstate);
 
@@ -4975,7 +4921,7 @@ bool DICT_SET_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const *key
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_SetItemString(dict, key, value) == 0;
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -4999,11 +4945,11 @@ static bool Nuitka_DictRemoveItemWithHash(PyThreadState *tstate, PyObject *dict,
     CHECK_OBJECT(key);
     assert(hash != -1);
 
-    (void)hash;
-    (void)equal_func;
+    NUITKA_UNREFERENCED_PARAMETER(hash);
+    NUITKA_UNREFERENCED_PARAMETER(equal_func);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_DelItem(dict, key) == 0;
 #elif PYTHON_VERSION >= 0x300 && !defined(Py_GIL_DISABLED)
     return Nuitka_DictDeleteItemCompact(tstate, (PyDictObject *)dict, key, hash, equal_func) == 0;
@@ -5012,7 +4958,7 @@ static bool Nuitka_DictRemoveItemWithHash(PyThreadState *tstate, PyObject *dict,
 #elif PYTHON_VERSION < 0x300
     return Nuitka_DictDeleteItemLegacy(tstate, (PyDictObject *)dict, key, hash, equal_func) == 0;
 #else
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_Type.tp_as_mapping->mp_ass_subscript(dict, key, NULL) == 0;
 #endif
 }
@@ -5042,7 +4988,7 @@ bool DICT_REMOVE_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const *
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_DelItemString(dict, key) == 0;
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -5065,7 +5011,7 @@ PyObject *DICT_GET_ITEM_STRING(PyThreadState *tstate, PyObject *dict, char const
     assert(key != NULL);
 
 #if _NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT || _NUITKA_EXPERIMENTAL_DISABLE_DICT_ACCESS_OPT
-    (void)tstate;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
     return PyDict_GetItemString(dict, key);
 #else
     PyObject *key_object = Nuitka_String_FromString(key);
@@ -5115,6 +5061,15 @@ static bool DICT_CLONE_INTO(PyThreadState *tstate, PyObject *target, PyObject *d
     assert(IS_COMPACT(dict_mp));
     assert(dict_mp->ma_keys->dk_refcnt == 1);
 
+#if PYTHON_VERSION >= 0x3c0
+    NUITKA_DICT_NOTIFY_EVENT(tstate, result_mp, PyDict_EVENT_CLONED, dict_value, NULL);
+#endif
+
+    if (unlikely(result_mp->ma_used != 0 || dict_mp->ma_used == 0 || dict_mp->ma_values != NULL ||
+                 !Nuitka_DictCopyWorthy(dict_mp) || dict_mp->ma_keys->dk_refcnt != 1)) {
+        return false;
+    }
+
     Nuitka_DictValuesFree(result_mp->ma_keys, result_mp->ma_values);
     Nuitka_DictKeysDecref(tstate, result_mp->ma_keys);
 
@@ -5126,6 +5081,11 @@ static bool DICT_CLONE_INTO(PyThreadState *tstate, PyObject *target, PyObject *d
     assert(result_mp->ma_keys);
 
     memcpy(result_mp->ma_keys, dict_mp->ma_keys, keys_size);
+
+    result_mp->ma_keys->dk_refcnt = 1;
+#if PYTHON_VERSION >= 0x3b0
+    result_mp->ma_keys->dk_version = 0;
+#endif
 
     // Take reference of all keys and values.
 #if PYTHON_VERSION < 0x3b0
@@ -5183,42 +5143,138 @@ static bool DICT_CLONE_INTO(PyThreadState *tstate, PyObject *target, PyObject *d
         Nuitka_GC_Track(result_mp);
     }
 
+#if PYTHON_VERSION >= 0x3c0
+    NUITKA_DICT_UPDATE_VERSION(tstate, result_mp);
+#else
     NUITKA_DICT_NEXT_VERSION(result_mp);
+#endif
 
     return true;
 }
 #endif
+
+#if PYTHON_VERSION >= 0x3f0
+static PyObject *dictUnpackKeysFromMethod(PyThreadState *tstate, PyObject *other, PyObject *keys_func) {
+    PyObject *keys_iterable = CALL_FUNCTION_NO_ARGS(tstate, keys_func);
+    Py_DECREF(keys_func);
+
+    if (unlikely(keys_iterable == NULL)) {
+        return NULL;
+    }
+
+    if (PyList_CheckExact(keys_iterable) || PyTuple_CheckExact(keys_iterable)) {
+        return keys_iterable;
+    }
+
+    PyObject *keys_iter = MAKE_ITERATOR(tstate, keys_iterable);
+
+    if (unlikely(keys_iter == NULL)) {
+        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other,
+                                                            keys_iterable);
+        }
+
+        Py_DECREF(keys_iterable);
+        return NULL;
+    }
+
+    Py_DECREF(keys_iterable);
+
+    PyObject *keys = PySequence_List(keys_iter);
+    Py_DECREF(keys_iter);
+
+    return keys;
+}
+#endif
+
+static PyObject *dictKeysToIterator(PyThreadState *tstate, PyObject *other, PyObject *keys) {
+    PyObject *iter = MAKE_ITERATOR(tstate, keys);
+
+    if (unlikely(iter == NULL)) {
+#if PYTHON_VERSION >= 0x340
+        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
+#if PYTHON_VERSION >= 0x3f0
+            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other, keys);
+#elif PYTHON_VERSION >= 0x370
+            SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s.keys() returned a non-iterable (type %s)",
+                                                Py_TYPE(other)->tp_name, Py_TYPE(keys)->tp_name);
+#else
+            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "o.keys() are not iterable");
+#endif
+        }
+#endif
+    }
+
+    NUITKA_UNREFERENCED_PARAMETER(other);
+    return iter;
+}
+
+#if PYTHON_VERSION >= 0x3f0
+PyObject *DICT_MAPPING_KEYS_ITERATOR_315(PyThreadState *tstate, PyObject *mapping, PyObject *keys_func) {
+#else
+PyObject *DICT_MAPPING_KEYS_ITERATOR(PyThreadState *tstate, PyObject *mapping) {
+#endif
+    CHECK_OBJECT(mapping);
+
+    if (PyDict_CheckExact(mapping)) {
+        return MAKE_ITERATOR(tstate, mapping);
+    }
+
+    PyObject *keys;
+#if PYTHON_VERSION >= 0x3f0
+    CHECK_OBJECT(keys_func);
+    Py_INCREF(keys_func);
+    keys = dictUnpackKeysFromMethod(tstate, mapping, keys_func);
+#else
+    keys = Nuitka_Mapping_Keys(tstate, mapping);
+#endif
+
+    if (unlikely(keys == NULL)) {
+        return NULL;
+    }
+
+    PyObject *iter = dictKeysToIterator(tstate, mapping, keys);
+    Py_DECREF(keys);
+
+    return iter;
+}
 
 static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *other, bool for_unpack) {
     CHECK_OBJECT(dict);
     assert(PyDict_Check(dict));
     CHECK_OBJECT(other);
 
-    if (other == dict) {
-        return 0;
-    }
+#if defined(Py_GIL_DISABLED)
+    // CPython locks both dictionaries for the merge and holds references to
+    // the items it copies, which other threads could release otherwise. Its
+    // check for an empty dictionary is done with the locks held too.
+    if (DICT_CHECK_BUILTIN_ITERATION(other)) {
+        if (other == dict) {
+            return 0;
+        }
 
-    if (PyDict_Check(other) && ((PyDictObject *)other)->ma_used == 0) {
-        return 0;
+        return PyDict_Update(dict, other);
     }
-
-#if PYTHON_VERSION < 0x300
-    if (PyDict_Check(other)) {
 #else
-    if (PyDict_Check(other) && Py_TYPE(other)->tp_iter == PyDict_Type.tp_iter) {
+    if (DICT_CHECK_BUILTIN_ITERATION(other)) {
+        if (other == dict) {
+            return 0;
+        }
+
+        if (((PyDictObject *)other)->ma_used == 0) {
+            return 0;
+        }
+
+#if PYTHON_VERSION >= 0x300
         PyDictObject *other_mp = (PyDictObject *)other;
 #endif
 
-#if !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT && PYTHON_VERSION >= 0x3a0 && !defined(Py_GIL_DISABLED)
+#if !_NUITKA_EXPERIMENTAL_DISABLE_DICT_OPT && PYTHON_VERSION >= 0x3a0
         PyDictObject *target_mp = (PyDictObject *)dict;
 
-        if (target_mp->ma_used == 0 &&
+        if (PyDict_CheckExact(dict) && target_mp->ma_used == 0 &&
             (target_mp->ma_values == NULL || target_mp->ma_keys == Nuitka_DictGetEmptyKeys()) &&
-            PyDict_CheckExact(other) && Nuitka_DictCopyWorthy(other_mp) && NUITKA_DICT_IS_WATCHED(target_mp) == false) {
-            if (unlikely(DICT_CLONE_INTO(tstate, dict, other) == false)) {
-                return -1;
-            }
-
+            PyDict_CheckExact(other) && Nuitka_DictCopyWorthy(other_mp) && DICT_CLONE_INTO(tstate, dict, other)) {
             return 0;
         }
 #endif
@@ -5234,7 +5290,9 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
                 return -1;
             }
         }
-#elif PYTHON_VERSION < 0x3d0
+#elif PYTHON_VERSION < 0x3d6
+        // Python 3.13.6 changed the mutation check from the keys entry count to
+        // the used count.
         Py_ssize_t orig_size = other_mp->ma_keys->dk_nentries;
 #else
         Py_ssize_t orig_size = other_mp->ma_used;
@@ -5259,7 +5317,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
 #if PYTHON_VERSION >= 0x300
 #if PYTHON_VERSION < 0x360
             if (orig_size != DK_SIZE(other_mp->ma_keys)) {
-#elif PYTHON_VERSION < 0x3d0
+#elif PYTHON_VERSION < 0x3d6
             if (orig_size != other_mp->ma_keys->dk_nentries) {
 #else
             if (orig_size != other_mp->ma_used) {
@@ -5276,6 +5334,7 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
 
         return 0;
     }
+#endif
 
     PyObject *keys;
 #if PYTHON_VERSION >= 0x3f0
@@ -5290,40 +5349,14 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
             return -1;
         }
 
-        PyObject *keys_iterable = CALL_FUNCTION_NO_ARGS(tstate, keys_func);
-        Py_DECREF(keys_func);
+        keys = dictUnpackKeysFromMethod(tstate, other, keys_func);
 
-        if (unlikely(keys_iterable == NULL)) {
+        if (unlikely(keys == NULL)) {
             return -1;
-        }
-
-        if (PyList_CheckExact(keys_iterable) || PyTuple_CheckExact(keys_iterable)) {
-            keys = keys_iterable;
-        } else {
-            PyObject *keys_iter = MAKE_ITERATOR(tstate, keys_iterable);
-
-            if (unlikely(keys_iter == NULL)) {
-                if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
-                    SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other,
-                                                                    keys_iterable);
-                }
-
-                Py_DECREF(keys_iterable);
-                return -1;
-            }
-
-            Py_DECREF(keys_iterable);
-
-            keys = PySequence_List(keys_iter);
-            Py_DECREF(keys_iter);
-
-            if (unlikely(keys == NULL)) {
-                return -1;
-            }
         }
     } else
 #else
-    (void)for_unpack;
+    NUITKA_UNREFERENCED_PARAMETER(for_unpack);
 #endif
     {
         keys = Nuitka_Mapping_Keys(tstate, other);
@@ -5333,27 +5366,12 @@ static int _DICT_UPDATE_FROM(PyThreadState *tstate, PyObject *dict, PyObject *ot
         }
     }
 
-    PyObject *iter = MAKE_ITERATOR(tstate, keys);
+    PyObject *iter = dictKeysToIterator(tstate, other, keys);
+    Py_DECREF(keys);
 
     if (unlikely(iter == NULL)) {
-#if PYTHON_VERSION >= 0x340
-        if (CHECK_AND_CLEAR_TYPE_ERROR_OCCURRED(tstate)) {
-#if PYTHON_VERSION >= 0x3f0
-            SET_CURRENT_EXCEPTION_TYPE_COMPLAINT_QUALIFIED2("%s.keys() must return an iterable, not %s", other, keys);
-#elif PYTHON_VERSION >= 0x370
-            SET_CURRENT_EXCEPTION_TYPE0_FORMAT2(PyExc_TypeError, "%s.keys() returned a non-iterable (type %s)",
-                                                Py_TYPE(other)->tp_name, Py_TYPE(keys)->tp_name);
-#else
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "o.keys() are not iterable");
-#endif
-        }
-#endif
-
-        Py_DECREF(keys);
         return -1;
     }
-
-    Py_DECREF(keys);
 
     PyObject *key;
 
@@ -5488,7 +5506,9 @@ uint64_t nuitka_dict_version_tag_counter = ((uint64_t)1) << 32;
 #endif
 
 #if NUITKA_DICT_HAS_FREELIST
-PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate) {
+static inline PyObject *_MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate) {
+    assert(const_dict_empty != NULL);
+
     PyDictObject *empty_dict_mp = (PyDictObject *)const_dict_empty;
 
 #if PYTHON_VERSION < 0x3c0
@@ -5516,13 +5536,28 @@ PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate) {
     Nuitka_Py_IncRefTotal(tstate);
 #endif
 
-    // Python 3.14 tracks even empty dicts, older versions did not.
-#if PYTHON_VERSION >= 0x3e0
-    Nuitka_GC_Track(result_mp);
-#endif
-
     return (PyObject *)result_mp;
 }
+
+PyObject *MAKE_DICT_EMPTY(PyThreadState *tstate) {
+    PyObject *result = _MAKE_DICT_EMPTY_UNTRACKED(tstate);
+
+    // Python 3.14 tracks even empty dicts, older versions did not.
+#if PYTHON_VERSION >= 0x3e0
+    Nuitka_GC_Track(result);
+#endif
+
+    return result;
+}
+
+#if PYTHON_VERSION >= 0x3e0
+PyObject *MAKE_DICT_EMPTY_UNTRACKED(PyThreadState *tstate) {
+    PyObject *result = _MAKE_DICT_EMPTY_UNTRACKED(tstate);
+    assert(!_PyObject_GC_IS_TRACKED(result));
+
+    return result;
+}
+#endif
 #endif
 
 PyObject *MAKE_DICT_PRESIZED(PyThreadState *tstate, Py_ssize_t size) {
@@ -5532,7 +5567,7 @@ PyObject *MAKE_DICT_PRESIZED(PyThreadState *tstate, Py_ssize_t size) {
     // Match CPython's "_PyDict_NewPresized", which only pre-sizes beyond 5
     // entries.
     if (size > 5) {
-        int res;
+        NUITKA_MAY_BE_UNUSED int res;
 
 #if PYTHON_VERSION >= 0x3b0
         res = Nuitka_DictResize(tstate, (PyDictObject *)result, Nuitka_DictCalculateLog2Keysize((size * 3 + 1) / 2),
@@ -5547,13 +5582,10 @@ PyObject *MAKE_DICT_PRESIZED(PyThreadState *tstate, Py_ssize_t size) {
         res = Nuitka_DictResizeLegacy((PyDictObject *)result, (size * 3 + 1) / 2);
 #endif
 
-        if (unlikely(res < 0)) {
-            Py_DECREF(result);
-            return NULL;
-        }
+        assert(res == 0);
     }
 #else
-    (void)size;
+    NUITKA_UNREFERENCED_PARAMETER(size);
 #endif
 
     return result;
@@ -5572,11 +5604,7 @@ PyObject *MAKE_DICT_PRESIZED_UNICODE(PyThreadState *tstate, Py_ssize_t size) {
     Py_ssize_t minused = size > 5 ? (size * 3 + 1) / 2 : size;
 
     PyDictKeysObject *keys = Nuitka_DictNewKeysObject(tstate, Nuitka_DictCalculateLog2Keysize(minused), true);
-
-    if (unlikely(keys == NULL)) {
-        Py_DECREF(result_mp);
-        return NULL;
-    }
+    assert(keys != NULL);
 
     Nuitka_DictKeysDecref(tstate, result_mp->ma_keys);
 

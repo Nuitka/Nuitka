@@ -208,6 +208,35 @@ struct Nuitka_FrameObject {
 #define NUITKA_FRAME_LOCALS_STORAGE(frame) ((frame)->m_locals_storage)
 #endif
 
+enum { NUITKA_TRACEBACK_ALWAYS = 0, NUITKA_TRACEBACK_SKIP_SAME_FRAME = 1, NUITKA_TRACEBACK_SKIP_RERAISE = 2 };
+
+NUITKA_MAY_BE_UNUSED static void Nuitka_Frame_AddTraceback(struct Nuitka_ExceptionPreservationItem *exception_state,
+                                                           struct Nuitka_FrameObject *frame, int lineno, int flags) {
+    // Another thread can replace __traceback__ while we inspect it or allocate a frame entry.
+    PyTracebackObject *previous = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    if (previous != NULL && (((flags & NUITKA_TRACEBACK_SKIP_RERAISE) && lineno == 0) ||
+                             ((flags & NUITKA_TRACEBACK_SKIP_SAME_FRAME) && previous->tb_frame == &frame->m_frame))) {
+        Py_DECREF(previous);
+        return;
+    }
+
+    PyTracebackObject *traceback = MAKE_TRACEBACK(frame, lineno);
+    traceback->tb_next = previous;
+    SET_EXCEPTION_STATE_TRACEBACK(exception_state, traceback);
+}
+
+NUITKA_MAY_BE_UNUSED static void
+Nuitka_Frame_RestoreExceptionLine(struct Nuitka_FrameObject *frame,
+                                  struct Nuitka_ExceptionPreservationItem *exception_state) {
+    PyTracebackObject *traceback = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    if (traceback != NULL) {
+        if (traceback->tb_frame == &frame->m_frame) {
+            frame->m_frame.f_lineno = traceback->tb_lineno;
+        }
+        Py_DECREF(traceback);
+    }
+}
+
 inline static void CHECK_CODE_OBJECT(PyCodeObject *code_object) { CHECK_OBJECT(code_object); }
 
 NUITKA_MAY_BE_UNUSED static inline bool isFrameUnusable(struct Nuitka_FrameObject *frame_object) {
@@ -435,7 +464,7 @@ NUITKA_MAY_BE_UNUSED inline static void popFrameStack(PyThreadState *tstate) {
     CHECK_OBJECT(frame_object);
 
 #if _DEBUG_FRAME
-    printf("Taking off frame %s %s\n", Nuitka_String_AsString(PyObject_Str((PyObject *)frame_object)),
+    printf("Taking off frame %s %s\n", Nuitka_String_AsString(BUILTIN_STR_OR_UNICODE1((PyObject *)frame_object)),
            Nuitka_String_AsString(PyObject_Repr((PyObject *)Nuitka_Frame_GetCodeObject(&frame_object->m_frame))));
 #endif
 
@@ -575,7 +604,8 @@ NUITKA_MAY_BE_UNUSED static inline void Nuitka_FrameCache_Release(struct Nuitka_
 }
 
 NUITKA_MAY_BE_UNUSED static inline struct Nuitka_FrameCacheHandle *
-Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_FrameObject **frame) {
+Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_FrameObject **frame,
+                       PyObject *expected_globals) {
     assert(cache != NULL);
     assert(frame != NULL);
 
@@ -596,7 +626,16 @@ Nuitka_FrameCache_Take(struct Nuitka_FrameCacheHandle *cache, struct Nuitka_Fram
         return cache;
     }
 
-    if (isFrameUnusable(cached_frame)) {
+    // A module may be executed again in a new module object, e.g. after
+    // removing its previous instance from sys.modules. A cached frame still
+    // owns the old globals dictionary; it must not be used for the new one.
+#if PYTHON_VERSION < 0x3b0
+    PyObject *cached_globals = cached_frame->m_frame.f_globals;
+#else
+    PyObject *cached_globals = cached_frame->m_interpreter_frame.f_globals;
+#endif
+
+    if (isFrameUnusable(cached_frame) || cached_globals != expected_globals) {
         cache->frame = NULL;
         cached_frame->m_frame_cache = NULL;
 

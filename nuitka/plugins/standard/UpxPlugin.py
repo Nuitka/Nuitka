@@ -6,7 +6,11 @@
 import os
 
 from nuitka.build.SconsUtils import getSconsCompilerUsed
-from nuitka.options.Options import isOnefileMode, shallNotCompressOnefile
+from nuitka.options.Options import (
+    getCfProtectionMode,
+    isOnefileMode,
+    shallNotCompressOnefile,
+)
 from nuitka.OutputDirectories import getSourceDirectoryPath
 from nuitka.plugins.PluginBase import NuitkaPluginBase
 from nuitka.utils.AppDirs import getCacheDir
@@ -17,7 +21,7 @@ from nuitka.utils.FileOperations import (
     getUserInputNormalizedPath,
 )
 from nuitka.utils.Hashing import Hash
-from nuitka.utils.Utils import isLinux
+from nuitka.utils.Utils import isLinux, isWin32Windows
 
 
 class NuitkaPluginUpx(NuitkaPluginBase):
@@ -41,6 +45,13 @@ class NuitkaPluginUpx(NuitkaPluginBase):
         self.upx_nocache = upx_nocache
 
     def onCompilationStartChecks(self):
+        if isWin32Windows() and getCfProtectionMode() not in ("auto", "none"):
+            return self.sysexit(
+                "Error, UPX plugin cannot be used together with '--cf-protection=%s' on Windows."
+                % getCfProtectionMode(),
+                reporting=False,
+            )
+
         if self.upx_binary is None:
             self.sysexit("""\
 No UPX binary found, please use '--upx-binary' option to specify it.""")

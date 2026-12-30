@@ -36,10 +36,10 @@ from nuitka.utils.CStrings import decodePythonIdentifierFromC
 from nuitka.Variables import updateVariablesFromCollection
 
 from .ChildrenHavingMixins import (
-    ChildHavingBodyOptionalMixin,
+    ChildrenExpressionFunctionBodyBaseMixin,
+    ChildrenExpressionFunctionCallMixin,
     ChildrenExpressionFunctionCreationMixin,
-    ChildrenHavingDefaultsTupleFunctionRefMixin,
-    ChildrenHavingFunctionValuesTupleMixin,
+    ChildrenExpressionFunctionCreationOldMixin,
 )
 from .CodeObjectSpecs import CodeObjectSpec
 from .ContainerMakingNodes import makeExpressionMakeTupleOrConstant
@@ -69,7 +69,7 @@ class MaybeLocalVariableUsage(Exception):
 class ExpressionFunctionBodyBase(
     ClosureTakerMixin,
     ClosureGiverNodeMixin,
-    ChildHavingBodyOptionalMixin,
+    ChildrenExpressionFunctionBodyBaseMixin,
     ExpressionBase,
 ):
     # TODO: The code_prefix should be a class attribute instead.
@@ -84,6 +84,8 @@ class ExpressionFunctionBodyBase(
         "temp_scopes",
         "preserver_id",
         "flags",
+        "needs_c_code",
+        "variable_user_variables",
     )
 
     if python_version >= 0x300:
@@ -95,7 +97,7 @@ class ExpressionFunctionBodyBase(
         while provider.isExpressionOutlineBody():
             provider = provider.getParentVariableProvider()
 
-        ChildHavingBodyOptionalMixin.__init__(
+        ChildrenExpressionFunctionBodyBaseMixin.__init__(
             self,
             body=body,
         )
@@ -114,6 +116,9 @@ class ExpressionFunctionBodyBase(
         # usage, which modifies some behaviors.
         self.flags = flags or None
 
+        self.needs_c_code = False
+        self.variable_user_variables = None
+
         # Hack: This allows some APIs to work although this is not yet
         # officially a child yet. Important during building.
         self.parent = provider
@@ -126,10 +131,48 @@ class ExpressionFunctionBodyBase(
             self.non_local_declarations = None
 
     def getCloneArgs(self):
-        result = ChildHavingBodyOptionalMixin.getCloneArgs(self)
+        result = ChildrenExpressionFunctionBodyBaseMixin.getCloneArgs(self)
         result["name"] += "_clone"
 
         return result
+
+    def finalize(self):
+        self.removeVariableUsers()
+        ChildrenExpressionFunctionBodyBaseMixin.finalize(self)
+
+    def registerVariableUser(self, variable):
+        if self.variable_user_variables is None:
+            self.variable_user_variables = set()
+
+        self.variable_user_variables.add(variable)
+
+    def unregisterVariableUser(self, variable):
+        if self.variable_user_variables is not None:
+            self.variable_user_variables.discard(variable)
+
+            if not self.variable_user_variables:
+                self.variable_user_variables = None
+
+    def removeVariableUsers(self):
+        if self.variable_user_variables is not None:
+            for variable in tuple(self.variable_user_variables):
+                variable.removeVariableUser(self)
+
+            self.variable_user_variables = None
+
+    def updateTakenVariablesTranslations(self, variable_translations):
+        old_taken = self.taken
+        new_taken = set(
+            variable_translations.get(variable, variable) for variable in old_taken
+        )
+
+        for variable in old_taken - new_taken:
+            variable.removeVariableUser(self)
+
+        self.taken = new_taken
+
+        for variable in new_taken:
+            variable.addVariableUser(self)
 
     @staticmethod
     def isExpressionFunctionBodyBase():
@@ -168,6 +211,12 @@ class ExpressionFunctionBodyBase(
 
     def hasFlag(self, flag):
         return self.flags is not None and flag in self.flags
+
+    def markAsNeedsCCode(self):
+        self.needs_c_code = True
+
+    def needsCCode(self):
+        return self.needs_c_code
 
     def addFlag(self, flag):
         if self.flags is None:
@@ -247,13 +296,16 @@ class ExpressionFunctionBodyBase(
         self.locals_scope.unregisterClosureVariable(variable)
 
         self.taken.remove(variable)
+        variable.removeVariableUser(self)
 
-        self.code_object.removeFreeVarname(variable.getName())
+        if not self.isExpressionOutlineFunctionBase():
+            self.code_object.removeFreeVarname(variable.getName())
 
     def removeModuleVariable(self, variable):
         assert variable.isModuleVariable()
 
         self.taken.remove(variable)
+        variable.removeVariableUser(self)
 
     def hasClosureVariable(self, variable):
         return variable in self.taken
@@ -392,11 +444,8 @@ class ExpressionFunctionBodyBase(
         # pylint: disable=no-self-use,unused-argument
         return None
 
-    def optimizeUnusedClosureVariables(self):
+    def optimizeUnusedClosureVariables(self, trace_collection):
         """Gets called once module is complete, to consider giving up on closure variables."""
-
-        # TODO: Use "self" in the future avoiding this uncertainty
-        assert self.trace_collection.owner is self
 
         for closure_variable in self.getClosureVariables():
             # Need to take closure of those either way
@@ -406,8 +455,8 @@ class ExpressionFunctionBodyBase(
             ):
                 continue
 
-            if closure_variable.hasEmptyTracesFor(self.trace_collection.owner):
-                self.trace_collection.signalChange(
+            if closure_variable.hasEmptyTracesFor(trace_collection.owner):
+                trace_collection.signalChange(
                     "var_usage",
                     self.source_ref,
                     message="Remove unused closure variable '%s'."
@@ -950,6 +999,9 @@ def _makeFunctionBodyClone(
     for variable in function_body.taken:
         result.taken.add(all_variable_translations.get(variable, variable))
 
+    for variable in result.taken:
+        variable.addVariableUser(result)
+
     if python_version >= 0x300:
         result.qualname_setup = function_body.qualname_setup
 
@@ -1063,10 +1115,7 @@ def _updateFunctionBodyInPlace(
             for variable in function_body.auto_release
         )
 
-    function_body.taken = set(
-        variable_translations.get(variable, variable)
-        for variable in function_body.taken
-    )
+    function_body.updateTakenVariablesTranslations(variable_translations)
 
     if function_body.locals_scope is not None:
         function_body.locals_scope.translateClosureVariables(variable_translations)
@@ -1127,10 +1176,8 @@ class _FunctionBodyRefCloneVisitor(VisitorNoopMixin):
 
     def onEnterNode(self, node):
         if node.isExpressionFunctionBodyBase():
-            node.taken = set(
-                self.variable_translations.get(variable, variable)
-                for variable in node.taken
-            )
+            node.updateTakenVariablesTranslations(self.variable_translations)
+
             if node.locals_scope is not None:
                 node.locals_scope.translateClosureVariables(self.variable_translations)
         elif node.isStatementsFrame():
@@ -1254,6 +1301,19 @@ class ExpressionFunctionCreationMixin(SideEffectsFromChildrenMixin):
     def getTypeShape():
         return tshape_function
 
+    @staticmethod
+    def getTruthValue():
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionBool(exception_type):
+        # pylint: disable=unused-argument
+        return False
+
+    @staticmethod
+    def mayHaveSideEffectsBool():
+        return False
+
     def computeExpression(self, trace_collection):
         self.variable_closure_traces = []
 
@@ -1288,6 +1348,11 @@ class ExpressionFunctionCreationMixin(SideEffectsFromChildrenMixin):
         annotations = self.subnode_annotations
 
         if annotations is not None and annotations.mayRaiseException(exception_type):
+            return True
+
+        type_params = self.subnode_type_params
+
+        if type_params is not None and type_params.mayRaiseException(exception_type):
             return True
 
         return False
@@ -1422,7 +1487,7 @@ error""" % self.getName(),
 
 class ExpressionFunctionCreationOld(
     ExpressionFunctionCreationMixin,
-    ChildrenHavingDefaultsTupleFunctionRefMixin,
+    ChildrenExpressionFunctionCreationOldMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_FUNCTION_CREATION_OLD"
@@ -1442,7 +1507,7 @@ class ExpressionFunctionCreationOld(
     __slots__ = ("variable_closure_traces",)
 
     def __init__(self, defaults, function_ref, source_ref):
-        ChildrenHavingDefaultsTupleFunctionRefMixin.__init__(
+        ChildrenExpressionFunctionCreationOldMixin.__init__(
             self,
             defaults=defaults,
             function_ref=function_ref,
@@ -1607,7 +1672,7 @@ def _describeInlinedFunctionOutline(new_node):
     return "changed_variable_usage", "in-lined function"
 
 
-class ExpressionFunctionCall(ChildrenHavingFunctionValuesTupleMixin, ExpressionBase):
+class ExpressionFunctionCall(ChildrenExpressionFunctionCallMixin, ExpressionBase):
     """Direct call to a created function body."""
 
     kind = "EXPRESSION_FUNCTION_CALL"
@@ -1617,7 +1682,7 @@ class ExpressionFunctionCall(ChildrenHavingFunctionValuesTupleMixin, ExpressionB
     named_children = ("function", "values|tuple")
 
     def __init__(self, function, values, source_ref):
-        ChildrenHavingFunctionValuesTupleMixin.__init__(
+        ChildrenExpressionFunctionCallMixin.__init__(
             self,
             function=function,
             values=values,

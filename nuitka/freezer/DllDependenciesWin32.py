@@ -18,6 +18,7 @@ from nuitka.options.Options import (
     getMsvcVersion,
     getWindowsRuntimeDllsInclusionOption,
     isShowProgress,
+    shallNotUseDependsExeCachedResults,
 )
 from nuitka.plugins.Hooks import getPluginsCacheContributionValues
 from nuitka.PythonFlavors import isAnacondaPython, isMSYS2MingwPython
@@ -35,6 +36,7 @@ from nuitka.utils.FileOperations import (
     getFileContentByLine,
     getNormalizedPathJoin,
     getSubDirectoriesWithDlls,
+    hasDirectoryContents,
     isFilenameBelowPath,
     isFilenameSameAsOrBelowPath,
     listDir,
@@ -51,9 +53,15 @@ from nuitka.utils.Utils import getArchitecture, isWin32Windows
 from nuitka.Version import version_string
 
 from .DllDependenciesCommon import getPackageSpecificDLLDirectories
-from .DllDependenciesWin32DependsExe import detectDLLsWithDependsExe
+from .DllDependenciesWin32DependsExe import (
+    detectDLLsWithDependsExe,
+    getDependsExePath,
+)
 from .DllDependenciesWin32PEFile import detectDLLsWithPEFile
-from .DllDependenciesWin32WinDepends import detectDLLsWithWinDepends
+from .DllDependenciesWin32WinDepends import (
+    detectDLLsWithWinDepends,
+    getWinDependsExePath,
+)
 
 _msvc_redist_path = None
 
@@ -267,6 +275,38 @@ def _decideDependencyTool():
         return "pefile"
     else:
         return "depends_legacy"
+
+
+def _getDependencyCacheDirectory(dependency_tool):
+    return getNormalizedPathJoin(getCacheDir("library_dependencies"), dependency_tool)
+
+
+def checkWin32DependencyToolAvailability():
+    """Find the selected dependency scanner before starting optimization."""
+
+    dependency_tool = _decideDependencyTool()
+
+    # PE file scanning has no downloadable tool.
+    if dependency_tool == "pefile":
+        return
+
+    # A previous build may be completely covered by cached scan results even
+    # without the dependency scanner being installed. Do not introduce a new
+    # requirement for that case. Cache keys depend on modules and later Scons
+    # information, so a non-empty cache can only be checked as scans are needed.
+    # A partial cache may therefore still need a scanner download later.
+    if not shallNotUseDependsExeCachedResults():
+        cache_dir = _getDependencyCacheDirectory(dependency_tool)
+
+        if hasDirectoryContents(cache_dir):
+            return
+
+    if dependency_tool == "depends_legacy":
+        getDependsExePath()
+    elif dependency_tool == "win_depends":
+        getWinDependsExePath()
+    else:
+        assert False, dependency_tool
 
 
 def detectBinaryPathDLLsWin32(
@@ -638,7 +678,15 @@ def _getCacheFilename(
                 key + value
                 for key, value in iterItems(readSconsReport(source_dir=source_dir))
                 # Ignore values, that are variable per compilation.
-                if key not in ("CLCACHE_STATS", "CCACHE_LOGFILE", "CCACHE_DIR")
+                if key
+                not in (
+                    "CLCACHE_STATS",
+                    "CLCACHE_DIR",
+                    "CCACHE_LOGFILE",
+                    "CCACHE_DIR",
+                    "ZIG_LOCAL_CACHE_DIR",
+                    "ZIG_GLOBAL_CACHE_DIR",
+                )
             )
         )
     else:
@@ -658,9 +706,7 @@ def _getCacheFilename(
     if use_path:
         hash_value.updateFromValues(os.getenv("PATH"))
 
-    cache_dir = getNormalizedPathJoin(
-        getCacheDir("library_dependencies"), dependency_tool
-    )
+    cache_dir = _getDependencyCacheDirectory(dependency_tool)
     makePath(cache_dir)
 
     return getNormalizedPathJoin(cache_dir, hash_value.asHexDigest())

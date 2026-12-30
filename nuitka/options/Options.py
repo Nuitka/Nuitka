@@ -38,6 +38,7 @@ from nuitka.PythonVersions import (
     getNotYetSupportedPythonVersions,
     getSupportedPythonVersions,
     isDebugPython,
+    isFreeThreadedPython,
     isPythonWithGil,
     python_release_level,
     python_version,
@@ -104,6 +105,7 @@ from nuitka.utils.Utils import (
 from nuitka.Version import getCommercialVersion, getNuitkaVersion
 from nuitka.VersionCheck import getNuitkaUpdateStatusValue
 
+from .CommandLineOptionsTools import splitShellPattern
 from .Experimental import isExperimental
 from .OptionParsing import parseOptions, runSpecialCommandsFromOptions
 from .PathSpecs import checkPathSpec
@@ -180,7 +182,10 @@ def _getVersionInformationValues():
     yield "Python: %s" % sys.version.split("\n", 1)[0]
     yield "Flavor: %s" % getPythonFlavorName()
     if python_version >= 0x3D0:
-        yield "GIL: %s" % ("yes" if isPythonWithGil() else "no")
+        if isFreeThreadedPython() and isPythonWithGil():
+            yield "GIL: yes (free-threaded build)"
+        else:
+            yield "GIL: %s" % ("yes" if isPythonWithGil() else "no")
     yield "Executable: %s" % getReportPath(sys.executable)
     yield "OS: %s" % getOS()
     yield "Arch: %s" % getArchitecture()
@@ -273,6 +278,45 @@ when '--target=i686-w64-mingw32' is not specified.""" % option_name
             options_logger.warning(message)
 
 
+DLL_HEADER_LANGUAGES = ("c", "rust")
+
+
+def _warnDllModeOnlyOption(option_name):
+    if not isDllMode():
+        message = """\
+Using DLL mode specific option '%s' has no effect \
+when '--mode=dll' is not specified.""" % option_name
+
+        if options.github_workflow_options:
+            options_logger.info(message)
+        else:
+            options_logger.warning(message)
+
+
+def _normalizeDllHeaderLanguages(raw_values):
+    result = OrderedSet()
+
+    for raw_entry in raw_values:
+        normalized = raw_entry.strip().lower()
+        if not normalized:
+            continue
+
+        if normalized == "none":
+            result.clear()
+        elif normalized in DLL_HEADER_LANGUAGES:
+            result.add(normalized)
+        else:
+            return options_logger.sysexit(
+                "Error, unsupported '--dll-header-language' value '%s', choose from %s, or 'none'."
+                % (
+                    raw_entry.strip(),
+                    ", ".join("'%s'" % lang for lang in DLL_HEADER_LANGUAGES),
+                )
+            )
+
+    return tuple(result)
+
+
 def _warningModuleModeOnlyOption(option_name):
     if options.compilation_mode not in ("module", "package"):
         if options.github_workflow_options:
@@ -285,6 +329,21 @@ specified.""" % option_name)
 Using module mode specific option '%s' has no effect \
 when neither '--mode=module' or --mode='package' is \
 specified.""" % option_name)
+
+
+def _warnExecutableOnlyOption(option_name):
+    if shallMakeModule() or isDllMode():
+        message = """\
+Using executable specific option '%s' has no effect \
+in '%s' mode.""" % (
+            option_name,
+            getCompilationMode(),
+        )
+
+        if options.github_workflow_options:
+            options_logger.info(message)
+        else:
+            options_logger.warning(message)
 
 
 def _warnProjectOnlyOption(option_name):
@@ -457,7 +516,7 @@ def parseArgs():
         if options.project_requires:
             _warnProjectOnlyOption("--project-requires")
 
-        if options.project_name is not None:
+        if options.project_name is not None and not options.main_entry_points:
             _warnProjectOnlyOption("--project-name")
 
     if options.container is None:
@@ -493,6 +552,11 @@ def parseArgs():
 Error, conflicting options '--mingw64' and '--clang'. Note that Clang is no \
 longer part of Winlibs and therefore no more available this way. Use only \
 --clang to use it from a MSVC installation.""")
+
+    if isMSYS2MingwPython() and options.clang:
+        return options_logger.sysexit(
+            "Error, cannot use '--clang' with MSYS2 MinGW64 Python."
+        )
 
     if (
         isWin32Windows()
@@ -633,12 +697,12 @@ longer part of Winlibs and therefore no more available this way. Use only \
         elif options.compilation_mode in ("module", "package"):
             options.module_mode = True
         elif options.compilation_mode == "app":
-            if isMacOS():
+            if getTargetSpecification().getTargetOS() == "Darwin":
                 options.macos_create_bundle = True
             else:
                 options.is_onefile = True
         elif options.compilation_mode == "app-dist":
-            if isMacOS():
+            if getTargetSpecification().getTargetOS() == "Darwin":
                 options.macos_create_bundle = True
             else:
                 options.is_standalone = True
@@ -648,6 +712,8 @@ longer part of Winlibs and therefore no more available this way. Use only \
             pass
         else:
             assert False, options.compilation_mode
+
+    states.has_guaranteed_runtime_gil = hasGuaranteedRuntimeGil()
 
     # Onefile implies standalone build.
     if options.is_onefile:
@@ -750,6 +816,14 @@ Error, the value given for '--onefile-child-grace-time' must be integer or 'infi
         _warningModuleModeOnlyOption("--no-pyi-file")
     if not shallCreatePyiFileContainStubs():
         _warningModuleModeOnlyOption("--no-pyi-stubs")
+
+    if options.dll_header_languages:
+        _warnDllModeOnlyOption("--dll-header-language")
+        options.dll_header_languages = _normalizeDllHeaderLanguages(
+            options.dll_header_languages
+        )
+    else:
+        options.dll_header_languages = None
 
     if options.force_stdout_spec:
         options.force_stdout_spec = checkPathSpec(
@@ -1144,7 +1218,7 @@ release will add it. In the mean time use '%s' instead."""
                 )
             )
 
-    if not isPythonWithGil():
+    if isFreeThreadedPython():
         general.warning("""\
 The Python without GIL (free-threaded) is only experimentally supported \
 by Nuitka.""")
@@ -1187,12 +1261,18 @@ library. Please upgrade/downgrade to a supported micro version.""")
             % default_mode_name_mode
         )
 
-    if getWindowsIconExecutablePath():
+    if options.icon_exe_path is not None:
         _warnWindowsSpecificOption("--windows-icon-from-exe")
-    if shallAskForWindowsAdminRights():
+        _warnExecutableOnlyOption("--windows-icon-from-exe")
+    if options.windows_icon_path:
+        _warnWindowsSpecificOption("--windows-icon-from-ico")
+        _warnExecutableOnlyOption("--windows-icon-from-ico")
+    if options.windows_uac_admin:
         _warnWindowsSpecificOption("--windows-uac-admin")
-    if shallAskForWindowsUIAccessRights():
+        _warnExecutableOnlyOption("--windows-uac-admin")
+    if options.windows_uac_uiaccess:
         _warnWindowsSpecificOption("--windows-uac-uiaccess")
+        _warnExecutableOnlyOption("--windows-uac-uiaccess")
     if getWindowsSplashScreen():
         _warnWindowsSpecificOption("--onefile-windows-splash-screen-image")
     if options.mingw64 is not None:
@@ -1239,7 +1319,7 @@ library. Please upgrade/downgrade to a supported micro version.""")
     if options.windows_create_installer:
         _warnWindowsSpecificOption("--windows-create-installer")
 
-        if not isStandaloneMode():
+        if not isStandaloneMode() or isDllMode():
             return options_logger.sysexit(
                 "Error, Windows installer creation requires standalone or onefile mode, not '%s' mode."
                 % getCompilationMode()
@@ -1274,7 +1354,7 @@ library. Please upgrade/downgrade to a supported micro version.""")
     if options.linux_create_installer:
         _warnLinuxSpecificOption("--linux-create-installer")
 
-        if not isStandaloneMode():
+        if not isStandaloneMode() or isDllMode():
             return options_logger.sysexit(
                 "Error, Linux installer creation requires standalone or onefile mode, not '%s' mode."
                 % getCompilationMode()
@@ -1329,7 +1409,9 @@ require '--company-name' and '--product-name' to be given.""",
 
     if options.msvc_version:
         if isMSYS2MingwPython() or isPosixWindows():
-            return options_logger.sysexit("Requesting MSVC on MSYS2 is not allowed.")
+            return options_logger.sysexit(
+                "Requesting MSVC on %s is not allowed." % getPythonFlavorName()
+            )
 
         if isMingw64():
             return options_logger.sysexit(
@@ -1445,10 +1527,36 @@ make sure that is intended."""
             "Providing PGO arguments without enabling PGO mode has no effect."
         )
 
-    if (isCPgoMode() or isPythonPgoMode()) and shallMakeDll():
+    if (isCPgoMode() or isPythonPgoMode()) and (
+        isDllMode() or (isCPgoMode() and isMakeOnefileDllMode())
+    ):
         return options_logger.sysexit(
             "Error, using PGO with '%s' mode is not supported." % getCompilationMode()
         )
+
+    if (
+        isCPgoMode()
+        and options.lto == "no"
+        and isWin32Windows()
+        and isWin32Target()
+        and options.container is None
+        and "CC" not in os.environ
+        and not options.clang
+        and getMsvcVersion() not in (None, "list")
+    ):
+        return options_logger.sysexit(
+            "Error, '--pgo-c' requires LTO with MSVC and cannot be used with LTO disabled."
+        )
+
+    if shallExecuteImmediately() and isDllMode():
+        return options_logger.sysexit("""\
+Error, cannot use '--run' with '--mode=dll', a host program is required to \
+load and execute the created shared library.""")
+
+    if shallExecuteImmediately() and isPosixWindows():
+        return options_logger.sysexit("""\
+Error, cannot use '--run' on POSIX Windows (%s), execute the compiled binary \
+directly instead.""" % getPythonFlavorName())
 
     if isCPgoMode() and shallMakeModule():
         optimization_logger.warning("""\
@@ -1498,6 +1606,8 @@ to work.""")
 
     if (
         isWin32Windows()
+        and not shallMakeModule()
+        and not isDllMode()
         and 0x340 <= python_version < 0x380
         and getWindowsConsoleMode() != "disable"
     ):
@@ -1511,17 +1621,21 @@ console window for deployment.
             mnemonic="old-python-windows-console",
         )
 
-    if shallMakeModule() and (getForcedStderrPath() or getForcedStdoutPath()):
+    if (shallMakeModule() or isDllMode()) and (
+        options.force_stdout_spec or options.force_stderr_spec
+    ):
         general.warning("""\
-Extension modules do not control process outputs, therefore the \
-options '--force-stdout-spec' and '--force-stderr-spec' have no \
-impact and should not be specified.""")
+In '%s' mode, the host process controls process outputs, therefore the \
+options '--force-stdout-spec' and '--force-stderr-spec' have no impact \
+and should not be specified.""" % getCompilationMode())
 
-    if shallMakeModule() and options.console_mode is not None:
-        general.warning("""\
-Extension modules are not binaries, and therefore the option \
-'--windows-console-mode' does not have an impact and should \
-not be specified.""")
+    if (shallMakeModule() or isDllMode()) and options.console_mode is not None:
+        general.warning(
+            """\
+In '%s' mode, the host process controls the console, therefore the option \
+'--windows-console-mode' has no impact and should not be specified."""
+            % getCompilationMode()
+        )
 
     if options.disable_console in (True, False):
         if isWin32Windows():
@@ -1574,6 +1688,20 @@ Do not cross compile using '--macos-target-arch=%s, instead execute with '%s'.""
                 )
             )
         )
+
+    if (
+        isStandaloneMode()
+        and isWin32Windows()
+        and getTargetSpecification().hasTargetSupportForDLLs()
+        and not shallNotDoExecCCompilerCall()
+        and not isMonolithPy()
+    ):
+        # Cyclic dependency
+        from nuitka.freezer.DllDependenciesWin32 import (
+            checkWin32DependencyToolAvailability,
+        )
+
+        checkWin32DependencyToolAvailability()
 
 
 def isVerbose():
@@ -1679,10 +1807,7 @@ def isMakeOnefileDllMode():
 
     if isExperimental("onefile-dll"):
         return True
-    if isExperimental("onefile-no-dll"):
-        return False
-
-    if options is not None and options.onefile_no_dll:
+    if isExperimental("onefile-no-dll") or isCPgoMode() or options.onefile_no_dll:
         return False
 
     if isWin32Windows() and isOnefileTempDirMode():
@@ -1693,11 +1818,14 @@ def isMakeOnefileDllMode():
     return False
 
 
+def isDllMode():
+    """*bool* derived from ``--mode=dll`` (DLL execution mode)."""
+    return options is not None and options.compilation_mode == "dll"
+
+
 def shallMakeDll():
-    """:returns: bool derived from ``--mode=dll``."""
-    return options is not None and (
-        options.compilation_mode == "dll" or isMakeOnefileDllMode()
-    )
+    """*bool*, whether Python code is compiled as a shared library (``--mode=dll`` or onefile DLL mode)."""
+    return isDllMode() or isMakeOnefileDllMode()
 
 
 def shallMakeExe():
@@ -1713,6 +1841,14 @@ def shallCreatePyiFile():
 def shallCreatePyiFileContainStubs():
     """*bool* = **not** ``--no-pyi-stubs``"""
     return options.pyi_stubs
+
+
+def getDllHeaderLanguages():
+    """*tuple* of host binding languages from ``--dll-header-language``."""
+    if options is None or options.dll_header_languages is None:
+        return ("c",)
+
+    return options.dll_header_languages
 
 
 def isAllowedToReexecute():
@@ -1738,16 +1874,12 @@ def shallFollowAllImports():
     return options.is_standalone or options.follow_all is True
 
 
-def _splitShellPattern(value):
-    return value.split(",") if "{" not in value else [value]
-
-
 def _getDataFileSrcPatterns(data_file_desc):
     if data_file_desc.count("=") == 1:
         src, dst = data_file_desc.split("=", 1)
 
         src_patterns = [
-            getUserInputNormalizedPath(pattern) for pattern in _splitShellPattern(src)
+            getUserInputNormalizedPath(pattern) for pattern in splitShellPattern(src)
         ]
     else:
         src, dst, pattern = data_file_desc.split("=", 2)
@@ -1755,72 +1887,45 @@ def _getDataFileSrcPatterns(data_file_desc):
 
         src_patterns = [
             getNormalizedPathJoin(src, getUserInputNormalizedPath(p))
-            for p in _splitShellPattern(pattern)
+            for p in splitShellPattern(pattern)
         ]
 
     return src, dst, src_patterns
 
 
-def splitShellPatterns(values):
-    result = []
-    for value in values:
-        result += _splitShellPattern(value)
-    return tuple(result)
-
-
 def getShallFollowInNoCase():
     """*list*, items of ``--nofollow-import-to=``"""
-    return sum([_splitShellPattern(x) for x in options.follow_not_modules], [])
+    return options.follow_not_modules
 
 
 def getShallFollowModules():
     """*list*, items of ``--follow-import-to=`` amended with what ``--include-module`` and ``--include-package`` got"""
-    return sum(
-        [
-            _splitShellPattern(x)
-            for x in options.follow_modules
-            + options.include_modules
-            + options.include_packages
-        ],
-        [],
-    )
+    return options.follow_modules + options.include_modules + options.include_packages
 
 
 def getShallFollowExtra():
     """*list*, items of ``--include-plugin-directory=``"""
-    return [
-        getUserInputNormalizedPath(p)
-        for x in options.include_extra
-        for p in _splitShellPattern(x)
-    ]
+    return [getUserInputNormalizedPath(p) for p in options.include_extra]
 
 
 def getShallFollowExtraFilePatterns():
     """*list*, items of ``--include-plugin-files=``"""
-    return [
-        getUserInputNormalizedPath(p)
-        for x in options.include_extra_files
-        for p in _splitShellPattern(x)
-    ]
+    return [getUserInputNormalizedPath(p) for p in options.include_extra_files]
 
 
 def getMustIncludeModules():
     """*OrderedSet*, items of ``--include-module=``"""
-    return OrderedSet(sum([_splitShellPattern(x) for x in options.include_modules], []))
+    return OrderedSet(options.include_modules)
 
 
 def getMustIncludePackages():
     """*OrderedSet*, items of ``--include-package=``"""
-    return OrderedSet(
-        sum([_splitShellPattern(x) for x in options.include_packages], [])
-    )
+    return OrderedSet(options.include_packages)
 
 
 def getShallIncludeDistributionMetadata():
     """*list*, items of ``--include-distribution-metadata=``"""
-    return sum(
-        [_splitShellPattern(x) for x in options.include_distribution_metadata], []
-    )
+    return options.include_distribution_metadata
 
 
 def getShallIncludePackageData():
@@ -1830,9 +1935,7 @@ def getShallIncludePackageData():
     """
     result = []
 
-    for package_data_pattern in sum(
-        [_splitShellPattern(x) for x in options.package_data], []
-    ):
+    for package_data_pattern in options.package_data:
         if ":" in package_data_pattern:
             package_name, filename_pattern = package_data_pattern.split(":", 1)
             # Empty equals None.
@@ -1842,7 +1945,7 @@ def getShallIncludePackageData():
             filename_pattern = None
 
         if not package_name:
-            options_logger.sysexit(
+            return options_logger.sysexit(
                 "Error, '--include-package-data' does not accept empty values as in '%s'."
                 % package_data_pattern
             )
@@ -1929,6 +2032,11 @@ def shallWarnUnusualCode():
 def assumeYesForDownloads():
     """:returns: bool derived from ``--assume-yes-for-downloads``"""
     return options is not None and options.assume_yes_for_downloads
+
+
+def shallAllowDownloadChecksumMismatch():
+    """:returns: bool derived from ``--allow-download-checksum-mismatch``"""
+    return options is not None and options.allow_download_checksum_mismatch
 
 
 def getUpdateCheckMode():
@@ -2141,6 +2249,14 @@ def _getLtoFlagsFromEnvironment():
                 result.append((variable_name, flag, "yes"))
             elif flag == "-fno-lto":
                 result.append((variable_name, flag, "no"))
+            elif isWin32Windows():
+                flag_upper = flag.upper()
+                if flag_upper in ("/GL", "-GL", "/LTCG", "-LTCG"):
+                    result.append((variable_name, flag, "yes"))
+                elif flag_upper in ("/GL-", "-GL-", "/LTCG:OFF", "-LTCG:OFF"):
+                    result.append((variable_name, flag, "no"))
+                elif flag_upper.startswith(("/LTCG:", "-LTCG:")):
+                    result.append((variable_name, flag, "yes"))
 
     return result
 
@@ -2300,8 +2416,8 @@ def shallCreateScriptFileForExecution():
     mode too.
     """
 
-    # WASI binaries are executed by a WASI runtime, not a shell script.
-    if isWasiTarget():
+    # WASI binaries and shared libraries/modules are not executed via a wrapper script.
+    if isWasiTarget() or shallMakeModule() or isDllMode():
         return False
 
     # AIX standalone, but not onefile mode.
@@ -2433,6 +2549,8 @@ def shallDisableBytecodeCacheUsage():
 
 def getWindowsConsoleMode():
     """:returns: str from ``--windows-console-mode``"""
+    if shallMakeModule() or isDllMode():
+        return "force"
     if options.disable_console is True:
         return "disable"
     if options.disable_console is False:
@@ -2617,11 +2735,6 @@ def shallUseDirectConstantBlobs():
     """Decide if direct per-blob constants access shall be used."""
 
     return isExperimental("direct-constant-blobs")
-
-
-def shallRemoveBytecodeLineNumbers():
-    """*bool* indicating if bytecode line numbers should be removed."""
-    return False
 
 
 def getResourceMode(onefile):
@@ -2905,7 +3018,7 @@ def _checkedIconPaths(icon_paths, allow_index=False):
 
 def getWindowsIconPaths():
     """*tuple of str*, values of ``--windows-icon-from-ico``"""
-    if not isWin32Windows():
+    if not isWin32Windows() or shallMakeModule() or isDllMode():
         return ()
 
     return _checkedIconPaths(options.windows_icon_path, allow_index=True)
@@ -2938,7 +3051,7 @@ def getMacOSBundleIconFilename():
 
 def getWindowsIconExecutablePath():
     """*str* or *None* if not given, value of ``--windows-icon-from-exe``"""
-    if not isWin32Windows():
+    if not isWin32Windows() or shallMakeModule() or isDllMode():
         return None
 
     return (
@@ -2950,17 +3063,17 @@ def getWindowsIconExecutablePath():
 
 def shallAskForWindowsAdminRights():
     """*bool*, value of ``--windows-uac-admin`` or ``--windows-uac-uiaccess``"""
-    return options.windows_uac_admin
+    return options.windows_uac_admin and not shallMakeModule() and not isDllMode()
 
 
 def shallAskForWindowsUIAccessRights():
     """*bool*, value of ``--windows-uac-uiaccess``"""
-    return options.windows_uac_uiaccess
+    return options.windows_uac_uiaccess and not shallMakeModule() and not isDllMode()
 
 
 def shallCreateWindowsInstaller():
     """*bool*, value of ``--windows-create-installer``"""
-    return options.windows_create_installer and isWin32Windows()
+    return options.windows_create_installer and isWin32Windows() and not isDllMode()
 
 
 def getWindowsInstallerNsisPath():
@@ -3012,7 +3125,7 @@ def getWindowsInstallerMode():
 
 def shallCreateLinuxInstaller():
     """*bool*, value of ``--linux-create-installer``"""
-    return options.linux_create_installer and isLinux()
+    return options.linux_create_installer and isLinux() and not isDllMode()
 
 
 def getLinuxInstallerAppImagetoolPath():
@@ -3179,12 +3292,15 @@ def getTargetArch():
 
 def shallCreateAppBundle():
     """*bool* shall create an application bundle, derived from ``--macos-create-app-bundle`` value"""
-    return options.macos_create_bundle and isMacOS()
+    return (
+        options.macos_create_bundle
+        and getTargetSpecification().getTargetOS() == "Darwin"
+    )
 
 
 def shallCreateDmgFile():
     """*bool* shall create a DMG file, derived from ``--macos-installer`` value"""
-    return options.macos_create_dmg and isMacOS()
+    return options.macos_create_dmg and shallCreateAppBundle()
 
 
 def getMacOSInstallerOutputFilename():
@@ -3405,49 +3521,46 @@ def _getPythonFlags():
     if _python_flags is None:
         _python_flags = set()
 
-        for parts in options.python_flags:
-            for part in parts.split(","):
-                if part in ("-S", "nosite", "no_site"):
-                    _python_flags.add("no_site")
-                elif part in ("site",):
-                    if "no_site" in _python_flags:
-                        _python_flags.remove("no_site")
-                elif part in (
-                    "-R",
-                    "static_hashes",
-                    "norandomization",
-                    "no_randomization",
-                ):
-                    _python_flags.add("no_randomization")
-                elif part in ("-v", "trace_imports", "trace_import"):
-                    _python_flags.add("trace_imports")
-                elif part in ("no_warnings", "nowarnings"):
-                    _python_flags.add("no_warnings")
-                elif part in ("no_unraisable", "nounraisable"):
-                    _python_flags.add("no_unraisable")
-                elif part in ("-O", "no_asserts", "noasserts"):
-                    _python_flags.add("no_asserts")
-                elif part in ("no_docstrings", "nodocstrings"):
-                    _python_flags.add("no_docstrings")
-                elif part in ("-OO",):
-                    _python_flags.add("no_docstrings")
-                    _python_flags.add("no_asserts")
-                elif part in ("no_annotations", "noannotations"):
-                    _python_flags.add("no_annotations")
-                elif part in ("unbuffered", "-u"):
-                    _python_flags.add("unbuffered")
-                elif part in ("-m", "package_mode"):
-                    _python_flags.add("package_mode")
-                elif part in ("-I", "isolated"):
-                    _python_flags.add("isolated")
-                elif part in ("-B", "dont_write_bytecode", "dontwritebytecode"):
-                    _python_flags.add("dontwritebytecode")
-                elif part in ("-P", "safe_path"):
-                    _python_flags.add("safe_path")
-                else:
-                    return options_logger.sysexit(
-                        "Unsupported python flag '%s'." % part
-                    )
+        for part in options.python_flags:
+            if part in ("-S", "nosite", "no_site"):
+                _python_flags.add("no_site")
+            elif part in ("site",):
+                if "no_site" in _python_flags:
+                    _python_flags.remove("no_site")
+            elif part in (
+                "-R",
+                "static_hashes",
+                "norandomization",
+                "no_randomization",
+            ):
+                _python_flags.add("no_randomization")
+            elif part in ("-v", "trace_imports", "trace_import"):
+                _python_flags.add("trace_imports")
+            elif part in ("no_warnings", "nowarnings"):
+                _python_flags.add("no_warnings")
+            elif part in ("no_unraisable", "nounraisable"):
+                _python_flags.add("no_unraisable")
+            elif part in ("-O", "no_asserts", "noasserts"):
+                _python_flags.add("no_asserts")
+            elif part in ("no_docstrings", "nodocstrings"):
+                _python_flags.add("no_docstrings")
+            elif part in ("-OO",):
+                _python_flags.add("no_docstrings")
+                _python_flags.add("no_asserts")
+            elif part in ("no_annotations", "noannotations"):
+                _python_flags.add("no_annotations")
+            elif part in ("unbuffered", "-u"):
+                _python_flags.add("unbuffered")
+            elif part in ("-m", "package_mode"):
+                _python_flags.add("package_mode")
+            elif part in ("-I", "isolated"):
+                _python_flags.add("isolated")
+            elif part in ("-B", "dont_write_bytecode", "dontwritebytecode"):
+                _python_flags.add("dontwritebytecode")
+            elif part in ("-P", "safe_path"):
+                _python_flags.add("safe_path")
+            else:
+                return options_logger.sysexit("Unsupported python flag '%s'." % part)
 
     return _python_flags
 
@@ -3530,6 +3643,12 @@ def hasPythonFlagPackageMode():
     return "package_mode" in _getPythonFlags()
 
 
+def hasGuaranteedRuntimeGil():
+    """Whether compiled code is guaranteed to execute under the GIL at runtime."""
+
+    return not isFreeThreadedPython() or (not shallMakeModule() and isPythonWithGil())
+
+
 def shallNotUseDependsExeCachedResults():
     """:returns: bool derived from ``--disable-dll-dependency-cache`` or ``--force-dll-dependency-cache-update``"""
     return shallNotStoreDependsExeCachedResults() or getattr(
@@ -3568,13 +3687,10 @@ def getPluginsEnabledUnrenamed():
         This is for plugins that replaced other plugins, and need to know
         which name was used to enable them.
     """
-    result = OrderedSet()
-
     if options:
-        for plugin_enabled in options.plugins_enabled:
-            result.update(plugin_enabled.split(","))
+        return tuple(OrderedSet(options.plugins_enabled))
 
-    return tuple(result)
+    return ()
 
 
 def getPluginsEnabled():
@@ -3604,10 +3720,7 @@ def getPluginsDisabled():
 
     if options:
         for plugin_disabled in options.plugins_disabled:
-            result.update(
-                getPluginNameConsideringRenames(plugin_name)
-                for plugin_name in plugin_disabled.split(",")
-            )
+            result.add(getPluginNameConsideringRenames(plugin_disabled))
 
     return tuple(result)
 
@@ -3680,7 +3793,7 @@ def getProgressBar():
 
 def getForcedStdoutPath():
     """*str*, *None*, or *False*, force program stdout output into that filename"""
-    if shallCreatePythonPgoInput():
+    if shallCreatePythonPgoInput() or shallMakeModule() or isDllMode():
         return False
 
     return options.force_stdout_spec
@@ -3688,7 +3801,7 @@ def getForcedStdoutPath():
 
 def getForcedStderrPath():
     """*str*, *None*, or *False*, force program stderr output into that filename"""
-    if shallCreatePythonPgoInput():
+    if shallCreatePythonPgoInput() or shallMakeModule() or isDllMode():
         return False
 
     return options.force_stderr_spec
@@ -3787,13 +3900,9 @@ def getUserProvidedYamlFiles():
     return [getUserInputNormalizedPath(f) for f in options.user_yaml_files]
 
 
-def _getWarningMnemonicsDisabled():
-    return sum([_splitShellPattern(x) for x in options.nowarn_mnemonics], [])
-
-
 def shallDisplayWarningMnemonic(mnemonic):
     """*bool*, derived from ``--nowarn-mnemonic``"""
-    for pattern in _getWarningMnemonicsDisabled():
+    for pattern in options.nowarn_mnemonics:
         if fnmatch.fnmatch(mnemonic, pattern):
             return False
 
@@ -3838,8 +3947,8 @@ def getWasiSDKPath():
     return getUserInputNormalizedPath(options.wasi_sdk_path)
 
 
-def getFcfProtectionMode():
-    """:returns: string derived from ``--fcf-protection``"""
+def getCfProtectionMode():
+    """:returns: string derived from ``--cf-protection``"""
     return options.cf_protection
 
 
@@ -3890,7 +3999,7 @@ def getCompilationMode():
         return "app"
     elif isOnefileMode():
         return "onefile"
-    elif shallMakeDll():
+    elif isDllMode():
         return "dll"
     elif isStandaloneMode():
         return "standalone"

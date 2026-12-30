@@ -50,28 +50,30 @@ from nuitka.utils.PrivatePipSpace import (
 
 def _shouldNotFormatCode(filename, effective_filename):
     """Check if a file should not be formatted."""
-    # pylint: disable=too-many-return-statements
 
     parts = os.path.normpath(effective_filename).split(os.path.sep)
+    basename = os.path.basename(effective_filename)
 
     if "inline_copy" in parts:
-        if os.path.basename(effective_filename) == "scons.py":
-            return False
+        return basename != "scons.py"
 
+    if "pybench" in parts or any(  # spell-checker: ignore pybench
+        part.endswith(".dist") for part in parts[:-1]
+    ):
         return True
-    if "pybench" in parts:  # spell-checker: ignore pybench
+
+    if "tests" in parts and (
+        parts[parts.index("tests") + 1].startswith("CPython")
+        or any(
+            part in ("syntax", "scratch", "nuitka_protected_strings_test")
+            for part in parts
+        )
+    ):
         return True
-    if "tests" in parts and parts[parts.index("tests") + 1].startswith("CPython"):
-        return True
-    if "tests" in parts and "syntax" in parts:
-        return True
-    if "tests" in parts and "scratch" in parts:
-        return True
-    if "tests" in parts and "nuitka_protected_strings_test" in parts:
-        return True
-    if ".dist/" in effective_filename:
-        return True
-    if os.path.basename(effective_filename) in ("incbin.h", "hedley.h"):
+
+    if basename in ("incbin.h", "hedley.h") or (
+        ".vscode" in parts and basename == "c_cpp_properties.json"
+    ):
         return True
 
     if effective_filename.endswith(".py") and os.path.exists(filename):
@@ -387,6 +389,7 @@ def autoFormatFile(
                     ".asciidoc",
                     ".nuspec",
                     ".yml",
+                    ".yaml",
                     ".stylesheet",
                     ".j2",
                     ".gitignore",
@@ -402,7 +405,7 @@ def autoFormatFile(
                     ".pth",
                     ".ps1",
                 )
-            ) or os.path.basename(filename) in (
+            ) or os.path.basename(effective_filename) in (
                 "changelog",
                 "compat",
                 "control",

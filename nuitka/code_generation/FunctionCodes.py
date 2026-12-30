@@ -3,7 +3,6 @@
 
 """Code to generate and interact with compiled function objects."""
 
-from nuitka.options.Options import shallNotFallbackBytecodeToCompiled
 from nuitka.PythonVersions import python_version
 from nuitka.Tracing import code_generation_logger
 
@@ -14,12 +13,15 @@ from .AnnotateFunctionCodes import (
 from .c_types.CTypePyObjectPointers import (
     CTypeCellObject,
     CTypePyCellObject,
+    CTypePyObjectPtr,
     CTypePyObjectPtrPtr,
 )
 from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateExpressionCode,
     generateStatementSequenceCode,
+    promoteBorrowedValue,
+    withBorrowedValueScope,
     withObjectCodeTemporaryAssignment,
 )
 from .CodeObjectCodes import getCodeObjectAccessCode
@@ -33,7 +35,11 @@ from .ErrorCodes import (
 from .Indentation import indented
 from .LabelCodes import getGotoCode, getLabelCode
 from .ModuleCodes import getModuleAccessCode
-from .PythonAPICodes import generateCAPIObjectCode, getReferenceExportCode
+from .PythonAPICodes import (
+    generateCAPIObjectCode,
+    getReferenceExportCode,
+    makeArgDescFromExpression,
+)
 from .PythonSourceCodeGeneration import (
     PythonSourceGenerationError,
     getFunctionEntryPointIdentifier,
@@ -215,52 +221,31 @@ def getFunctionMakerCode(
     return result
 
 
-def _tryGenerateAnnotateFunctionCreationCode(
-    to_name, expression, emit, context, function_body
-):
-    try:
-        generateAnnotateFunctionCreationCode(
-            to_name=to_name,
-            expression=expression,
-            emit=emit,
-            context=context,
-        )
-    except PythonSourceGenerationError as e:
-        function_body.addFlag("force_c")
-
-        function_qualname = function_body.getFunctionQualname()
-        source_ref = expression.getSourceReference()
-
-        if shallNotFallbackBytecodeToCompiled(
-            module_name=context.getModuleName(),
-            function_qualname=function_qualname,
-            source_ref=source_ref,
-        ):
-            return code_generation_logger.sysexit(
-                """\
-Error, bytecode-to-compiled fallback is disallowed for annotate function '%s' at %s: %s"""
-                % (function_qualname, source_ref.getAsString(), e)
-            )
-
-        return False
-
-    return True
-
-
 def generateFunctionCreationCode(to_name, expression, emit, context):
     # pylint: disable=too-many-locals
 
     function_body = expression.subnode_function_ref.getFunctionBody()
 
     if isBytecodeBackedFunction(function_body):
-        if _tryGenerateAnnotateFunctionCreationCode(
-            to_name=to_name,
-            expression=expression,
-            emit=emit,
-            context=context,
-            function_body=function_body,
-        ):
-            return
+        try:
+            generateAnnotateFunctionCreationCode(
+                to_name=to_name,
+                expression=expression,
+                emit=emit,
+                context=context,
+            )
+        except PythonSourceGenerationError as e:
+            return code_generation_logger.sysexit(
+                """\
+Error, bytecode-to-compiled fallback was not decided for annotate function '%s' at %s: %s"""
+                % (
+                    function_body.getFunctionQualname(),
+                    expression.getSourceReference().getAsString(),
+                    e,
+                )
+            )
+
+        return
 
     defaults = expression.subnode_defaults
     kw_defaults = expression.subnode_kw_defaults
@@ -356,21 +341,26 @@ def generateFunctionCreationCode(to_name, expression, emit, context):
 
         context.addDeclaration(function_identifier, function_decl)
 
-    getFunctionCreationCode(
-        to_name=to_name,
-        function_identifier=function_body.getCodeName(),
-        defaults_name=defaults_name,
-        kw_defaults_name=kw_defaults_name,
-        annotations_name=annotations_name,
-        closure_variables=expression.getClosureVariableVersions(),
-        type_params_name=type_params_name,
-        emit=emit,
-        context=context,
-    )
+    with withObjectCodeTemporaryAssignment(
+        to_name, "function_result", expression, emit, context
+    ) as result_name:
+        getFunctionCreationCode(
+            to_name=result_name,
+            function_identifier=function_body.getCodeName(),
+            defaults_name=defaults_name,
+            kw_defaults_name=kw_defaults_name,
+            annotations_name=annotations_name,
+            closure_variables=expression.getClosureVariableVersions(),
+            type_params_name=type_params_name,
+            emit=emit,
+            context=context,
+        )
 
-    getReleaseCodes(
-        release_names=(annotations_name, type_params_name), emit=emit, context=context
-    )
+        getReleaseCodes(
+            release_names=(annotations_name, type_params_name),
+            emit=emit,
+            context=context,
+        )
 
 
 def getFunctionCreationCode(
@@ -391,9 +381,11 @@ def getFunctionCreationCode(
         args.append(defaults_name)
 
     if kw_defaults_name is not None:
+        getReferenceExportCode(kw_defaults_name, emit, context)
         args.append(kw_defaults_name)
 
     if annotations_name is not None:
+        getReferenceExportCode(annotations_name, emit, context)
         args.append(annotations_name)
 
     closure_name, closure_copy = getClosureCopyCode(
@@ -404,6 +396,7 @@ def getFunctionCreationCode(
         args.append(closure_name)
 
     if type_params_name:
+        getReferenceExportCode(type_params_name, emit, context)
         args.append(type_params_name)
 
     function_maker_identifier = getFunctionMakerIdentifier(
@@ -751,6 +744,63 @@ def getFunctionCode(
         raise
 
 
+def _getForceCStringResultHelper(function_body):
+    """Get the C helper converting forced C results for 'Format.STRING'."""
+    if function_body.hasFlag("generic"):
+        return "Nuitka_FormatEvaluateStringResult"
+
+    assert function_body.hasFlag("annotate"), function_body
+
+    return "Nuitka_FormatAnnotateStringResult"
+
+
+def _emitForceCAnnotateFormatPrologue(parameters, emit, context):
+    assert python_version >= 0x3E0
+    param_variables = parameters.getAllVariables()
+    assert len(param_variables) == 1, param_variables
+
+    format_variable = param_variables[0]
+    format_decl = getLocalVariableDeclaration(
+        context=context, variable=format_variable, variable_trace=None
+    )
+    assert format_decl.getCType() is CTypePyObjectPtr, format_decl.getCType()
+
+    const_1 = context.getConstantCode(constant=1)
+
+    emit(
+        """\
+NUITKA_MAY_BE_UNUSED int force_c_format = Nuitka_NormalizeForceCAnnotateFormat(tstate, %(format_decl)s);
+if (unlikely(force_c_format < 0)) {
+    Py_DECREF(%(format_decl)s);
+    return NULL;
+}
+if (%(format_decl)s != %(const_1)s) {
+    Py_DECREF(%(format_decl)s);
+    Py_INCREF(%(const_1)s);
+    %(format_decl)s = %(const_1)s;
+}"""
+        % {
+            "format_decl": format_decl,
+            "const_1": const_1,
+        }
+    )
+
+
+def _getForceCStringResultCleanup(function_body):
+    if not function_body.hasFlag("force_c"):
+        return []
+
+    string_result_helper = _getForceCStringResultHelper(function_body)
+
+    return ["""\
+if (unlikely(force_c_format == 4)) {
+    tmp_return_value = %(helper)s(tstate, tmp_return_value);
+    if (unlikely(tmp_return_value == NULL)) {
+        return NULL;
+    }
+}""" % {"helper": string_result_helper}]
+
+
 def _getFunctionCode(
     context,
     function_identifier,
@@ -778,8 +828,17 @@ def _getFunctionCode(
 
     function_codes = SourceCodeCollector()
 
+    function_body = context.getOwner()
+
+    if function_body.hasFlag("force_c"):
+        _emitForceCAnnotateFormatPrologue(
+            parameters=parameters,
+            emit=function_codes,
+            context=context,
+        )
+
     generateStatementSequenceCode(
-        statement_sequence=context.getOwner().subnode_body,
+        statement_sequence=function_body.subnode_body,
         allow_none=True,
         emit=function_codes,
         context=context,
@@ -837,9 +896,13 @@ def _getFunctionCode(
         }
 
     if context.hasTempName("return_value"):
-        if context.getOwner().needsReturnExit():
+        if function_body.needsReturnExit():
+            return_cleanup = function_cleanup + _getForceCStringResultCleanup(
+                function_body
+            )
+
             function_exit += template_function_return_exit % {
-                "function_cleanup": indented(function_cleanup)
+                "function_cleanup": indented(return_cleanup)
             }
         else:
             # The return value is set, but never used, e.g. when returns are
@@ -905,14 +968,23 @@ def generateFunctionCallCode(to_name, expression, emit, context):
     argument_values = expression.subnode_values
 
     arg_names = []
-    for count, arg_value in enumerate(argument_values, 1):
-        arg_name = context.allocateTempName("direct_call_arg%d" % count)
 
-        generateExpressionCode(
-            to_name=arg_name, expression=arg_value, emit=emit, context=context
-        )
+    with withBorrowedValueScope(context):
+        for count, arg_value in enumerate(argument_values):
+            arg_name = context.allocateTempName("direct_call_arg%d" % (count + 1))
 
-        arg_names.append(arg_name)
+            generateExpressionCode(
+                to_name=arg_name, expression=arg_value, emit=emit, context=context
+            )
+
+            promoteBorrowedValue(
+                value_name=arg_name,
+                later_expressions=argument_values[count + 1 :],
+                emit=emit,
+                context=context,
+            )
+
+            arg_names.append(arg_name)
 
     context.setCurrentSourceCodeReference(expression.getCompatibleSourceReference())
 
@@ -1027,8 +1099,8 @@ def generateFunctionErrorStrCode(to_name, expression, emit, context):
         # TODO: Inline _PyObject_FunctionStr.
         capi="_PyObject_FunctionStr",
         tstate=False,
-        arg_desc=(("func_arg", expression.subnode_value),),
-        may_raise=False,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
         emit=emit,

@@ -51,18 +51,20 @@ from nuitka.options.Options import (
     getProductName,
     getProductVersion,
     isDeploymentMode,
+    isDllMode,
     isOnefileMode,
     isOnefileTempDirMode,
     isStandaloneMode,
-    shallMakeDll,
     shallMakeModule,
     shallShowExecutedCommands,
     shallUsePythonDebug,
 )
 from nuitka.PythonFlavors import (
     isAnacondaPython,
+    isCygwinPython,
     isDebianPackagePython,
     isMonolithPy,
+    isMSYS2PosixPython,
 )
 from nuitka.PythonVersions import (
     getTestExecutionPythonVersions,
@@ -108,10 +110,17 @@ from nuitka.utils.SharedLibraries import locateDLL, locateDLLsInDirectory
 from nuitka.utils.SlotMetaClasses import getMetaClassBase
 from nuitka.utils.Utils import (
     getArchitecture,
+    isAIX,
     isAndroidBasedLinux,
+    isBSD,
+    isFreeBSD,
     isLinux,
     isMacOS,
+    isNetBSD,
+    isOpenBSD,
+    isPosix,
     isPosixWindows,
+    isSunOS,
     isWin32Windows,
     withNoWarning,
 )
@@ -171,8 +180,15 @@ def _getEvaluationContext():
         _context_dict = {
             "macos": isMacOS(),
             "win32": isWin32Windows(),
+            "posix": isPosix(),
             "posix_windows": isPosixWindows(),
             "linux": isLinux(),
+            "bsd": isBSD(),
+            "freebsd": isFreeBSD(),
+            "openbsd": isOpenBSD(),
+            "netbsd": isNetBSD(),
+            "aix": isAIX(),
+            "sunos": isSunOS(),
             "android": isAndroidBasedLinux(),
             "android32": isAndroidBasedLinux() and is32BitPython(),
             "android64": isAndroidBasedLinux() and not is32BitPython(),
@@ -180,11 +196,13 @@ def _getEvaluationContext():
             "is_conda_package": _isCondaPackage,
             "debian_python": isDebianPackagePython(),
             "monolithpy": isMonolithPy(),
+            "cygwin": isCygwinPython(),
+            "msys2_posix": isMSYS2PosixPython(),
             "standalone": isStandaloneMode(),
             "onefile": isOnefileMode(),
             "onefile_cached": not isOnefileTempDirMode(),
             "module_mode": shallMakeModule(),
-            "dll_mode": shallMakeDll(),
+            "dll_mode": isDllMode(),
             "deployment": isDeploymentMode(),
             # Version information
             "company": getCompanyName(),
@@ -664,6 +682,15 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None
 
+    def getLazyImportTargets(self, module_name):
+        """Return opt-in lazy-import target namespaces configured for 'module_name'.
+
+        Returns:
+            Iterable of module names ('ModuleName' or 'str'), or an empty tuple if none.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return ()
+
     def onModuleSourceCode(self, module_name, source_filename, source_code):
         """Inspect or modify source code.
 
@@ -690,6 +717,20 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
             source_code: (str) its source code
         Returns:
             None
+        """
+
+    def onFrozenModuleAst(self, module_name, source_filename, is_package, tree):
+        """Inspect or modify the parsed AST of a frozen bytecode module in place.
+
+        Notes:
+            Called after built-in AST normalizations and before compiling the
+            AST to bytecode.
+
+        Args:
+            module_name: (ModuleName) name of the module
+            source_filename: (str) compile-time source filename
+            is_package: (bool) True indicates a package
+            tree: (ast.Module) parsed AST to inspect or modify in place
         """
 
     def onFrozenModuleBytecode(self, module_name, is_package, bytecode):
@@ -860,7 +901,8 @@ class NuitkaPluginBase(getMetaClassBase("Plugin", require_slots=False)):
             module_kind: module kind, e.g. 'py' or 'extension'
 
         Returns:
-            None for no opinion (default), or tuple '(bool, reason)'.
+            None for no opinion (default), or tuple '(bool, reason)' with a
+            reason sentence ending in a period.
         """
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None
@@ -1401,6 +1443,41 @@ Unwanted import of '%(unwanted)s' that %(problem)s '%(binding_name)s' encountere
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return None
 
+    def decideBytecodeLineNumbers(self, module_name):
+        """Decide whether to keep line numbers in bytecode for a module.
+
+        Notes:
+            Returning False also removes PEP 657 column numbers on Python
+            3.11+, so 'decideBytecodeColumnNumbers' is not queried for that
+            module.
+
+        Args:
+            module_name: name of the module being compiled to bytecode
+
+        Returns:
+            True to keep line numbers, False to normalize them to line 1,
+            or None to abstain and let the default policy apply.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
+
+    def decideBytecodeColumnNumbers(self, module_name):
+        """Decide whether to keep PEP 657 column numbers in bytecode for a module.
+
+        Notes:
+            Only queried on Python 3.11+ when bytecode line numbers are kept
+            for the module.
+
+        Args:
+            module_name: name of the module being compiled to bytecode
+
+        Returns:
+            True to keep column numbers, False to omit them,
+            or None to abstain and let the default policy apply.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
+
     def decideNeedsFrameLocalsProxy(self, module_name, code_qualname):
         """Decide whether a function or class needs a frame locals proxy.
 
@@ -1606,13 +1683,15 @@ Unwanted import of '%(unwanted)s' that %(problem)s '%(binding_name)s' encountere
             return self._runtime_information_cache[info_name]
 
         keys = []
-        query_codes = ['print("-*-" * 15)']
+        query_codes = ['_result_stdout.write("-*-" * 15 + "\\n")']
 
         for key, value_expression in values:
             keys.append(key)
 
-            query_codes.append("print(repr(%s))" % value_expression)
-            query_codes.append('print("-" * 27)')
+            query_codes.append(
+                '_result_stdout.write(repr(%s) + "\\n")' % value_expression
+            )
+            query_codes.append('_result_stdout.write("-" * 27 + "\\n")')
 
         if type(setup_codes) is str:
             setup_codes = setup_codes.splitlines()
@@ -1626,6 +1705,13 @@ from __future__ import print_function
 from __future__ import absolute_import
 import os,sys
 
+_result_stdout = sys.stdout
+if sys.version_info[0] >= 3:
+    _dummy_file = open(os.devnull, "w", encoding="utf8", errors="ignore")
+else:
+    _dummy_file = open(os.devnull, "w")
+sys.stdout = _dummy_file
+
 try:
 %(setup_codes)s
 except ImportError as e:
@@ -1638,8 +1724,6 @@ else:
     import __builtin__ as builtins
 
 _orig_import = builtins.__import__
-
-_dummy_file = open(os.devnull, "w")
 
 def _import_hook(*args, **kwargs):
     old_stdout = sys.stdout
@@ -1766,6 +1850,15 @@ except Exception as e:
         """
         # Virtual method, pylint: disable=no-self-use,unused-argument
         return False
+
+    def decideBytecodeCache(self, module_name):
+        """Decide whether the bytecode of a module may be cached.
+
+        Returns:
+            False to prevent caching the module's bytecode, None for no opinion.
+        """
+        # Virtual method, pylint: disable=no-self-use,unused-argument
+        return None
 
     def getCacheContributionValues(self, module_name):
         """Provide values that represent the include of a plugin on the compilation.

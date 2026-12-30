@@ -73,11 +73,16 @@ class StatementReleaseVariableBase(StatementBase):
                 self.variable
             )
 
-            must_not_have_value = self.variable_trace.mustNotHaveValue()
+            # A closure owns its cell even when the cell has no value.
+            needs_release = not self.variable_trace.mustNotHaveValue() or (
+                self.variable.shared_users
+                and self.variable.hasAccessesOutsideOf(trace_collection.getOwner())
+                is not False
+            )
         else:
-            must_not_have_value = True
+            needs_release = False
 
-        if must_not_have_value:
+        if not needs_release:
             return (
                 None,
                 "new_statements",

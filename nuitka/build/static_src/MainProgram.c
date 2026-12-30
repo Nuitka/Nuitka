@@ -17,11 +17,16 @@
 #include <windows.h>
 #endif
 
+#include "nuitka/prelude.h"
+
+#if defined(__FreeBSD__)
+#include <fenv.h>
+#endif
+
 #if defined(__APPLE__)
 #include <unistd.h>
 #endif
 
-#include "nuitka/prelude.h"
 #include "nuitka/unfreezing.h"
 
 #if !defined(_WIN32)
@@ -52,6 +57,7 @@
 #define SYSFLAG_UTF8 0
 #define SYSFLAG_UNBUFFERED 0
 #define SYSFLAG_DONTWRITEBYTECODE 0
+#define SYSFLAG_GIL -1
 #define NUITKA_MAIN_MODULE_NAME "__main__"
 #define NUITKA_MAIN_IS_PACKAGE_BOOL false
 #define NUITKA_HAS_FROZEN_MODULES_BOOL 1
@@ -77,8 +83,16 @@
 #include "HelpersConsole.c"
 #endif
 
+#if defined(_WIN32) && (defined(Py_DEBUG) || !defined(__NUITKA_NO_ASSERT__))
+#include "HelpersCrashDialogs.c"
+#endif
+
 #if defined(_WIN32) && (defined(_NUITKA_ATTACH_CONSOLE_WINDOW) || defined(_NUITKA_DISABLE_CONSOLE_WINDOW))
 #include "HelpersDialogs.c"
+#endif
+
+#if _NUITKA_STANDALONE_MODE && (defined(__CYGWIN__) || defined(__MSYS__))
+#include "HelpersPosixWindows.c"
 #endif
 
 // No longer in header files, but still usable.
@@ -167,6 +181,7 @@ static void prepareFrozenModules(void) {
     // might be Python flavors that add more.
     struct _frozen *merged =
         (struct _frozen *)malloc(sizeof(struct _frozen) * (getFrozenModuleCount() + pre_existing_count + 1));
+    assert(merged != NULL);
 
     memcpy(merged, PyImport_FrozenModules, pre_existing_count * sizeof(struct _frozen));
     copyFrozenModulesTo(merged + pre_existing_count);
@@ -195,8 +210,15 @@ static environment_char_t const *old_env_pythondevmode;
 #if defined(Py_GIL_DISABLED)
 static environment_char_t const *old_env_pythongil;
 #endif
+#if defined(_WIN32) && _NUITKA_DLL_MODE && !defined(_NUITKA_ONEFILE_DLL_MODE)
+static DLL_DIRECTORY_COOKIE dll_directory_cookie = NULL;
+#endif
 
 static void prepareStandaloneEnvironment(void) {
+#if defined(__CYGWIN__) || defined(__MSYS__)
+    ensurePosixWindowsMounts();
+#endif
+
     /* Setup environment variables to tell CPython that we would like it to use
      * the provided binary directory as the place to look for DLLs and for
      * extension modules.
@@ -238,8 +260,11 @@ static void prepareStandaloneEnvironment(void) {
 #if defined(_WIN32)
 #if _NUITKA_EXE_MODE
     SetDllDirectoryW(L"");
-#else
+#elif defined(_NUITKA_ONEFILE_DLL_MODE)
     SetDllDirectoryW(getDllDirectory());
+#else
+    dll_directory_cookie = AddDllDirectory(getDllDirectory());
+    assert(dll_directory_cookie != NULL);
 #endif
 #endif
 
@@ -305,9 +330,11 @@ extern void _initCompiledFrameType();
 static wchar_t **convertCommandLineParameters(int argc, char **argv) {
     static wchar_t **argv_copy;
     argv_copy = (wchar_t **)malloc(sizeof(wchar_t *) * argc);
+    assert(argv_copy != NULL);
 
     // Temporarily disable locale for conversions to not use it.
     char *old_locale = strdup(setlocale(LC_ALL, NULL));
+    assert(old_locale != NULL);
     setlocale(LC_ALL, "");
 
     for (int i = 0; i < argc; i++) {
@@ -379,7 +406,7 @@ static void PRINT_REFCOUNTS(void) {
 #if SYSFLAG_NO_SITE == 1 && !defined(_NUITKA_DEPLOYMENT_MODE) && !defined(_NUITKA_NO_DEPLOYMENT_SITE_BUILTINS)
 static char const *getNoSiteBuiltinNameFromException(PyThreadState *tstate, PyObject *exception_value,
                                                      bool *global_name_error) {
-    PyObject *exception_text = PyObject_Str(exception_value);
+    PyObject *exception_text = BUILTIN_STR_OR_UNICODE1(exception_value);
 
     if (unlikely(exception_text == NULL)) {
         CLEAR_ERROR_OCCURRED(tstate);
@@ -445,11 +472,81 @@ static void raiseReplacementNameError(PyThreadState *tstate, struct Nuitka_Excep
 #endif
 
     struct Nuitka_ExceptionPreservationItem new_exception_state;
-    SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &new_exception_state, PyExc_NameError, exception_arg,
-                                               GET_EXCEPTION_STATE_TRACEBACK(exception_state));
+    PyTracebackObject *traceback = Nuitka_ExceptionState_GetTracebackRef(exception_state);
+    SET_EXCEPTION_PRESERVATION_STATE_FROM_ARGS(tstate, &new_exception_state, PyExc_NameError, exception_arg, traceback);
+    Py_XDECREF(traceback);
     Py_INCREF_IMMORTAL(PyExc_NameError);
 
     RESTORE_ERROR_OCCURRED_STATE(tstate, &new_exception_state);
+}
+#endif
+
+#if _NUITKA_DLL_MODE && !defined(_NUITKA_ONEFILE_DLL_MODE)
+// CPython's "PyErr_PrintEx" terminates the whole process via "Py_Exit" when
+// "PyExc_SystemExit" is active, so extract the status and print any non-integer
+// payload without exiting the host process.
+static int handleSystemExitWithoutProcessExit(PyThreadState *tstate) {
+    struct Nuitka_ExceptionPreservationItem exception_state;
+    FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
+
+#if PYTHON_VERSION < 0x3c0
+    NORMALIZE_EXCEPTION_STATE(tstate, &exception_state);
+#endif
+
+    PyObject *code_value = exception_state.exception_value;
+    PyObject *extracted_code = NULL;
+
+    if (code_value != NULL && PyExceptionInstance_Check(code_value)) {
+        extracted_code = PyObject_GetAttrString(code_value, "code");
+        if (extracted_code != NULL) {
+            code_value = extracted_code;
+        } else {
+            CLEAR_ERROR_OCCURRED(tstate);
+        }
+    }
+
+    int exit_code;
+
+    if (code_value == NULL || code_value == Py_None) {
+        exit_code = 0;
+    } else if (
+#if PYTHON_VERSION < 0x300
+        PyInt_Check(code_value) || PyLong_Check(code_value)
+#else
+        PyLong_Check(code_value)
+#endif
+    ) {
+        exit_code = (int)PyLong_AsLong(code_value);
+        DROP_ERROR_OCCURRED(tstate);
+    } else {
+        PyObject *stdout_file = Nuitka_SysGetObject("stdout");
+        if (stdout_file != NULL && stdout_file != Py_None) {
+            PyObject *flush_result = PyObject_CallMethod(stdout_file, (char *)"flush", NULL);
+            if (flush_result == NULL) {
+                CLEAR_ERROR_OCCURRED(tstate);
+            } else {
+                Py_DECREF(flush_result);
+            }
+        }
+
+        PyObject *stderr_file = Nuitka_SysGetObject("stderr");
+        if (stderr_file != NULL && stderr_file != Py_None) {
+            PyFile_WriteObject(code_value, stderr_file, Py_PRINT_RAW);
+        } else {
+            PyObject_Print(code_value, stderr, Py_PRINT_RAW);
+            fflush(stderr);
+        }
+
+        PySys_WriteStderr("\n");
+        DROP_ERROR_OCCURRED(tstate);
+
+        exit_code = 1;
+    }
+
+    Py_XDECREF(extracted_code);
+    RELEASE_ERROR_OCCURRED_STATE(&exception_state);
+
+    return exit_code;
 }
 #endif
 
@@ -461,6 +558,11 @@ static int HANDLE_PROGRAM_EXIT(PyThreadState *tstate) {
     int exit_code;
 
     if (HAS_ERROR_OCCURRED(tstate)) {
+#if _NUITKA_DLL_MODE && !defined(_NUITKA_ONEFILE_DLL_MODE)
+        if (EXCEPTION_MATCH_BOOL_SINGLE(tstate, GET_ERROR_OCCURRED(tstate), PyExc_SystemExit)) {
+            return handleSystemExitWithoutProcessExit(tstate);
+        }
+#endif
 #if PYTHON_VERSION >= 0x380
         // Since Python 3.8, CPython reports an unhandled KeyboardInterrupt
         // like a SIGINT driven exit, or "STATUS_CONTROL_C_EXIT" on Windows.
@@ -563,7 +665,7 @@ included by default",
 #if _NUITKA_STANDALONE_MODE
 static PyObject *EXECUTE_MAIN_MODULE_ENTRY(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry) {
     if (entry == NULL || entry->m_import_module == NULL) {
-        PyErr_SetString(PyExc_ImportError, "startup module is not included");
+        RAISE_IMPORT_ERROR_STR(tstate, "startup module is not included");
         return NULL;
     }
 
@@ -596,8 +698,11 @@ static PyObject *EXECUTE_MAIN_MODULE_BY_NAME(PyThreadState *tstate, struct Nuitk
             PyObject *result = IMPORT_EMBEDDED_MODULE(tstate, buffer, false);
 
             if (HAS_ERROR_OCCURRED(tstate)) {
-                return result;
+                Py_XDECREF(result);
+                return NULL;
             }
+
+            Py_XDECREF(result);
         }
     }
 
@@ -663,8 +768,8 @@ static int loky_resource_tracker_arg = -1;
 
 static bool is_anyio_to_process = false;
 
-// Parse the command line parameters to decide if it's a multiprocessing usage
-// or something else special.
+static bool command_line_parameters_set = false;
+
 #if _NUITKA_NATIVE_WCHAR_ARGV == 0
 static void setCommandLineParameters(int argc, char **argv) {
 #else
@@ -684,13 +789,6 @@ static void setCommandLineParameters(int argc, wchar_t **argv) {
     wprintf(L"Command line: '%lS' %d\n", GetCommandLineW(), argc);
 #endif
 #endif
-
-    // We might need to handle special parameters from plugins that are
-    // very deeply woven into command line handling. These are right now
-    // multiprocessing, which indicates that it's forking via extra
-
-    // command line argument. And Windows Service indicates need to
-    //   install and exit here too.
 
     for (int i = 1; i < argc; i++) {
         if ((i + 1 < argc) && (strcmpFilename(argv[i], FILENAME_EMPTY_STR "--multiprocessing-fork")) == 0) {
@@ -1072,28 +1170,80 @@ int _dowildcard = 0;
 #endif
 
 #ifdef _WIN32
-static void setStdFileHandleNumber(PyThreadState *tstate, DWORD std_handle_id, PyObject *file_handle) {
+static HANDLE getPythonFileHandle(PyThreadState *tstate, PyObject *file_handle, PyObject **msvcrt_module) {
     PyObject *file_no_value = CALL_METHOD_NO_ARGS(tstate, file_handle, const_str_plain_fileno);
 
     if (unlikely(file_no_value == NULL)) {
-        CLEAR_ERROR_OCCURRED(tstate);
-        return;
+        return INVALID_HANDLE_VALUE;
     }
 
-    long file_number = PyLong_AsLong(file_no_value);
+#if defined(__MINGW32__)
+    // MinGW and CPython can use different C runtimes and therefore different
+    // file descriptor tables. Query the one that owns the Python file object.
+    if (*msvcrt_module == NULL) {
+        PyObject *module_name = Nuitka_String_FromString("msvcrt");
+        if (unlikely(module_name == NULL)) {
+            Py_DECREF(file_no_value);
+            return INVALID_HANDLE_VALUE;
+        }
 
+        *msvcrt_module = IMPORT_MODULE1(tstate, module_name);
+        Py_DECREF(module_name);
+
+        if (unlikely(*msvcrt_module == NULL)) {
+            Py_DECREF(file_no_value);
+            return INVALID_HANDLE_VALUE;
+        }
+    }
+
+    PyObject *method_name = Nuitka_String_FromString("get_osfhandle");
+    if (unlikely(method_name == NULL)) {
+        Py_DECREF(file_no_value);
+        return INVALID_HANDLE_VALUE;
+    }
+
+    PyObject *handle_value = CALL_METHOD_WITH_SINGLE_ARG(tstate, *msvcrt_module, method_name, file_no_value);
+    Py_DECREF(method_name);
     Py_DECREF(file_no_value);
 
-    if (unlikely(file_number == -1 && DROP_ERROR_OCCURRED(tstate))) {
+    if (unlikely(handle_value == NULL)) {
+        return INVALID_HANDLE_VALUE;
+    }
+
+    // msvcrt.get_osfhandle uses PyLong_FromVoidPtr; preserve the full HANDLE.
+    HANDLE os_handle = (HANDLE)PyLong_AsVoidPtr(handle_value);
+    Py_DECREF(handle_value);
+
+    return os_handle;
+#else
+    int overflow;
+    long file_number = Nuitka_PyLong_AsLongAndOverflow(file_no_value, &overflow);
+    Py_DECREF(file_no_value);
+
+    if (unlikely(file_number < 0 || overflow != 0)) {
+        return INVALID_HANDLE_VALUE;
+    }
+
+    return (HANDLE)_get_osfhandle((int)file_number);
+#endif
+}
+
+static void setStdFileHandleNumber(PyThreadState *tstate, DWORD std_handle_id, PyObject *file_handle,
+                                   PyObject **msvcrt_module) {
+    if (std_handle_id == STD_INPUT_HANDLE) {
         return;
     }
 
-    if (std_handle_id != STD_INPUT_HANDLE) {
-        HANDLE os_handle = (HANDLE)_get_osfhandle((int)file_number);
+    struct Nuitka_ExceptionPreservationItem saved_exception;
+    FETCH_ERROR_OCCURRED_STATE(tstate, &saved_exception);
 
-        if (os_handle != INVALID_HANDLE_VALUE) {
-            SetStdHandle(std_handle_id, os_handle);
-        }
+    HANDLE os_handle = getPythonFileHandle(tstate, file_handle, msvcrt_module);
+
+    CLEAR_ERROR_OCCURRED(tstate);
+    RESTORE_ERROR_OCCURRED_STATE(tstate, &saved_exception);
+
+    if (os_handle != INVALID_HANDLE_VALUE && os_handle != NULL && os_handle != (HANDLE)(intptr_t)-2) {
+        SetStdHandle(std_handle_id, os_handle);
     }
 }
 #endif
@@ -1136,32 +1286,32 @@ static bool shallSetStandardHandleToNull(char const *name) {
     return false;
 }
 
-static void setStdinHandle(PyThreadState *tstate, PyObject *stdin_file) {
+static void setStdinHandle(PyThreadState *tstate, PyObject *stdin_file, PyObject **msvcrt_module) {
 
     CHECK_OBJECT(stdin_file);
     Nuitka_SysSetObject("stdin", stdin_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_INPUT_HANDLE, stdin_file);
+    setStdFileHandleNumber(tstate, STD_INPUT_HANDLE, stdin_file, msvcrt_module);
 #endif
 }
 
-static void setStdoutHandle(PyThreadState *tstate, PyObject *stdout_file) {
+static void setStdoutHandle(PyThreadState *tstate, PyObject *stdout_file, PyObject **msvcrt_module) {
     CHECK_OBJECT(stdout_file);
     Nuitka_SysSetObject("stdout", stdout_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_OUTPUT_HANDLE, stdout_file);
+    setStdFileHandleNumber(tstate, STD_OUTPUT_HANDLE, stdout_file, msvcrt_module);
 #endif
 }
 
-static void setStderrHandle(PyThreadState *tstate, PyObject *stderr_file) {
+static void setStderrHandle(PyThreadState *tstate, PyObject *stderr_file, PyObject **msvcrt_module) {
     CHECK_OBJECT(stderr_file);
 
     Nuitka_SysSetObject("stderr", stderr_file);
 
 #ifdef _WIN32
-    setStdFileHandleNumber(tstate, STD_ERROR_HANDLE, stderr_file);
+    setStdFileHandleNumber(tstate, STD_ERROR_HANDLE, stderr_file, msvcrt_module);
 #endif
 }
 
@@ -1196,6 +1346,9 @@ static PyObject *getExpandedTemplatePath(char const *template_path) {
 #endif
 
 static void setInputOutputHandles(PyThreadState *tstate) {
+    // Lazily keep the Python CRT module for this initialization only.
+    PyObject *msvcrt_module = NULL;
+
     // We support disabling the stdout/stderr through options as well as
     // building for GUI on Windows, which has inputs disabled by default, this
     // code repairs that by setting or forcing them to "os.devnull"
@@ -1274,7 +1427,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             Py_Exit(1);
         }
 
-        setStdoutHandle(tstate, stdout_file);
+        setStdoutHandle(tstate, stdout_file, &msvcrt_module);
     }
 #endif
 
@@ -1291,7 +1444,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             Py_Exit(1);
         }
 
-        setStderrHandle(tstate, stderr_file);
+        setStderrHandle(tstate, stderr_file, &msvcrt_module);
     }
 #endif
 #endif
@@ -1313,7 +1466,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stdin_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "r", true, encoding);
             CHECK_OBJECT(stdin_file);
 
-            setStdinHandle(tstate, stdin_file);
+            setStdinHandle(tstate, stdin_file, &msvcrt_module);
         }
 
         NUITKA_PRINT_TRACE("setInputOutputHandles(): Considering stdout.");
@@ -1324,7 +1477,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stdout_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "w", false, encoding);
             CHECK_OBJECT(stdout_file);
 
-            setStdoutHandle(tstate, stdout_file);
+            setStdoutHandle(tstate, stdout_file, &msvcrt_module);
         }
 
         NUITKA_PRINT_TRACE("setInputOutputHandles(): Considering stderr.");
@@ -1335,7 +1488,7 @@ static void setInputOutputHandles(PyThreadState *tstate) {
             PyObject *stderr_file = BUILTIN_OPEN_SIMPLE(tstate, devnull_filename, "w", false, encoding);
             CHECK_OBJECT(stderr_file);
 
-            setStderrHandle(tstate, stderr_file);
+            setStderrHandle(tstate, stderr_file, &msvcrt_module);
         }
 
         Py_DECREF(devnull_filename);
@@ -1343,14 +1496,15 @@ static void setInputOutputHandles(PyThreadState *tstate) {
 
 #if NUITKA_FORCED_STDOUT_NONE_BOOL
     NUITKA_PRINT_TRACE("setInputOutputHandles(): Forcing stdout to None.");
-    setStdoutHandle(tstate, Py_None);
+    setStdoutHandle(tstate, Py_None, &msvcrt_module);
 #endif
 
 #if NUITKA_FORCED_STDERR_NONE_BOOL
     NUITKA_PRINT_TRACE("setInputOutputHandles(): Forcing stderr to None.");
-    setStderrHandle(tstate, Py_None);
+    setStderrHandle(tstate, Py_None, &msvcrt_module);
 #endif
 
+    Py_XDECREF(msvcrt_module);
     Py_XDECREF(encoding);
 }
 
@@ -1463,6 +1617,10 @@ static void Nuitka_Py_Initialize(void) {
     config.safe_path = 1;
 #endif
 
+#if defined(Py_GIL_DISABLED) && SYSFLAG_GIL != -1
+    config.enable_gil = SYSFLAG_GIL;
+#endif
+
     NUITKA_PRINT_TIMING("Nuitka_Py_Initialize(): Calling 'Py_InitializeFromConfig'.");
 
     status = Py_InitializeFromConfig(&config);
@@ -1488,7 +1646,7 @@ static void Nuitka_Py_Initialize(void) {
     // allocator configuration done during initialization, e.g. from the
     // "PYTHONMALLOC" environment variable, is respected. This must happen
     // before any generated code runs, which the allocator accessors assert.
-#if PYTHON_VERSION > 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
+#if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
     initNuitkaAllocators();
 #endif
 }
@@ -1509,61 +1667,154 @@ static void changeStandardHandleTarget(int std_handle_id, FILE *std_handle, file
         abort();
     }
 
-    if (GetStdHandle(std_handle_id) == 0) {
-        FILE *file_handle;
+    // The CRT may temporarily allocate one of descriptors 0, 1 or 2 and
+    // publish or clear its corresponding Win32 standard handle. Preserve
+    // unrelated slots, which may have been set independently of the CRT.
+    struct {
+        DWORD id;
+        HANDLE original;
+        HANDLE backup;
+        bool valid;
+    } saved_std_handles[] = {{STD_INPUT_HANDLE, NULL, NULL, false},
+                             {STD_OUTPUT_HANDLE, NULL, NULL, false},
+                             {STD_ERROR_HANDLE, NULL, NULL, false}};
 
-        if (std_handle_id == STD_INPUT_HANDLE) {
-            file_handle = _wfreopen(filename_buffer, L"rb", std_handle);
-        } else {
-            file_handle = _wfreopen(filename_buffer, L"wb", std_handle);
+    for (size_t i = 0; i < sizeof(saved_std_handles) / sizeof(saved_std_handles[0]); i++) {
+        if (saved_std_handles[i].id == std_handle_id) {
+            continue;
         }
+
+        HANDLE original = GetStdHandle(saved_std_handles[i].id);
+        saved_std_handles[i].original = original;
+
+        DWORD flags;
+        if (original != NULL && original != INVALID_HANDLE_VALUE && GetHandleInformation(original, &flags)) {
+            saved_std_handles[i].valid = true;
+
+            // Usually the original handle stays open. It can also alias the
+            // redirected CRT handle, however, which dup2 may close. Keep a
+            // backup in that case, preserving whether the handle is inheritable.
+            HANDLE backup;
+            if (DuplicateHandle(GetCurrentProcess(), original, GetCurrentProcess(), &backup, 0,
+                                (flags & HANDLE_FLAG_INHERIT) != 0, DUPLICATE_SAME_ACCESS)) {
+                saved_std_handles[i].backup = backup;
+            }
+        }
+    }
+
+    bool is_input = std_handle_id == STD_INPUT_HANDLE;
+    int file_number = fileno(std_handle);
+
+    // A valid CRT file descriptor must be retained, even if its Win32 slot is empty.
+    if (file_number < 0) {
+        FILE *file_handle = _wfreopen(filename_buffer, is_input ? L"rb" : L"wb", std_handle);
 
         if (file_handle == NULL) {
             perror("_wfreopen");
             abort();
         }
 
-        BOOL r = SetStdHandle(std_handle_id, (HANDLE)_get_osfhandle(fileno(file_handle)));
-        assert(r);
-
         *std_handle = *file_handle;
 
-        assert(fileno(file_handle) == fileno(std_handle));
+        file_number = fileno(std_handle);
+        assert(fileno(file_handle) == file_number);
 
-        int stdout_dup = dup(fileno(std_handle));
-        if (stdout_dup >= 0) {
-            close(stdout_dup);
+        if (file_number < 0) {
+            perror("fileno");
+            abort();
         }
 
         DWORD mode = 0;
-        if (GetConsoleMode((HANDLE)_get_osfhandle(fileno(std_handle)), &mode)) {
+        if (GetConsoleMode((HANDLE)_get_osfhandle(file_number), &mode)) {
             exit(66);
         }
     } else {
-        HANDLE w = CreateFileW(filename_buffer, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                               CREATE_ALWAYS, 0, NULL);
+        HANDLE new_handle =
+            CreateFileW(filename_buffer, is_input ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, is_input ? OPEN_EXISTING : CREATE_ALWAYS, 0, NULL);
 
-        if (w == INVALID_HANDLE_VALUE) {
+        if (new_handle == INVALID_HANDLE_VALUE) {
             printOSErrorMessage("standard handle failed to create", GetLastError());
             abort();
         }
-        BOOL r = SetStdHandle(std_handle_id, w);
-        assert(r);
 
-        int os_handle = _open_osfhandle((intptr_t)GetStdHandle(std_handle_id), O_WRONLY | O_TEXT);
-        if (os_handle == -1) {
+        // _open_osfhandle transfers ownership of the Win32 handle to the CRT descriptor.
+        int new_fd = _open_osfhandle((intptr_t)new_handle, is_input ? _O_RDONLY | _O_BINARY : _O_WRONLY | _O_TEXT);
+
+        if (new_fd == -1) {
             perror("_open_osfhandle");
+            CloseHandle(new_handle);
             abort();
         }
 
-        int _int_res = dup2(os_handle, fileno(std_handle));
+        if (new_fd != file_number) {
+            if (dup2(new_fd, file_number) == -1) {
+                perror("dup2");
+                close(new_fd);
+                abort();
+            }
 
-        if (_int_res == -1) {
-            // Note: Without a console, this is normal to get no file number to
-            // work with.
+            close(new_fd);
+        }
+    }
+
+    // The standard handle must refer to the final CRT descriptor, not to the
+    // temporary descriptor's handle that was closed after dup2.
+    HANDLE os_handle = (HANDLE)_get_osfhandle(file_number);
+
+    if (os_handle == INVALID_HANDLE_VALUE || os_handle == (HANDLE)(intptr_t)-2 || os_handle == NULL) {
+        perror("_get_osfhandle");
+        abort();
+    }
+
+    // dup2 normally makes the target inheritable. Ensure the same when the
+    // newly opened descriptor was already the desired standard descriptor.
+    if (SetHandleInformation(os_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0) {
+        printOSErrorMessage("standard handle inheritance failed to update", GetLastError());
+        abort();
+    }
+
+    for (size_t i = 0; i < sizeof(saved_std_handles) / sizeof(saved_std_handles[0]); i++) {
+        DWORD other_id = saved_std_handles[i].id;
+        if (other_id == std_handle_id) {
+            continue;
         }
 
-        close(os_handle);
+        HANDLE restored_handle = saved_std_handles[i].original;
+        DWORD flags;
+        if (saved_std_handles[i].valid && !GetHandleInformation(restored_handle, &flags)) {
+            if (saved_std_handles[i].backup == NULL) {
+                printOSErrorMessage("standard handle failed to restore", GetLastError());
+                abort();
+            }
+
+            // The original was closed. Transfer the backup to the Win32 slot
+            // instead of publishing a stale handle; do not close that backup.
+            restored_handle = saved_std_handles[i].backup;
+            saved_std_handles[i].backup = NULL;
+        }
+
+        if (GetStdHandle(other_id) != restored_handle) {
+            // Preserve NULL and INVALID_HANDLE_VALUE, but do not republish an
+            // invalid non-sentinel handle that was already stale on entry.
+            if (!saved_std_handles[i].valid && restored_handle != NULL && restored_handle != INVALID_HANDLE_VALUE) {
+                restored_handle = NULL;
+            }
+
+            if (SetStdHandle(other_id, restored_handle) == 0) {
+                printOSErrorMessage("standard handle failed to restore", GetLastError());
+                abort();
+            }
+        }
+
+        if (saved_std_handles[i].backup != NULL) {
+            CloseHandle(saved_std_handles[i].backup);
+        }
+    }
+
+    if (SetStdHandle(std_handle_id, os_handle) == 0) {
+        printOSErrorMessage("standard handle failed to update", GetLastError());
+        abort();
     }
 
     setvbuf(std_handle, NULL, _IOLBF, 4096);
@@ -1789,7 +2040,11 @@ static void _ourSigintDeduplicationHandler(int sig, siginfo_t *info, void *ucont
 #endif
 
 static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
-#if defined(_NUITKA_HIDE_CONSOLE_WINDOW)
+#if defined(_WIN32) && (defined(Py_DEBUG) || !defined(__NUITKA_NO_ASSERT__))
+    bool windows_crash_dialogs_disabled = disableWindowsCrashDialogs();
+#endif
+
+#if defined(_WIN32) && defined(_NUITKA_HIDE_CONSOLE_WINDOW) && (!_NUITKA_DLL_MODE || defined(_NUITKA_ONEFILE_DLL_MODE))
     hideConsoleIfSpawned();
 #endif
 
@@ -1821,14 +2076,13 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     inheritAttachedConsole();
 #endif
 
-#if defined(_WIN32) && defined(NUITKA_APP_MODEL_USER_ID)
+#if defined(_WIN32) && defined(NUITKA_APP_MODEL_USER_ID) && (!_NUITKA_DLL_MODE || defined(_NUITKA_ONEFILE_DLL_MODE))
     setCurrentProcessExplicitAppUserModelID(NUITKA_APP_MODEL_USER_ID);
 #endif
 
-// Make sure, we use the absolute program path for argv[0] for standalone mode
 #if _NUITKA_NATIVE_WCHAR_ARGV == 0
     original_argv0 = argv[0];
-#if !_NUITKA_ONEFILE_MODE
+#if !_NUITKA_ONEFILE_MODE && !_NUITKA_DLL_MODE
     argv[0] = (char *)getBinaryFilenameHostEncoded(false);
 #endif
 #endif
@@ -1876,6 +2130,12 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 #endif
 #endif
 
+#if defined(_WIN32) && (defined(Py_DEBUG) || !defined(__NUITKA_NO_ASSERT__))
+    if (windows_crash_dialogs_disabled) {
+        setLoadedCrtReportFilesToStderr();
+    }
+#endif
+
 #if SYSFLAG_UNBUFFERED == 1
     setbuf(stdin, (char *)NULL);
     setbuf(stdout, (char *)NULL);
@@ -1894,13 +2154,8 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     // NUITKA_INIT_PROGRAM_EARLY(argc, argv);
 
 #ifdef __FreeBSD__
-    // FP exceptions run in "no stop" mode by default
-    // spell-checker: ignore fpgetmask,fpsetmask
-
-    fp_except_t m;
-
-    m = fpgetmask();
-    fpsetmask(m & ~FP_X_OFL);
+    // Mask overflow exceptions while preserving the other floating-point exception masks.
+    fedisableexcept(FE_OVERFLOW);
 #endif
 
 #if _NUITKA_STANDALONE_MODE
@@ -2032,10 +2287,9 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     orig_argv = argv;
 #endif
 
-// Make sure, we use the absolute program path for argv[0] for standalone mode
 #if _NUITKA_NATIVE_WCHAR_ARGV == 1
     original_argv0 = argv[0];
-#if PYTHON_VERSION >= 0x300 && !defined(_NUITKA_ONEFILE_MODE)
+#if PYTHON_VERSION >= 0x300 && !defined(_NUITKA_ONEFILE_MODE) && !_NUITKA_DLL_MODE
     orig_argv[0] = (wchar_t *)getBinaryFilenameWideChars(false);
 #endif
 #endif
@@ -2045,8 +2299,10 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 
     orig_argc = argc;
 
-    NUITKA_PRINT_TRACE("main(): Calling setCommandLineParameters.");
-    setCommandLineParameters(argc, argv);
+    if (!command_line_parameters_set) {
+        NUITKA_PRINT_TRACE("main(): Calling setCommandLineParameters.");
+        setCommandLineParameters(argc, argv);
+    }
 
     /* For Python installations that need the home set, we inject it back here. */
 #if defined(PYTHON_HOME_PATH)
@@ -2064,6 +2320,11 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 #if PYTHON_VERSION >= 0x300 && SYSFLAG_NO_RANDOMIZATION == 1
     environment_char_t const *old_env_hash_seed = getEnvironmentVariable("PYTHONHASHSEED");
     setEnvironmentVariable("PYTHONHASHSEED", makeEnvironmentLiteral("0"));
+#endif
+
+#if !_NUITKA_STANDALONE_MODE && defined(Py_GIL_DISABLED) && SYSFLAG_GIL != -1
+    environment_char_t const *old_env_pythongil = getEnvironmentVariable("PYTHON_GIL");
+    unsetEnvironmentVariable("PYTHON_GIL");
 #endif
 
 #if _NUITKA_MACOS_BUNDLE_MODE
@@ -2236,7 +2497,8 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
     }
 #endif
 
-#if defined(_WIN32) && defined(_NUITKA_ATTACH_CONSOLE_WINDOW)
+#if defined(_WIN32) && defined(_NUITKA_ATTACH_CONSOLE_WINDOW) &&                                                       \
+    (!_NUITKA_DLL_MODE || defined(_NUITKA_ONEFILE_DLL_MODE))
     if (needs_stdout_attaching) {
         PyObject *filename = Nuitka_String_FromString("CONOUT$");
         // This defaults to "utf-8" internally. We may add an argument of use
@@ -2342,6 +2604,11 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 #if PYTHON_VERSION >= 0x300 && SYSFLAG_NO_RANDOMIZATION == 1
     NUITKA_PRINT_TRACE("main(): Reverting to initial 'PYTHONHASHSEED' value.");
     undoEnvironmentVariable(tstate, "PYTHONHASHSEED", old_env_hash_seed);
+#endif
+
+#if !_NUITKA_STANDALONE_MODE && defined(Py_GIL_DISABLED) && SYSFLAG_GIL != -1
+    NUITKA_PRINT_TRACE("main(): Reverting to initial 'PYTHON_GIL' value.");
+    undoEnvironmentVariable(tstate, "PYTHON_GIL", old_env_pythongil);
 #endif
 
 #if PYTHON_VERSION >= 0x300 && SYSFLAG_UNBUFFERED == 1
@@ -2597,14 +2864,39 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 
     int exit_code = HANDLE_PROGRAM_EXIT(tstate);
 
+#if _NUITKA_DLL_MODE && !defined(_NUITKA_ONEFILE_DLL_MODE)
+    NUITKA_PRINT_TIMING("main(): Calling Py_Finalize.");
+#if PYTHON_VERSION >= 0x360
+    if (Py_FinalizeEx() < 0) {
+        exit_code = 120;
+    }
+#else
+    Py_Finalize();
+#endif
+
+#if defined(_WIN32) && _NUITKA_STANDALONE_MODE
+    if (dll_directory_cookie != NULL) {
+        RemoveDllDirectory(dll_directory_cookie);
+        dll_directory_cookie = NULL;
+    }
+#endif
+
+    return exit_code;
+#else
     NUITKA_PRINT_TIMING("main(): Calling Py_Exit.");
     Py_Exit(exit_code);
 
     NUITKA_CANNOT_GET_HERE("Py_Exit does not return");
+#endif
 }
 
 #ifdef _NUITKA_WINMAIN_ENTRY_POINT
 int __stdcall wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, wchar_t *lpCmdLine, int nCmdShow) {
+    NUITKA_UNREFERENCED_PARAMETER(hInstance);
+    NUITKA_UNREFERENCED_PARAMETER(hPrevInstance);
+    NUITKA_UNREFERENCED_PARAMETER(lpCmdLine);
+    NUITKA_UNREFERENCED_PARAMETER(nCmdShow);
+
     /* MSVC, MINGW64 both have this */
     int argc = __argc;
     wchar_t **argv = __wargv;
@@ -2629,19 +2921,104 @@ int main(int argc, char **argv) { return Nuitka_Main(argc, argv); }
 #else
 #define NUITKA_DLL_FUNCTION
 #endif
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(__CYGWIN__) || defined(__MSYS__)
 #define NUITKA_DLL_FUNCTION __declspec(dllexport)
 #else
 #define NUITKA_DLL_FUNCTION __attribute__((visibility("default")))
 #endif
 
+static bool isForkingChildProcess(void) {
+    return is_multiprocessing_fork || is_multiprocessing_forkserver || multiprocessing_resource_tracker_arg != -1 ||
+           loky_resource_tracker_arg != -1 || is_anyio_to_process ||
+#if defined(_WIN32)
+           is_joblib_popen_loky_win32;
+#else
+           is_joblib_popen_loky_posix;
+#endif
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-NUITKA_DLL_FUNCTION int run_code(int argc, native_command_line_argument_t **argv, filename_char_t const *dll_filename) {
+#include "nuitka/dll_export.h"
+
+#if !defined(_NUITKA_ONEFILE_DLL_MODE)
+static bool claimDllExecution(bool check_only) {
+#if defined(_WIN32)
+    static volatile LONG dll_execution_started = 0;
+
+    if (check_only) {
+        return InterlockedCompareExchange(&dll_execution_started, 0, 0) == 0;
+    }
+
+    return InterlockedCompareExchange(&dll_execution_started, 1, 0) == 0;
+#elif defined(__GNUC__) || defined(__clang__)
+    static volatile int dll_execution_started = 0;
+
+    if (check_only) {
+        return __sync_fetch_and_add(&dll_execution_started, 0) == 0;
+    }
+
+    return __sync_bool_compare_and_swap(&dll_execution_started, 0, 1);
+#else
+    static volatile bool dll_execution_started = false;
+
+    if (dll_execution_started) {
+        return false;
+    }
+
+    if (!check_only) {
+        dll_execution_started = true;
+    }
+
+    return true;
+#endif
+}
+
+static int rejectRepeatedDllExecution(void) {
+    fputs("Nuitka: Error, 'run_code' cannot be called more than once.\n", stderr);
+    fflush(stderr);
+    return -1;
+}
+#endif
+
+NUITKA_DLL_FUNCTION int run_code(int argc, nuitka_dll_char_t **argv, nuitka_dll_char_t const *dll_filename,
+                                 bool fork_only) {
+#if !defined(_NUITKA_ONEFILE_DLL_MODE)
+    if (!claimDllExecution(fork_only)) {
+        return rejectRepeatedDllExecution();
+    }
+#endif
+
     if (dll_filename != NULL) {
         setDllFilename(dll_filename);
+    }
+
+    promoteDllToGlobalScope();
+
+    static native_command_line_argument_t *default_argv[2];
+    if (argc <= 0 || argv == NULL || argv[0] == NULL) {
+        default_argv[0] = (native_command_line_argument_t *)getBinaryPath();
+        default_argv[1] = NULL;
+        argc = 1;
+        argv = default_argv;
+    }
+
+    if (fork_only) {
+        setCommandLineParameters(argc, argv);
+
+        if (!isForkingChildProcess()) {
+            return 0;
+        }
+
+#if !defined(_NUITKA_ONEFILE_DLL_MODE)
+        if (!claimDllExecution(false)) {
+            return rejectRepeatedDllExecution();
+        }
+#endif
+
+        command_line_parameters_set = true;
     }
 
     return Nuitka_Main(argc, argv);
@@ -2656,7 +3033,7 @@ NUITKA_DLL_FUNCTION int run_code(int argc, native_command_line_argument_t **argv
 /* This is an unofficial API, not available on Windows, but on Linux and others
  * it is exported, and has been used by some code.
  */
-#if !defined(_WIN32) && !defined(__MSYS__)
+#if !defined(_WIN32) && !defined(__MSYS__) && !defined(__CYGWIN__)
 #ifdef __cplusplus
 extern "C" {
 #endif

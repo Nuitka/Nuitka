@@ -54,6 +54,47 @@ print(a <= b)
 print(a - 0)
 print(0 - a)
 
+
+def boundaryAssignments(flag):
+    if flag:
+        below_min32 = -(2**31) - 1
+        min32 = -(2**31)
+        above_min32 = -(2**31) + 1
+        max32 = 2**31 - 1
+        above_max32 = 2**31
+        below_min64 = -(2**63) - 1
+        min64 = -(2**63)
+        above_min64 = -(2**63) + 1
+        max64 = 2**63 - 1
+        above_max64 = 2**63
+        large_positive = 2**64
+        large_negative = -(2**64)
+    else:
+        below_min32 = min32 = above_min32 = max32 = above_max32 = 3
+        below_min64 = min64 = above_min64 = max64 = above_max64 = 3
+        large_positive = large_negative = 3
+
+    return (
+        below_min32 + 1,
+        min32 + 1,
+        min32 - 1,
+        above_min32 + 1,
+        max32 + 1,
+        above_max32 + 1,
+        below_min64 + 1,
+        min64 + 1,
+        min64 - 1,
+        above_min64 + 1,
+        max64 + 1,
+        above_max64 + 1,
+        large_positive + 1,
+        large_negative + 1,
+    )
+
+
+for flag in (False, True):
+    print(boundaryAssignments(flag))
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

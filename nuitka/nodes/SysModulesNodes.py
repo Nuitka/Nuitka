@@ -8,7 +8,6 @@ module, the loader entry value is the source of truth, and 'sys.modules' is the
 public side effect or the fallback for modules without an entry.
 """
 
-from nuitka.__past__ import unicode
 from nuitka.utils.ModuleNames import ModuleName, checkModuleName
 
 from .DictionaryNodes import (
@@ -18,6 +17,7 @@ from .DictionaryNodes import (
     ExpressionDictOperationPop3,
 )
 from .ExpressionBases import ExpressionBase
+from .ModuleAttributeNodes import getCompileTimeModuleOrPackageName
 from .shapes.BuiltinTypeShapes import tshape_dict
 from .SubscriptNodes import (
     ExpressionSubscriptLookup,
@@ -28,17 +28,10 @@ from .SubscriptNodes import (
 
 def _resolveSysModulesModuleName(subscript):
     """Resolve a statically known 'sys.modules' key to a ModuleName or None."""
-    # In module mode, the default runtime name mode keeps "__name__" as a
-    # module attribute reference, so constant folding cannot resolve it. The
-    # module it belongs to is still known, which is what the loader entry needs.
-    if subscript.isExpressionModuleAttributeNameRef():
-        return subscript.getVariable().getModule().getFullName()
+    value = getCompileTimeModuleOrPackageName(subscript)
 
-    if subscript.isCompileTimeConstant():
-        value = subscript.getCompileTimeConstant()
-
-        if type(value) in (str, unicode) and checkModuleName(value):
-            return ModuleName(value)
+    if value and checkModuleName(value):
+        return ModuleName(value)
 
     return None
 
@@ -100,6 +93,10 @@ class ExpressionSysModulesRef(ExpressionBase):
 
     @staticmethod
     def mayRaiseException(exception_type):
+        return False
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return False
 
     @staticmethod
@@ -299,11 +296,6 @@ class ExpressionSysModulesPop3(
     def needsModuleValueSetter(self):
         return self.getModuleName()
 
-    @staticmethod
-    def mayRaiseException(exception_type):
-        # The entry variant can raise KeyError even when the key is hashable.
-        return True
-
 
 class StatementAssignmentSysModulesSubscript(StatementAssignmentSubscript):
     kind = "STATEMENT_ASSIGNMENT_SYS_MODULES_SUBSCRIPT"
@@ -341,6 +333,10 @@ class StatementAssignmentSysModulesSubscript(StatementAssignmentSubscript):
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 class StatementDelSysModulesSubscript(StatementDelSubscript):
     kind = "STATEMENT_DEL_SYS_MODULES_SUBSCRIPT"
@@ -376,6 +372,10 @@ class StatementDelSysModulesSubscript(StatementDelSubscript):
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

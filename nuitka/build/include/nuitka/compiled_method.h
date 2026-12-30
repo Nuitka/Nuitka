@@ -24,6 +24,9 @@ struct Nuitka_MethodObject {
 
 extern PyTypeObject Nuitka_Method_Type;
 
+extern void Nuitka_Method_SetUnboundError(PyThreadState *tstate, struct Nuitka_MethodObject *method,
+                                          PyObject *instance);
+
 extern PyObject *Nuitka_Method_New(struct Nuitka_FunctionObject *function, PyObject *obj, PyObject *class_object);
 
 static inline bool Nuitka_Method_Check(PyObject *obj) { return Py_TYPE(obj) == &Nuitka_Method_Type; }

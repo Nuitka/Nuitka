@@ -33,6 +33,7 @@ from nuitka.utils.InstanceCounters import (
     isCountingInstances,
 )
 
+from .ExceptionStateTraces import ExceptionState, mergeExceptionStates
 from .value_traces.ValueTraces import makeMergeTrace
 from .value_traces.ValueTracesGenerated import ValueTraceMerge2
 from .value_traces.ValueTracesStatic import (
@@ -99,12 +100,9 @@ class CollectionUpdateMixin(object):
         for variable in locals_scope.variables.values():
             self.markActiveVariableAsEscaped(variable)
 
-        # TODO: Limit escaping to variables belonging to "locals_scope".
-        for variable in self.variable_actives:
-            if variable.isTempVariable() or variable.isModuleVariable():
-                continue
-
-            self.markActiveVariableAsEscaped(variable)
+        for variable in locals_scope.getLocalsRelevantVariables():
+            if variable.isLocalVariable() and variable in self.variable_actives:
+                self.markActiveVariableAsEscaped(variable)
 
     def getVariableTracesAll(self):
         return self.variable_traces
@@ -248,13 +246,23 @@ class CollectionStartPointMixin(CollectionUpdateMixin):
 
         # TODO: We might want to track per exception, pylint: disable=unused-argument
 
-        if self.exception_collections is not None:
-            if collection is None:
-                collection = self
+        if collection is None:
+            collection = self
 
+        if collection.exception_state.published:
+            collection.onExceptionStateAccess()
+
+        self.onExceptionReraiseExit(collection)
+
+    def onExceptionReraiseExit(self, collection=None):
+        if collection is None:
+            collection = self
+
+        if self.exception_collections is not None:
             if not self.exception_collections or (
                 self.exception_collections[-1].variable_actives
                 is not collection.variable_actives
+                or not self.exception_collections[-1].hasSameExceptionState(collection)
             ):
                 self.exception_collections.append(
                     TraceCollectionSnapshot(parent=collection, name="exception")
@@ -317,10 +325,7 @@ class CollectionStartPointMixin(CollectionUpdateMixin):
             source_ref=owning_module.source_ref,
         )
 
-        needs_visit = owning_module.addUsedFunction(
-            function_body=function_body,
-            only_used_by_python_source=self.isInsidePythonSourceFunction(),
-        )
+        needs_visit = owning_module.addUsedFunction(function_body=function_body)
 
         if needs_visit or function_body.isExpressionFunctionPureBody():
             function_body.computeFunctionRaw(self)
@@ -349,6 +354,8 @@ class CollectionStartPointMixin(CollectionUpdateMixin):
                     source_ref=node.getSourceReference(),
                 )
 
+        self.exception_state.analysis.finish(self)
+
         del self.delayed_work
 
     def updateVeryTrustedModuleVariable(self, variable, old_node, new_node):
@@ -373,13 +380,14 @@ class TraceCollectionBase(object):
         "has_unescaped_variables",
         "variable_escapable",
         "needs_frame_locals_proxy",
+        "exception_state",
     )
 
     if isCountingInstances():
         __del__ = counted_del()
 
     @counted_init
-    def __init__(self, owner, name, parent):
+    def __init__(self, owner, name, parent, exception_state):
         self.owner = owner
         self.parent = parent
         self.name = name
@@ -394,6 +402,7 @@ class TraceCollectionBase(object):
         self.variable_escapable = OrderedSet()
 
         self.needs_frame_locals_proxy = False
+        self.exception_state = exception_state
 
     def setNeedsFrameLocalsProxy(self, value):
         self.needs_frame_locals_proxy = value
@@ -412,23 +421,6 @@ class TraceCollectionBase(object):
     def getOwner(self):
         return self.owner
 
-    def isInsidePythonSourceFunction(self):
-        collection = self
-
-        while collection is not None:
-            owner = collection.owner
-
-            if (
-                owner is not None
-                and owner.isExpressionFunctionBody()
-                and owner.hasFlag("python_source")
-            ):
-                return True
-
-            collection = collection.parent
-
-        return False
-
     def dumpActiveTraces(self, indent=""):
         printSeparator()
         printLine("Active are:")
@@ -444,6 +436,19 @@ class TraceCollectionBase(object):
         """Get the current value trace associated with this variable."""
 
         return self.variable_traces[variable][self.variable_actives[variable]]
+
+    def getVariableTraceForRead(self, variable):
+        # Without the GIL, another thread can rebind or empty a closure
+        # between bytecodes even in the absence of a Python callback.
+        if (
+            variable.shared_users
+            and variable.isLocalVariable()
+            and not states.has_guaranteed_runtime_gil
+            and variable.hasAccessesOutsideOf(self.owner) is not False
+        ):
+            self.markClosureVariableAsUnknown(variable)
+
+        return self.getVariableCurrentTrace(variable)
 
     def hasVariableCurrentTrace(self, variable):
         return variable in self.variable_actives
@@ -591,9 +596,51 @@ class TraceCollectionBase(object):
 
         return False
 
+    def onExceptionStateAccess(self):
+        self.exception_state.addUsage()
+
+    def onExceptionStatePublish(self, node):
+        self.exception_state, trace = self.exception_state.onPublish(node)
+        return trace
+
+    def onExceptionStatePreserve(self, node):
+        self.exception_state, trace = self.exception_state.onPreserve(node)
+        return trace
+
+    def onExceptionStateRestore(self, node):
+        self.exception_state, trace = self.exception_state.onRestore(node)
+        return trace
+
+    def mergeExceptionStateBranches2(self, collection1, collection2):
+        state = collection1.exception_state
+        other = collection2.exception_state
+
+        if state is other:
+            self.exception_state = state
+        else:
+            self.exception_state = mergeExceptionStates((collection1, collection2))
+
+    def mergeExceptionStateBranches(self, collections):
+        state = collections[0].exception_state
+
+        for collection in collections:
+            if collection.exception_state is not state:
+                self.exception_state = mergeExceptionStates(collections)
+                return
+
+        self.exception_state = state
+
+    def hasSameExceptionState(self, other):
+        return (
+            self.exception_state is other.exception_state
+            or self.exception_state.isEqual(other.exception_state)
+        )
+
     def onControlFlowEscape(self, node):
         # TODO: One day, we should trace which nodes exactly cause a variable
         # to be considered escaped, pylint: disable=unused-argument
+        if self.exception_state.published:
+            self.onExceptionStateAccess()
 
         if self.has_unescaped_variables:
             for variable in self.variable_escapable:
@@ -725,11 +772,9 @@ class TraceCollectionBase(object):
 
         result = []
 
-        scope_locals_variables = locals_scope.getLocalsRelevantVariables()
-
-        for variable in self.variable_actives:
-            if variable.isLocalVariable() and variable in scope_locals_variables:
-                variable_trace = self.getVariableCurrentTrace(variable)
+        for variable in locals_scope.getLocalsRelevantVariables():
+            if variable.isLocalVariable() and variable in self.variable_actives:
+                variable_trace = self.getVariableTraceForRead(variable)
 
                 variable_trace.addNameUsage()
                 result.append((variable, variable_trace))
@@ -836,6 +881,7 @@ class TraceCollectionBase(object):
                 collection2 = collection_no
 
                 if collection1.variable_actives is collection2.variable_actives:
+                    self.mergeExceptionStateBranches2(collection1, collection2)
                     return
             else:
                 return
@@ -844,6 +890,7 @@ class TraceCollectionBase(object):
             collection2 = collection_yes
 
             if collection1.variable_actives is collection2.variable_actives:
+                self.mergeExceptionStateBranches2(collection1, collection2)
                 return
         else:
             collection1 = collection_yes
@@ -851,6 +898,7 @@ class TraceCollectionBase(object):
 
             if collection1.variable_actives == collection2.variable_actives:
                 self.replaceBranch(collection1)
+                self.mergeExceptionStateBranches2(collection1, collection2)
 
                 return
 
@@ -901,6 +949,7 @@ class TraceCollectionBase(object):
         # TODO: This could be avoided, if we detect no actual changes being present, but it might
         # be more costly.
         self.has_unescaped_variables = has_unescaped_variables
+        self.mergeExceptionStateBranches2(collection1, collection2)
 
     def mergeMultipleBranches(self, collections):
         # pylint: disable=too-many-branches,too-many-locals
@@ -989,6 +1038,7 @@ class TraceCollectionBase(object):
         # TODO: This could be avoided, if we detect no actual changes being present, but it might
         # be more costly.
         self.has_unescaped_variables = has_unescaped_variables
+        self.mergeExceptionStateBranches(collections)
 
     def replaceBranch(self, collection_replace):
         self.variable_actives = collection_replace.variable_actives
@@ -996,6 +1046,7 @@ class TraceCollectionBase(object):
             collection_replace.variable_actives_needs_copy
         )
         self.has_unescaped_variables = collection_replace.has_unescaped_variables
+        self.exception_state = collection_replace.exception_state
 
         # Make the old one unusable.
         collection_replace.variable_actives = None
@@ -1016,6 +1067,12 @@ class TraceCollectionBase(object):
             collection = self
 
         return self.parent.onExceptionRaiseExit(raisable_exceptions, collection)
+
+    def onExceptionReraiseExit(self, collection=None):
+        if collection is None:
+            collection = self
+
+        return self.parent.onExceptionReraiseExit(collection)
 
     def getLoopBreakCollections(self):
         return self.parent.getLoopBreakCollections()
@@ -1050,6 +1107,8 @@ class TraceCollectionBase(object):
         )
 
         if change_tags == "new_raise":
+            self.onExceptionRaiseExit(BaseException)
+        elif new_node is node and node.mayRaiseException(BaseException):
             self.onExceptionRaiseExit(BaseException)
 
         return new_node, change_tags, message
@@ -1158,6 +1217,7 @@ class TraceCollectionBranch(CollectionUpdateMixin, TraceCollectionBase):
             owner=parent.owner,
             name=name,
             parent=parent,
+            exception_state=parent.exception_state,
         )
 
         # If it gets modified, it will copy the snapshot state for us, so this
@@ -1194,6 +1254,7 @@ class TraceCollectionSnapshot(CollectionUpdateMixin, TraceCollectionBase):
             owner=parent.owner,
             name=name,
             parent=parent,
+            exception_state=parent.exception_state,
         )
 
         # If it gets modified, it will copy the snapshot state for us, so this
@@ -1233,6 +1294,7 @@ class TraceCollectionFunction(CollectionStartPointMixin, TraceCollectionBase):
             owner=function_body,
             name=function_body.getCodeName(),
             parent=parent,
+            exception_state=ExceptionState(),
         )
 
         if parent is not None:
@@ -1358,6 +1420,7 @@ class TraceCollectionModule(CollectionStartPointMixin, TraceCollectionBase):
             owner=module,
             name=module.getFullName(),
             parent=None,
+            exception_state=ExceptionState(),
         )
 
         self.very_trusted_module_variables = very_trusted_module_variables

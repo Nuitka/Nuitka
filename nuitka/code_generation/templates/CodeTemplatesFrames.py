@@ -7,20 +7,26 @@
 
 template_frame_guard_normal_main_block = """\
 {
+{% if context_identifier %}
+{% set init_frame = "initial_frame" %}
+struct Nuitka_FrameObject *initial_frame;
+{% else %}
+{% set init_frame = frame_identifier %}
+{% endif %}
 {% if frame_cache_identifier %}
 struct Nuitka_FrameCacheHandle *{{cache_claim_identifier}};
 
-{{cache_claim_identifier}} = Nuitka_FrameCache_Take(&{{frame_cache_identifier}}, &{{frame_identifier}});
+{{cache_claim_identifier}} = Nuitka_FrameCache_Take(&{{frame_cache_identifier}}, &{{init_frame}}, (PyObject *){{module_dict}});
 
 if ({{cache_claim_identifier}} == NULL) {
     // Another call owns the cache, use an uncached frame for this call.
-    {{frame_identifier}} = {{make_frame_code}};
-} else if ({{frame_identifier}} == NULL) {
-    {{frame_identifier}} = {{make_frame_code}};
-    Nuitka_FrameCache_Attach({{cache_claim_identifier}}, {{frame_identifier}});
+    {{init_frame}} = {{make_frame_code}};
+} else if ({{init_frame}} == NULL) {
+    {{init_frame}} = {{make_frame_code}};
+    Nuitka_FrameCache_Attach({{cache_claim_identifier}}, {{init_frame}});
 }
 {% else %}
-{{frame_identifier}} = {{make_frame_code}};
+{{init_frame}} = {{make_frame_code}};
 {% endif %}
 {% if frame_init_code %}
 {{frame_init_code}}
@@ -30,25 +36,28 @@ if ({{cache_claim_identifier}} == NULL) {
 // The generator owns a reference only when it claimed the cache. For an
 // uncached frame, the initial reference already belongs to the generator.
 if ({{cache_claim_identifier}} != NULL) {
-    Py_INCREF({{context_identifier}}->m_frame);
+    Py_INCREF(initial_frame);
 }
 {% endif %}
 
 {% if is_python3 %}
-Nuitka_SetFrameGenerator({{context_identifier}}->m_frame, (PyObject *){{context_identifier}});
+Nuitka_SetFrameGenerator(initial_frame, (PyObject *){{context_identifier}});
 {% endif %}
 
-assert({{context_identifier}}->m_frame->m_frame.f_back == NULL);
+assert(initial_frame->m_frame.f_back == NULL);
+{% if frame_cache_identifier %}
+assert(Py_REFCNT(initial_frame) == ({{cache_claim_identifier}} != NULL ? 2 : 1));
+{% else %}
+assert(Py_REFCNT(initial_frame) == 1);
 {% endif %}
 
-{% if context_identifier %}
+{# Frame inspection can acquire another reference as soon as the frame is visible. #}
+Py_BEGIN_CRITICAL_SECTION({{context_identifier}});
+{{frame_identifier}} = initial_frame;
+Py_END_CRITICAL_SECTION();
 pushFrameStackGeneratorCompiledFrame(tstate, {{frame_identifier}});
 {% else %}
 pushFrameStackCompiledFrame(tstate, {{frame_identifier}});
-{% endif %}
-{% if context_identifier and frame_cache_identifier %}
-assert(Py_REFCNT({{frame_identifier}}) == ({{cache_claim_identifier}} != NULL ? 2 : 1));
-{% else %}
 assert(Py_REFCNT({{frame_identifier}}) == 2);
 {% endif %}
 
@@ -69,6 +78,8 @@ RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 popFrameStack(tstate);
 {% if frame_cache_identifier %}
 Nuitka_FrameCache_Return({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 {% endif %}
 
@@ -88,6 +99,8 @@ RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 popFrameStack(tstate);
 {% if frame_cache_identifier %}
 Nuitka_FrameCache_Return({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 
 goto {{return_exit}};
@@ -106,16 +119,7 @@ template_frame_guard_normal_exception_handler = """\
 RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 {% endif %}
 
-{
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}});
-    if (exception_tb == NULL) {
-        exception_tb = {{tb_making_code}};
-        SET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}}, exception_tb);
-    } else if (exception_tb->tb_frame != &{{frame_identifier}}->m_frame) {
-        exception_tb = ADD_TRACEBACK(exception_tb, {{frame_identifier}}, {{exception_lineno}});
-        SET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}}, exception_tb);
-    }
-}
+Nuitka_Frame_AddTraceback(&{{exception_state_name}}, {{frame_identifier}}, {{exception_lineno}}, NUITKA_TRACEBACK_SKIP_SAME_FRAME);
 
 {% if attach_locals_code %}
 {{attach_locals_code}}
@@ -125,6 +129,8 @@ RESTORE_FRAME_EXCEPTION(tstate, {{frame_identifier}});
 // Release the cache reference or the call's own reference. The traceback
 // keeps the frame alive.
 Nuitka_FrameCache_DropCall({{frame_identifier}});
+{% else %}
+Py_DECREF({{frame_identifier}});
 {% endif %}
 
 assertFrameObject({{frame_identifier}});
@@ -134,10 +140,12 @@ popFrameStack(tstate);
 goto {{parent_exception_exit}};
 """
 
+# Before Python 3.7 these frame fields hold the caller's exception until
+# the runtime restores it after the generator returns.
 template_frame_guard_generator_return_handler = """\
 %(frame_return_exit)s:;
 
-#if PYTHON_VERSION >= 0x300
+#if PYTHON_VERSION >= 0x370
 #if PYTHON_VERSION < 0x3b0
 Py_CLEAR(EXC_TYPE_F(%(context_identifier)s));
 #endif
@@ -155,14 +163,7 @@ template_frame_guard_generator_exception_handler = """\
 {{frame_exception_exit}}:;
 
 if (!EXCEPTION_STATE_MATCH_GENERATOR(tstate, &{{exception_state_name}})) {
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}});
-    if (exception_tb == NULL) {
-        exception_tb = {{tb_making}};
-        SET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}}, exception_tb);
-    } else if (({{exception_lineno}} != 0) && (exception_tb->tb_frame != &{{frame_identifier}}->m_frame)) {
-        exception_tb = ADD_TRACEBACK(exception_tb, {{frame_identifier}}, {{exception_lineno}});
-        SET_EXCEPTION_STATE_TRACEBACK(&{{exception_state_name}}, exception_tb);
-    }
+    Nuitka_Frame_AddTraceback(&{{exception_state_name}}, {{frame_identifier}}, {{exception_lineno}}, NUITKA_TRACEBACK_SKIP_SAME_FRAME | NUITKA_TRACEBACK_SKIP_RERAISE);
 
 {{attach_locals}}
 

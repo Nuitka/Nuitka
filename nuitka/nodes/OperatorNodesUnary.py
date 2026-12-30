@@ -9,7 +9,7 @@ Some of these come from built-ins, e.g. abs, some from syntax, and repr from bot
 from nuitka.Errors import NuitkaAssumptionError
 from nuitka.PythonOperators import unary_operator_functions
 
-from .ChildrenHavingMixins import ChildHavingOperandMixin
+from .ChildrenHavingMixins import ChildrenExpressionOperationUnaryBaseMixin
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import (
@@ -17,19 +17,23 @@ from .ExpressionShapeMixins import (
     ExpressionStrOrUnicodeDerivedShapeMixin,
 )
 from .NodeMakingHelpers import (
+    makeConstantReplacementNode,
     makeRaiseExceptionReplacementExpressionFromInstance,
+    wrapExpressionWithNodeSideEffects,
     wrapExpressionWithSideEffects,
 )
 from .shapes.StandardShapes import tshape_unknown
 
 
-class ExpressionOperationUnaryBase(ChildHavingOperandMixin, ExpressionBase):
+class ExpressionOperationUnaryBase(
+    ChildrenExpressionOperationUnaryBaseMixin, ExpressionBase
+):
     named_children = ("operand",)
 
     __slots__ = ()
 
     def __init__(self, operand, source_ref):
-        ChildHavingOperandMixin.__init__(self, operand=operand)
+        ChildrenExpressionOperationUnaryBaseMixin.__init__(self, operand=operand)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -88,6 +92,11 @@ class ExpressionOperationUnaryRepr(  # TODO: Not exact
         )
 
         return result
+
+    def mayRaiseExceptionOperation(self):
+        return (
+            self.escape_desc is None or self.escape_desc.getExceptionExit() is not None
+        )
 
     def mayRaiseException(self, exception_type):
         # TODO: Match getExceptionExit() more precisely against exception type given
@@ -269,7 +278,25 @@ class ExpressionOperationNot(
         )
 
     def computeExpression(self, trace_collection):
-        return self.subnode_operand.computeExpressionOperationNot(
+        operand = self.subnode_operand
+
+        truth_value = operand.getTruthValue()
+
+        if truth_value is not None:
+            result = wrapExpressionWithNodeSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=not truth_value, node=self, user_provided=False
+                ),
+                old_node=operand,
+            )
+
+            return (
+                result,
+                "new_constant",
+                "Predicted truth value of 'not' operand.",
+            )
+
+        return operand.computeExpressionOperationNot(
             not_node=self, trace_collection=trace_collection
         )
 
@@ -277,6 +304,9 @@ class ExpressionOperationNot(
         return self.subnode_operand.mayRaiseException(
             exception_type
         ) or self.subnode_operand.mayRaiseExceptionBool(exception_type)
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_operand.mayRaiseExceptionBool(BaseException)
 
     def getTruthValue(self):
         result = self.subnode_operand.getTruthValue()
@@ -297,12 +327,9 @@ class ExpressionOperationNot(
     def extractSideEffects(self):
         operand = self.subnode_operand
 
-        # TODO: Find the common ground of these, and make it an expression
-        # method.
-        if operand.isExpressionMakeSequence():
-            return operand.extractSideEffects()
-
-        if operand.isExpressionMakeDict():
+        if not operand.mayHaveSideEffectsBool() and not operand.mayRaiseExceptionBool(
+            BaseException
+        ):
             return operand.extractSideEffects()
 
         return (self,)

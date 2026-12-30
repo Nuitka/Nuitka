@@ -179,7 +179,6 @@ def createPython3NamespacePath(package, source_ref):
                     source_ref=source_ref,
                 ),
                 import_name="_NamespacePath",
-                level=0,
                 source_ref=source_ref,
             ),
             args=makeExpressionMakeTupleOrConstant(

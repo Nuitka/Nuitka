@@ -180,11 +180,10 @@ def makeDiffable(output, ignore_warnings, syntax_errors):
             if line.startswith(" "):
                 continue
 
-        if line.startswith("REFCOUNTS"):
-            if "[" in line:
-                first_value = line[line.find("[") + 1 : line.find(",")]
-                last_value = line[line.rfind(" ") + 1 : line.rfind("]")]
-                line = line.replace(first_value, "xxxxx").replace(last_value, "xxxxx")
+        if line.startswith("REFCOUNTS") and "[" in line:
+            first_value = line[line.find("[") + 1 : line.find(",")]
+            last_value = line[line.rfind(" ") + 1 : line.rfind("]")]
+            line = line.replace(first_value, "xxxxx").replace(last_value, "xxxxx")
 
         if line.startswith("[") and line.endswith("refs]"):
             continue
@@ -210,6 +209,8 @@ def makeDiffable(output, ignore_warnings, syntax_errors):
         if line.startswith(
             "Nuitka-Options:WARNING: You did not specify to follow or include"
         ):
+            continue
+        if line.startswith("Nuitka-Options:WARNING: Using system 'patchelf' version"):
             continue
         if line.startswith("Nuitka:WARNING: Using very slow fallback for ordered sets"):
             continue

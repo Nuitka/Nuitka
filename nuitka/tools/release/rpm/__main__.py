@@ -20,6 +20,7 @@ from nuitka.Tracing import tools_logger
 from nuitka.utils.FileOperations import (
     copyFile,
     getFileContents,
+    getFilenameNextTo,
     makePath,
     putTextFileContents,
     renameFile,
@@ -69,13 +70,13 @@ def main():
         )
 
         copyFile(
-            source_path=os.path.join(os.path.dirname(__file__), "nuitka-rpmlintrc"),
+            source_path=getFilenameNextTo(path=__file__, filename="nuitka-rpmlintrc"),
             dest_path="/root/rpmbuild/SOURCES/nuitka-rpmlintrc",
         )
 
         # Adapt the spec file dynamically to version and project name of Nuitka being built.
         spec_contents = getFileContents(
-            os.path.join(os.path.dirname(__file__), "nuitka.spec")
+            getFilenameNextTo(path=__file__, filename="nuitka.spec")
         )
         spec_contents = spec_contents.replace("PROJECT_NAME", "nuitka" + spec_suffix)
         spec_contents = spec_contents.replace("PROJECT_VERSION", nuitka_version)

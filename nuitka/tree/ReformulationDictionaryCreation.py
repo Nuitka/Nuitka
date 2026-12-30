@@ -3,10 +3,6 @@
 
 """Reformulation of dictionary creations."""
 
-from nuitka.nodes.BuiltinIteratorNodes import ExpressionBuiltinIter1
-from nuitka.nodes.BuiltinNextNodes import ExpressionBuiltinNext1
-from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
-from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
     StatementDictOperationUpdate,
     makeExpressionMakeDict,
@@ -22,29 +18,20 @@ from nuitka.nodes.KeyValuePairNodes import (
     makeExpressionKeyValuePairConstantKey,
     makeExpressionPairs,
 )
-from nuitka.nodes.LoopNodes import StatementLoop, StatementLoopBreak
-from nuitka.nodes.ReturnNodes import StatementReturn
-from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
-from nuitka.nodes.VariableRefNodes import (
-    ExpressionTempVariableRef,
-    ExpressionVariableRef,
-)
+from nuitka.nodes.StatementNodes import StatementExpressionOnly
 from nuitka.PythonVersions import python_version
-from nuitka.specs.ParameterSpecs import ParameterSpec
 
-from .InternalModule import (
-    internal_source_ref,
-    makeInternalHelperFunctionBody,
-    onceDecorator,
+from .ComplexCallHelperFunctions import (
+    getFunctionCallHelperDictionaryMerge,
+    getFunctionCallHelperDictionaryValidate,
 )
-from .ReformulationTryExceptStatements import makeTryExceptSingleHandlerNode
-from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
-from .TreeHelpers import (
-    buildNode,
-    buildNodeTuple,
-    makeStatementsSequenceFromStatement,
-    makeStatementsSequenceFromStatements,
+from .InternalModule import internal_source_ref, onceDecorator
+from .ReformulationSequenceCreation import (
+    makeContainerUnpackingCall,
+    makeContainerUnpackingHelper,
+    makeIncrementalUnpackingOutline,
 )
+from .TreeHelpers import buildNode, buildNodeTuple
 
 
 def buildDictionaryNode(provider, node, source_ref):
@@ -70,103 +57,16 @@ def buildDictionaryNode(provider, node, source_ref):
 
 @onceDecorator
 def _getDictUnpackingHelper():
-    helper_name = "_unpack_dict"
-
-    result = makeInternalHelperFunctionBody(
-        name=helper_name,
-        parameters=ParameterSpec(
-            ps_name=helper_name,
-            ps_normal_args=(),
-            ps_list_star_arg="args",
-            ps_dict_star_arg=None,
-            ps_default_count=0,
-            ps_kw_only_args=(),
-            ps_pos_only_args=(),
-        ),
-    )
-
-    temp_scope = None
-
-    tmp_result_variable = result.allocateTempVariable(
-        temp_scope, "dict", temp_type="object"
-    )
-    tmp_iter_variable = result.allocateTempVariable(
-        temp_scope, "iter", temp_type="object"
-    )
-    tmp_item_variable = result.allocateTempVariable(
-        temp_scope, "keys", temp_type="object"
-    )
-
-    loop_body = makeStatementsSequenceFromStatements(
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementAssignmentVariable(
-                variable=tmp_item_variable,
-                source=ExpressionBuiltinNext1(
-                    value=ExpressionTempVariableRef(
-                        variable=tmp_iter_variable, source_ref=internal_source_ref
-                    ),
-                    source_ref=internal_source_ref,
-                ),
-                source_ref=internal_source_ref,
-            ),
-            exception_name="StopIteration",
-            handler_body=StatementLoopBreak(source_ref=internal_source_ref),
-            source_ref=internal_source_ref,
-        ),
-        StatementDictOperationUpdate(
-            dict_arg=ExpressionTempVariableRef(
-                variable=tmp_result_variable, source_ref=internal_source_ref
-            ),
-            value=ExpressionTempVariableRef(
-                variable=tmp_item_variable, source_ref=internal_source_ref
-            ),
+    return makeContainerUnpackingHelper(
+        helper_name="_unpack_dict",
+        result_var_name="dict",
+        empty_constant={},
+        make_update_statement=lambda result_ref, item_ref: StatementDictOperationUpdate(
+            dict_arg=result_ref,
+            value=item_ref,
             source_ref=internal_source_ref,
         ),
     )
-
-    args_variable = result.getVariableForAssignment(variable_name="args")
-
-    tried = makeStatementsSequenceFromStatements(
-        makeStatementAssignmentVariable(
-            variable=tmp_iter_variable,
-            source=ExpressionBuiltinIter1(
-                value=ExpressionVariableRef(
-                    variable=args_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
-            variable=tmp_result_variable,
-            source=makeConstantRefNode(constant={}, source_ref=internal_source_ref),
-            source_ref=internal_source_ref,
-        ),
-        StatementLoop(loop_body=loop_body, source_ref=internal_source_ref),
-        StatementReturn(
-            expression=ExpressionTempVariableRef(
-                variable=tmp_result_variable, source_ref=internal_source_ref
-            ),
-            source_ref=internal_source_ref,
-        ),
-    )
-
-    result.setChildBody(
-        makeStatementsSequenceFromStatement(
-            makeTryFinallyReleaseStatement(
-                provider=result,
-                tried=tried,
-                variables=(
-                    tmp_result_variable,
-                    tmp_iter_variable,
-                    tmp_item_variable,
-                ),
-                source_ref=internal_source_ref,
-            )
-        )
-    )
-
-    return result
 
 
 def buildDictionaryUnpackingArgs(provider, keys, values, source_ref):
@@ -205,13 +105,69 @@ def buildDictionaryUnpackingArgs(provider, keys, values, source_ref):
     return tuple(result)
 
 
-def buildDictionaryUnpacking(provider, keys, values, source_ref):
-    helper_args = buildDictionaryUnpackingArgs(provider, keys, values, source_ref)
+def _buildDictionaryUnpackingGroups(provider, keys, values, source_ref):
+    """Build the same consecutive literal groups as CPython's BUILD_MAP."""
 
-    result = makeExpressionFunctionCall(
+    pairs = []
+    first = True
+
+    for key, value in zip(keys, values):
+        if key is None:
+            if first or pairs:
+                yield makeExpressionMakeDictOrConstant(
+                    pairs=tuple(pairs), user_provided=True, source_ref=source_ref
+                )
+                pairs = []
+                first = False
+
+            yield buildNode(provider, value, source_ref)
+        elif type(key) is str:
+            pairs.append(
+                makeExpressionKeyValuePairConstantKey(
+                    key=key, value=buildNode(provider, value, source_ref)
+                )
+            )
+        else:
+            pairs.append(
+                makeExpressionKeyValuePair(
+                    key=buildNode(provider, key, source_ref),
+                    value=buildNode(provider, value, source_ref),
+                )
+            )
+
+    if first or pairs:
+        yield makeExpressionMakeDictOrConstant(
+            pairs=tuple(pairs), user_provided=True, source_ref=source_ref
+        )
+
+
+def _buildIncrementalDictionaryUnpacking(
+    provider, keys, values, make_update_statement, source_ref
+):
+    groups = _buildDictionaryUnpackingGroups(
+        provider=provider, keys=keys, values=values, source_ref=source_ref
+    )
+
+    initial = next(groups)
+
+    def makeUpdates(makeResultRef):
+        for group in groups:
+            yield make_update_statement(makeResultRef(), group)
+
+    return makeIncrementalUnpackingOutline(
+        provider=provider,
+        name="dict_unpacking",
+        initial=initial,
+        make_updates=makeUpdates,
+        source_ref=source_ref,
+    )
+
+
+def _makeKeywordUnpackingHelperCall(helper, values, source_ref):
+    return makeExpressionFunctionCall(
         function=makeExpressionFunctionCreation(
             function_ref=ExpressionFunctionRef(
-                function_body=_getDictUnpackingHelper(), source_ref=source_ref
+                function_body=helper(), source_ref=source_ref
             ),
             defaults=(),
             kw_defaults=None,
@@ -219,13 +175,61 @@ def buildDictionaryUnpacking(provider, keys, values, source_ref):
             type_params=None,
             source_ref=source_ref,
         ),
-        values=(makeExpressionMakeTuple(helper_args, source_ref),),
+        values=values,
         source_ref=source_ref,
     )
 
-    result.setCompatibleSourceReference(helper_args[-1].getCompatibleSourceReference())
+
+def buildKeywordUnpacking(provider, called, keys, values, source_ref, check_strings):
+    """Merge each keyword group immediately, with call duplicate diagnostics."""
+
+    def makeUpdate(target, group):
+        return StatementExpressionOnly(
+            expression=_makeKeywordUnpackingHelperCall(
+                helper=getFunctionCallHelperDictionaryMerge,
+                values=(called.makeClone(), target, group),
+                source_ref=group.getSourceReference(),
+            ),
+            source_ref=group.getSourceReference(),
+        )
+
+    result = _buildIncrementalDictionaryUnpacking(
+        provider=provider,
+        keys=keys,
+        values=values,
+        make_update_statement=makeUpdate,
+        source_ref=source_ref,
+    )
+
+    if check_strings:
+        result = _makeKeywordUnpackingHelperCall(
+            helper=getFunctionCallHelperDictionaryValidate,
+            values=(called, result),
+            source_ref=source_ref,
+        )
 
     return result
+
+
+def buildDictionaryUnpacking(provider, keys, values, source_ref):
+    if python_version >= 0x390:
+        return _buildIncrementalDictionaryUnpacking(
+            provider=provider,
+            keys=keys,
+            values=values,
+            make_update_statement=lambda target, group: StatementDictOperationUpdate(
+                dict_arg=target, value=group, source_ref=group.getSourceReference()
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        helper_args = buildDictionaryUnpackingArgs(provider, keys, values, source_ref)
+
+        return makeContainerUnpackingCall(
+            helper_function=_getDictUnpackingHelper(),
+            helper_args=helper_args,
+            source_ref=source_ref,
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

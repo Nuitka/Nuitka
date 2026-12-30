@@ -34,11 +34,30 @@ extern struct Nuitka_CellObject *Nuitka_Cell_New1(PyObject *value);
     (CHECK_OBJECT(cell), assert(Nuitka_Cell_Check((PyObject *)cell)), (((struct Nuitka_CellObject *)(cell))->ob_ref))
 #endif
 
-NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_CellOrPyCell_GET(PyObject *cell) {
+NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_CellOrPyCell_GetRef(PyObject *cell) {
     CHECK_OBJECT(cell);
     assert(Nuitka_CellOrPyCell_Check(cell));
 
-    return ((struct Nuitka_CellObject *)cell)->ob_ref;
+#ifdef Py_GIL_DISABLED
+    return PyCell_GetRef((PyCellObject *)cell);
+#else
+    return Py_XNewRef(((struct Nuitka_CellObject *)cell)->ob_ref);
+#endif
+}
+
+NUITKA_MAY_BE_UNUSED static inline bool Nuitka_CellOrPyCell_IsEmpty(PyObject *cell) {
+    CHECK_OBJECT(cell);
+    assert(Nuitka_CellOrPyCell_Check(cell));
+
+#ifdef Py_GIL_DISABLED
+    bool result;
+    Py_BEGIN_CRITICAL_SECTION(cell);
+    result = ((struct Nuitka_CellObject *)cell)->ob_ref == NULL;
+    Py_END_CRITICAL_SECTION();
+    return result;
+#else
+    return ((struct Nuitka_CellObject *)cell)->ob_ref == NULL;
+#endif
 }
 
 #if _DEBUG_REFCOUNTS
@@ -55,12 +74,23 @@ NUITKA_MAY_BE_UNUSED static inline void Nuitka_Cell_SET(struct Nuitka_CellObject
     cell_object->ob_ref = value;
 }
 
-NUITKA_MAY_BE_UNUSED static inline void Nuitka_CellOrPyCell_SET(PyObject *cell, PyObject *value) {
+NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_CellOrPyCell_SwapTakeRef(PyObject *cell, PyObject *value) {
     CHECK_OBJECT_X(value);
     CHECK_OBJECT(cell);
 
     assert(Nuitka_CellOrPyCell_Check(cell));
+#ifdef Py_GIL_DISABLED
+    return PyCell_SwapTakeRef((PyCellObject *)cell, value);
+#else
+    PyObject *old = ((struct Nuitka_CellObject *)cell)->ob_ref;
     ((struct Nuitka_CellObject *)cell)->ob_ref = value;
+    return old;
+#endif
+}
+
+NUITKA_MAY_BE_UNUSED static inline void Nuitka_CellOrPyCell_SetTakeRef(PyObject *cell, PyObject *value) {
+    PyObject *old = Nuitka_CellOrPyCell_SwapTakeRef(cell, value);
+    Py_XDECREF(old);
 }
 
 #endif

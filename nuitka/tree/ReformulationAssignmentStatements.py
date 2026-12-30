@@ -3,6 +3,9 @@
 
 """Reformulation of assignment statements."""
 
+import ast
+import opcode
+
 from nuitka.nodes.AttributeNodes import (
     StatementAssignmentAttribute,
     StatementDelAttribute,
@@ -15,15 +18,21 @@ from nuitka.nodes.BuiltinIteratorNodes import (
 )
 from nuitka.nodes.BuiltinLenNodes import ExpressionBuiltinLen
 from nuitka.nodes.BuiltinNextNodes import ExpressionSpecialUnpack
+from nuitka.nodes.BuiltinRefNodes import ExpressionBuiltinExceptionRef
 from nuitka.nodes.BuiltinTypeNodes import ExpressionBuiltinList
 from nuitka.nodes.CodeObjectSpecs import CodeObjectSpec
-from nuitka.nodes.ComparisonNodes import makeComparisonExpression
+from nuitka.nodes.ComparisonNodes import (
+    ExpressionComparisonGt,
+    makeComparisonExpression,
+)
 from nuitka.nodes.ConditionalNodes import makeStatementConditional
 from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantEllipsisRef,
+    ExpressionConstantIntRef,
     makeConstantRefNode,
 )
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTupleOrConstant
+from nuitka.nodes.ExceptionNodes import StatementRaiseException
 from nuitka.nodes.FrameNodes import StatementsFrameFunction
 from nuitka.nodes.FunctionNodes import (
     ExpressionFunctionBody,
@@ -56,10 +65,10 @@ from nuitka.nodes.SubscriptNodes import (
     StatementDelSubscript,
 )
 from nuitka.nodes.TypeNodes import (
-    ExpressionParameterSpecification,
     ExpressionTypeAlias,
-    ExpressionTypeVariable,
-    ExpressionTypeVariableTuple,
+    makeExpressionParameterSpecification,
+    makeExpressionTypeVariable,
+    makeExpressionTypeVariableTuple,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableDelNodes import makeStatementDelVariable
@@ -77,6 +86,7 @@ from nuitka.options.Experimental import isExperimental
 from nuitka.plugins.Hooks import decideNeedsFrameLocalsProxy
 from nuitka.PythonVersions import python_version
 from nuitka.specs.ParameterSpecs import ParameterSpec
+from nuitka.utils.Utils import withWarningRemoved
 
 from .FutureSpecState import getFutureSpec
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
@@ -88,7 +98,7 @@ from .SyntaxErrors import (
 from .TreeHelpers import (
     buildAnnotationNode,
     buildNode,
-    buildNodeTuple,
+    detectFunctionBodyKind,
     getClassBodyForDeferredScope,
     getKind,
     makeCallNode,
@@ -1266,21 +1276,68 @@ def buildNamedExprNode(provider, node, source_ref):
     return outline_body
 
 
-def _isConstantTupleNode(node):
-    """Check if a node is a tuple that CPython considers constant.
-
-    Notes:
-        CPython's AST optimizer folds tuples with only constant elements into
-        constants. For a type variable bound this means the tuple is a bound
-        and not a constraints specification.
-    """
-
+def _isLiteralConstantTupleNode(node):
     if getKind(node) != "Tuple":
         return False
 
     return all(
-        getKind(element) == "Constant" or _isConstantTupleNode(element)
+        getKind(element) == "Constant" or _isLiteralConstantTupleNode(element)
         for element in node.elts
+    )
+
+
+def _isFoldableConstantExprNode(node):
+    kind = getKind(node)
+
+    if kind == "Constant":
+        return True
+    elif kind == "Tuple":
+        return all(_isFoldableConstantExprNode(element) for element in node.elts)
+    elif kind == "UnaryOp":
+        return _isFoldableConstantExprNode(node.operand)
+    elif kind == "BinOp":
+        return _isFoldableConstantExprNode(node.left) and _isFoldableConstantExprNode(
+            node.right
+        )
+    elif kind == "Subscript":
+        return _isFoldableConstantExprNode(node.value) and _isFoldableConstantExprNode(
+            node.slice
+        )
+    else:
+        return False
+
+
+def _isConstantTupleNode(node):
+    """Check if a node is a tuple that CPython before 3.14 considers constant.
+
+    Notes:
+        Before Python 3.14, CPython's AST optimizer folds tuples whose elements
+        all fold to constants (including unary, binary, and subscript ops) into
+        a single constant tuple. For a type variable bound this means the tuple
+        is a bound and not a constraints specification.
+    """
+    assert 0x3C0 <= python_version < 0x3E0
+
+    if getKind(node) != "Tuple":
+        return False
+
+    if _isLiteralConstantTupleNode(node):
+        return True
+
+    if not _isFoldableConstantExprNode(node):
+        return False
+
+    # Delegate to CPython's AST optimizer so size limits (e.g. '"a" * 5000',
+    # '1 << 1000') and failing ops (e.g. '1 / 0') match CPython 3.12-3.13.
+    with withWarningRemoved(SyntaxWarning):
+        code = compile(ast.Expression(body=node), "", "eval")
+
+    return (
+        len(code.co_code) == 4
+        and code.co_code[0] == opcode.opmap["RESUME"]
+        and code.co_code[2] == opcode.opmap["RETURN_CONST"]
+        and len(code.co_consts) == 1
+        and type(code.co_consts[0]) is tuple
     )
 
 
@@ -1375,6 +1432,7 @@ def _buildTypeParamDefaultFunction(provider, node, source_ref, allow_starred=Fal
     return _makeDeferredEvaluationFunction(
         provider=provider,
         function_name=node.name,
+        ast_node=node.default_value,
         create_expression=createExpression,
         flags=_typevar_flags,
         source_ref=source_ref,
@@ -1389,6 +1447,7 @@ def buildTypeVarNode(provider, node, source_ref):
         evaluate = _makeDeferredEvaluationFunction(
             provider=provider,
             function_name=node.name,
+            ast_node=node.bound,
             create_expression=lambda inner_provider: buildNode(
                 inner_provider, node.bound, source_ref
             ),
@@ -1397,8 +1456,12 @@ def buildTypeVarNode(provider, node, source_ref):
         )
 
         # The parser puts constraints into the bound field too, i.e. a tuple is
-        # a constraints specification, but evaluated lazily like a bound.
-        if getKind(node.bound) == "Tuple" and not _isConstantTupleNode(node.bound):
+        # a constraints specification, but evaluated lazily like a bound. Before
+        # Python 3.14, CPython's AST optimizer folded constant tuples before
+        # distinguishing constraints from bounds.
+        if getKind(node.bound) == "Tuple" and (
+            python_version >= 0x3E0 or not _isConstantTupleNode(node.bound)
+        ):
             evaluate_constraints = evaluate
         else:
             evaluate_bound = evaluate
@@ -1409,7 +1472,7 @@ def buildTypeVarNode(provider, node, source_ref):
         source_ref=source_ref,
     )
 
-    return ExpressionTypeVariable(
+    return makeExpressionTypeVariable(
         name=node.name,
         bound=evaluate_bound,
         constraints=evaluate_constraints,
@@ -1426,7 +1489,7 @@ def buildTypeVarTupleNode(provider, node, source_ref):
         allow_starred=True,
     )
 
-    return ExpressionTypeVariableTuple(
+    return makeExpressionTypeVariableTuple(
         name=node.name,
         default_value=evaluate_default,
         source_ref=source_ref,
@@ -1440,46 +1503,57 @@ def buildTypeParamSpec(provider, node, source_ref):
         source_ref=source_ref,
     )
 
-    return ExpressionParameterSpecification(
+    return makeExpressionParameterSpecification(
         name=node.name,
         default_value=evaluate_default,
         source_ref=source_ref,
     )
 
 
-# TODO: Marked with the "generic" flag, for later treating these functions similar
-# to "annotate" functions depending on configuration, plus a specific flag to
-# tell the kinds of deferred functions apart.
 _typevar_flags = frozenset(("generic", "typevar"))
 _type_alias_flags = frozenset(("generic", "type_alias"))
+_deferred_eval_314_flags = frozenset(("python_source", "python_closure"))
 
 
 def _makeDeferredEvaluationFunction(
     provider,
     function_name,
+    ast_node,
     create_expression,
     flags,
     source_ref,
 ):
-    class_body = getClassBodyForDeferredScope(provider)
+    class_body = getClassBodyForDeferredScope(provider, require_annotation_scope=False)
 
     if class_body is not None:
         # Ensure the enclosing class body captures its namespace for deferred lookups.
         class_body.getDeferredClassDictVariable()
+
+    # PEP 749 (Python 3.14+) gives evaluate_* callables a single positional-only
+    # format parameter defaulting to Format.VALUE (1) and raising
+    # NotImplementedError for formats > 2 so annotationlib can re-wrap them.
+    if python_version >= 0x3E0:
+        defaults = (ExpressionConstantIntRef(1, source_ref=source_ref),)
+        flags = flags | _deferred_eval_314_flags
+
+        if "has_super" in detectFunctionBodyKind(nodes=(ast_node,))[1]:
+            flags = flags | frozenset(("has_super",))
+    else:
+        defaults = ()
 
     parameters = ParameterSpec(
         ps_name=function_name,
         ps_normal_args=(),
         ps_list_star_arg=None,
         ps_dict_star_arg=None,
-        ps_default_count=0,
+        ps_default_count=len(defaults),
         ps_kw_only_args=(),
-        ps_pos_only_args=(),
+        ps_pos_only_args=(".0",) if defaults else (),
     )
     parent_module = provider.getParentModule()
     code_object = CodeObjectSpec(
         co_name=function_name,
-        co_qualname=function_name,
+        co_qualname=provider.getChildQualname(function_name),
         co_kind="Function",
         co_varnames=parameters.getParameterNames(),
         co_freevars=(),
@@ -1505,10 +1579,32 @@ def _makeDeferredEvaluationFunction(
         source_ref=source_ref,
     )
 
+    inner_statement = StatementReturn(create_expression(body), source_ref)
+
+    if defaults:
+        inner_statement = makeStatementConditional(
+            condition=ExpressionComparisonGt(
+                ExpressionVariableNameRef(body, ".0", source_ref=source_ref),
+                ExpressionConstantIntRef(2, source_ref=source_ref),
+                source_ref,
+            ),
+            yes_branch=StatementRaiseException(
+                exception_type=ExpressionBuiltinExceptionRef(
+                    "NotImplementedError", source_ref=source_ref
+                ),
+                exception_value=None,
+                exception_cause=None,
+                exception_trace=None,
+                source_ref=source_ref,
+            ),
+            no_branch=inner_statement,
+            source_ref=source_ref,
+        )
+
     body.setChildBody(
         makeStatementsSequenceFromStatement(
             StatementsFrameFunction(
-                statements=(StatementReturn(create_expression(body), source_ref),),
+                statements=(inner_statement,),
                 code_object=code_object,
                 owner_code_name=body.getCodeName(),
                 needs_frame_locals=decideNeedsFrameLocalsProxy(
@@ -1525,7 +1621,7 @@ def _makeDeferredEvaluationFunction(
             function_body=body,
             source_ref=source_ref,
         ),
-        defaults=(),
+        defaults=defaults,
         kw_defaults=None,
         annotations=None,
         type_params=None,
@@ -1533,71 +1629,84 @@ def _makeDeferredEvaluationFunction(
     )
 
 
-def _makeTypeExpressionFactory(provider, function_name, node, source_ref):
-    def createTypeExpression(inner_provider):
-        return _createTypeExpression(
-            provider=inner_provider, node=node, source_ref=source_ref
-        )
-
+def _makeTypeExpressionFactory(provider, function_name, value_node, source_ref):
     return _makeDeferredEvaluationFunction(
         provider=provider,
         function_name=function_name,
-        create_expression=createTypeExpression,
+        ast_node=value_node,
+        create_expression=lambda inner_provider: buildNode(
+            inner_provider, value_node, source_ref
+        ),
         flags=_type_alias_flags,
         source_ref=source_ref,
     )
-
-
-def _createTypeExpression(provider, node, source_ref):
-    helper_name = "create_type_expression"
-
-    outline_body = ExpressionOutlineFunction(
-        provider=provider, name=helper_name, source_ref=source_ref
-    )
-
-    statements = []
-    for type_param in node.type_params:
-        type_var = buildNode(
-            provider=outline_body, node=type_param, source_ref=source_ref
-        )
-
-        assign = StatementAssignmentVariableName(
-            provider=outline_body,
-            variable_name=type_param.name,
-            source=type_var,
-            source_ref=source_ref,
-        )
-        statements.append(assign)
-
-    statements.append(
-        StatementReturn(
-            expression=buildNode(outline_body, node.value, source_ref),
-            source_ref=source_ref,
-        )
-    )
-    body = makeStatementsSequenceFromStatements(statements)
-    outline_body.setChildBody(body)
-
-    return outline_body
 
 
 def buildTypeAliasNode(provider, node, source_ref):
     checkDebugNameAssignment(name=node.name.id, source_ref=source_ref)
 
     type_alias_name = mangleName(node.name.id, provider)
+
+    if node.type_params:
+        value_provider = ExpressionOutlineFunction(
+            provider=provider,
+            name="type_alias_params",
+            flags=frozenset(("type_params",)),
+            type_params_owner_name=node.name.id,
+            source_ref=source_ref,
+        )
+
+        type_variables = tuple(
+            (
+                type_param,
+                value_provider.getVariableForAssignment(
+                    variable_name=mangleName(type_param.name, value_provider)
+                ),
+            )
+            for type_param in node.type_params
+        )
+
+        type_params = tuple(
+            ExpressionVariableRef(variable=type_param_var, source_ref=source_ref)
+            for _, type_param_var in type_variables
+        )
+    else:
+        value_provider = provider
+        type_variables = None
+        type_params = ()
+
     type_alias_node = ExpressionTypeAlias(
         # The variable name is mangled in class scopes, but the alias object
-        # uses the source name.
+        # and its evaluation function use the unmangled source name.
         name=makeConstantRefNode(constant=node.name.id, source_ref=source_ref),
-        type_params=buildNodeTuple(provider, node.type_params, source_ref),
+        type_params=type_params,
         value=_makeTypeExpressionFactory(
-            provider=provider,
-            function_name=type_alias_name,
-            node=node,
+            provider=value_provider,
+            function_name=node.name.id,
+            value_node=node.value,
             source_ref=source_ref,
         ),
         source_ref=source_ref,
     )
+
+    if type_variables:
+        statements = [
+            makeStatementAssignmentVariable(
+                variable=type_param_var,
+                source=buildNode(
+                    provider=value_provider,
+                    node=type_param,
+                    source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            )
+            for type_param, type_param_var in type_variables
+        ]
+        statements.append(
+            StatementReturn(expression=type_alias_node, source_ref=source_ref)
+        )
+        value_provider.setChildBody(makeStatementsSequenceFromStatements(statements))
+        type_alias_node = value_provider
 
     return StatementAssignmentVariableName(
         provider=provider,

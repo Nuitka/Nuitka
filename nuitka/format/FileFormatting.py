@@ -4,8 +4,8 @@
 """Core formatting utility for Nuitka."""
 
 import re
-import subprocess
 
+from nuitka.utils.Execution import check_call
 from nuitka.utils.FileOperations import (
     getFileContentByLine,
     getFileContents,
@@ -304,7 +304,7 @@ def _cleanupClangFormat(logger, filename, assume_yes_for_downloads, reject_messa
     )
 
     if clang_format_path:
-        subprocess.call(
+        check_call(
             [
                 clang_format_path,
                 "-i",

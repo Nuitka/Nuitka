@@ -10,10 +10,7 @@ import time
 from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.tools.Basics import addPYTHONPATH, getHomePath, setupPATH
 from nuitka.tools.quality.Git import addGitArguments, getGitPaths
-from nuitka.tools.quality.pyright.Pyright import (
-    executePyright,
-    getPyrightVersion,
-)
+from nuitka.tools.quality.pyright.Pyright import executePyright
 from nuitka.tools.quality.ScanSources import isPythonFile, scanTargets
 from nuitka.tools.testing.Common import setup
 from nuitka.Tracing import my_print, tools_logger
@@ -100,15 +97,6 @@ Be verbose in output. Default is %default.""",
     )
 
     parser.add_option(
-        "--not-installed-is-no-error",
-        action="store_true",
-        dest="not_installed_is_no_error",
-        default=False,
-        help="""\
-Do not treat missing Pyright installation as an error. Default is %default.""",
-    )
-
-    parser.add_option(
         "--watch",
         action="store_true",
         dest="watch",
@@ -138,17 +126,6 @@ def main():
     setupPATH()
 
     options, positional_args = _parseArguments()
-
-    if (
-        options.not_installed_is_no_error
-        and getPyrightVersion(basedpyright=options.basedpyright) is None
-    ):
-        tool_name = "basedpyright" if options.basedpyright else "pyright"
-        tools_logger.warning(
-            "%s is not installed: SKIPPED" % tool_name,
-            style="yellow",
-        )
-        return tools_logger.sysexit(exit_code=0)
 
     if options.watch:
         prev_filenames = set()

@@ -51,7 +51,13 @@ from nuitka.utils.FileOperations import (
 )
 from nuitka.utils.InstalledPythons import findInstalledPython
 from nuitka.utils.Jinja2 import getTemplate
-from nuitka.utils.Utils import isFreeBSD, isLinux, isMacOS, isWin32Windows
+from nuitka.utils.Utils import (
+    disableWindowsCrashDialogs,
+    isFreeBSD,
+    isLinux,
+    isMacOS,
+    isWin32Windows,
+)
 from nuitka.Version import getCommercialVersion
 
 from .Coverage import getCoverageFile
@@ -138,7 +144,9 @@ def _parsePythonVersionOutput(python_binary):
             "-c",
             """\
 import sys, os;\
-print(sys.version.split(" ")[0] + ("t" if "t" in getattr(sys, "abiflags", "") else ""));\
+print(sys.version.split(" ")[0] + (\
+"t" if ("free-threading build" in sys.version or "t" in getattr(sys, "abiflags", "")) else "")\
+);\
 print(".".join(str(s) for s in list(sys.version_info)[:3]));\
 print(\
 ("x86_64" if "AMD64" in sys.version else (\
@@ -184,9 +192,18 @@ print(bool(getattr(sys.flags, "gil", True)))\
     )
 
 
+def disableTestCrashDialogs():
+    if disableWindowsCrashDialogs(force=True) and not os.getenv(
+        "NUITKA_NO_CRASH_DIALOGS"
+    ):
+        os.environ["NUITKA_NO_CRASH_DIALOGS"] = "1"
+
+
 def setup(suite="", needs_io_encoding=False, silent=False, go_main=True):
     if go_main:
         goMainDir()
+
+    disableTestCrashDialogs()
 
     if "PYTHON" not in os.environ:
         os.environ["PYTHON"] = sys.executable
@@ -579,7 +596,29 @@ def checkSucceedsWithCPython(filename):
     return process_result.exit_code == 0
 
 
+_has_compiled_nuitka_extensions = None
+
+
+def _hasCompiledNuitkaExtensions():
+    global _has_compiled_nuitka_extensions  # singleton, pylint: disable=global-statement
+
+    if _has_compiled_nuitka_extensions is None:
+        nuitka_dir = getNormalizedPathJoin(os.path.dirname(__file__), "..", "..")
+        _has_compiled_nuitka_extensions = bool(
+            getFileList(
+                nuitka_dir,
+                ignore_dirs=("build", "inline_copy"),
+                only_suffixes=(".so", ".pyd"),
+            )
+        )
+
+    return _has_compiled_nuitka_extensions
+
+
 def getDebugPython():
+    if _hasCompiledNuitkaExtensions():
+        return None
+
     # For all Python, if it's the one also executing the runner, which is
     # very probably the case, we check that. We don't check the provided
     # binary here, this could be done as well.
@@ -1519,6 +1558,25 @@ sys.exit(not result)""" % expression
 #     "# nuitka-skip-unless-expression: expression to be evaluated"
 #       OR
 #     "# nuitka-skip-unless-imports: module1,module2,..."
+def _resolveTestRequirementsFilename(filename):
+    if not os.path.isdir(filename):
+        return filename
+
+    candidate = os.path.join(filename, "__main__.py")
+    if os.path.isfile(candidate):
+        return candidate
+
+    main_program = getMainProgramFilename(filename, allow_none=True)
+    if main_program is not None:
+        return os.path.join(filename, main_program)
+
+    candidate = os.path.join(filename, "__init__.py")
+    if os.path.isfile(candidate):
+        return candidate
+
+    return os.path.join(filename, getMainProgramFilename(filename))
+
+
 def checkTestRequirements(filename):
     test_basename = os.path.basename(filename)
 
@@ -1536,13 +1594,7 @@ def checkTestRequirements(filename):
     ) and not isMacOS():
         return (False, "macOS only test")
 
-    if os.path.isdir(filename):
-        candidate = os.path.join(filename, "__main__.py")
-
-        if os.path.isfile(candidate):
-            filename = candidate
-        else:
-            filename = os.path.join(filename, getMainProgramFilename(filename))
+    filename = _resolveTestRequirementsFilename(filename)
 
     for line in readSourceCodeFromFilename(None, filename).splitlines():
         if line.startswith("# nuitka-skip-unless-"):
@@ -2185,11 +2237,20 @@ def extractNuitkaVersionFromFilePath(version_filename):
     return version_line[8:].rstrip()
 
 
+_nuitka_decrypt_script = getNormalizedPathJoin(
+    os.path.dirname(os.path.abspath(__file__)),
+    "..",
+    "..",
+    "..",
+    "bin",
+    "nuitka-decrypt",
+)
+
+
 def decryptOutput(project_options, output):
     nuitka_decrypt_call = [
         os.getenv("PYTHON", sys.executable),
-        "-m",
-        "nuitka.tools.commercial.decrypt",  # Note: Needed for Python2.6
+        _nuitka_decrypt_script,
     ]
 
     for project_option in project_options:

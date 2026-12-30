@@ -1443,7 +1443,11 @@ class ExpressionConstantXrangeRef(ExpressionConstantUntrackedRefBase):
         return ConstantRangeIterationHandle(self)
 
     def getIterationLength(self):
-        return len(self.constant)
+        try:
+            return len(self.constant)
+        except OverflowError:
+            # Python 3 range.__len__ raises OverflowError when length exceeds Py_ssize_t.
+            return None
 
     def computeExpressionIter1(self, iter_node, trace_collection):
         return iter_node, None, None
@@ -1847,14 +1851,14 @@ def makeConstantRefNode(constant, source_ref, user_provided=False):
 
         return ExpressionBuiltinRef(builtin_name=builtin_name, source_ref=source_ref)
     elif constant in builtin_exception_values_list:
-        from .BuiltinRefNodes import ExpressionBuiltinExceptionRef
+        from .BuiltinRefNodes import makeExpressionBuiltinExceptionRef
 
         if constant is NotImplemented:
             exception_name = "NotImplemented"
         else:
             exception_name = constant.__name__
 
-        return ExpressionBuiltinExceptionRef(
+        return makeExpressionBuiltinExceptionRef(
             exception_name=exception_name, source_ref=source_ref
         )
     else:

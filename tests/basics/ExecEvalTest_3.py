@@ -78,6 +78,16 @@ def eval_implicit():
     return eval("x * 2"), sorted(locals())
 
 
+def eval_in_contraction_outer():
+    x = 21
+
+    return (
+        [y for y in eval("[x]")],
+        sorted({y for y in eval("[x]")}),
+        {y: y for y in eval("[x]")},
+    )
+
+
 def vars_snapshot():
     x = 1
     first = vars()
@@ -96,6 +106,7 @@ print("snapshot", snapshot())
 print("late-assignment", late_assignment())
 print("exec-implicit", exec_implicit())
 print("eval-implicit", eval_implicit())
+print("eval-contraction-outer", eval_in_contraction_outer())
 print("vars-snapshot", vars_snapshot())
 
 # Python 3.4 builtins lack '__text_signature__', so 'inspect.signature' raises

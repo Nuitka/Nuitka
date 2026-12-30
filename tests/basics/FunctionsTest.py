@@ -5,6 +5,7 @@
 
 from __future__ import print_function
 
+import gc
 import inspect
 import sys
 
@@ -601,6 +602,39 @@ else:
     print("Function does not have __builtins__")
 
 
+try:
+    raise LookupError("caller")
+except LookupError as original:
+    for attribute in (
+        "__closure__",
+        "__globals__",
+        "__builtins__",
+        "func_closure",
+        "func_globals",
+    ):
+        if not hasattr(emptyFunction, attribute):
+            continue
+
+        for operation, args in ((setattr, (None,)), (delattr, ())):
+            try:
+                operation(emptyFunction, attribute, *args)
+            except (AttributeError, TypeError) as error:
+                print(operation.__name__, attribute, type(error).__name__, error)
+                if sys.version_info >= (3,):
+                    assert error.__context__ is original
+            else:
+                raise AssertionError(attribute)
+
+
+try:
+    emptyFunction.__globals__ = None
+except (AttributeError, TypeError) as error:
+    if sys.version_info >= (3,):
+        assert error.__context__ is None
+else:
+    raise AssertionError("__globals__")
+
+
 for value in sorted(dir()):
     main_value = getattr(sys.modules["__main__"], value)
 
@@ -614,6 +648,40 @@ for value in sorted(dir()):
         # TODO: Make this work as well, currently disabled, because of nested arguments not
         # being compatible yet.
         # print inspect.getargspec( main_value )
+
+
+def testFunctionCycle(attribute):
+    shared = object()
+
+    def survivor():
+        return shared
+
+    def cyclic():
+        return shared
+
+    if attribute == "__annotate__":
+        cyclic.__annotate__ = cyclic
+    else:
+        setattr(cyclic, attribute, (cyclic,))
+
+    identity = id(cyclic)
+    del cyclic
+    gc.collect()
+
+    # GC clears weakrefs before tp_clear, even if a cycle survives.
+    for obj in gc.get_objects():
+        if id(obj) == identity and type(obj) is type(survivor):
+            raise AssertionError(attribute)
+
+    assert survivor() is shared
+
+
+if sys.version_info >= (3, 8):
+    testFunctionCycle("__defaults__")
+if sys.version_info >= (3, 12):
+    testFunctionCycle("__type_params__")
+if sys.version_info >= (3, 14):
+    testFunctionCycle("__annotate__")
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

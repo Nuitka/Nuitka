@@ -7,6 +7,7 @@ from __future__ import print_function
 
 import os
 import pickle
+import re
 import shlex
 import sys
 
@@ -26,6 +27,7 @@ from nuitka.utils.FileOperations import (
     getExternalUsePath,
     getFileContentByLine,
     getFilenameExtension,
+    getFilenameNextTo,
     getFileSize,
     getNormalizedPath,
     getNormalizedPathJoin,
@@ -349,6 +351,9 @@ def createEnvironment(
 
     env.source_dir = source_dir
     env.download_mode = download_mode
+    env.allow_download_checksum_mismatch = getArgumentBool(
+        "allow_download_checksum_mismatch", False
+    )
     env.no_usable_compiler = False
 
     if zig_exe_path:
@@ -390,6 +395,9 @@ def createEnvironment(
 
         scons_details_logger.info("Overridden with Zig compiler: %r" % zig_exe_path)
 
+    env.clangcl_x64_for_x86 = False
+    env.clangcl_32bit_host = False
+
     if consider_environ_variables:
         scons_details_logger.info("Initial CC: %r" % env.get("CC"))
         scons_details_logger.info(
@@ -403,7 +411,7 @@ def createEnvironment(
             scons_details_logger.info("Overridden with environment CC: %r" % env["CC"])
         elif clangcl_mode:
             addClangClPathFromMSVC(env=env)
-        elif clang_mode and not mingw_mode:
+        elif clang_mode:
             env["CC"] = "clang"
             env["CCVERSION"] = None
 
@@ -412,7 +420,6 @@ def createEnvironment(
     env.fedora_python = getArgumentBool("fedora_python", False)
     env.arch_python = getArgumentBool("arch_python", False)
     env.msys2_mingw_python = getArgumentBool("msys2_mingw_python", False)
-    env.msys2_posix_python = getArgumentBool("msys2_posix_python", False)
     env.anaconda_python = getArgumentBool("anaconda_python", False)
     env.pyenv_python = getArgumentBool("pyenv_python", False)
     env.apple_python = getArgumentBool("apple_python", False)
@@ -449,6 +456,10 @@ def createEnvironment(
         env.python_abi_version = env.python_version_str + abiflags
         env.python_prefix = getArgumentRequired("python_prefix")
         env.python_prefix_external = getExternalUsePath(env.python_prefix)
+        env.python_include_path = getArgumentRequired("python_include_path")
+        env.adapted_python_header_files_dir = getArgumentDefaulted(
+            "adapted_python_header_files_dir", ""
+        )
     else:
         env.python_version = None
         env.gil_mode = None
@@ -456,6 +467,8 @@ def createEnvironment(
         env.python_abi_version = None
         env.python_prefix = None
         env.python_prefix_external = None
+        env.python_include_path = None
+        env.adapted_python_header_files_dir = ""
 
     env.compiled_module_count = getArgumentInt("compiled_module_count", 0)
     env.wasi_sdk_path = getArgumentDefaulted("wasi_sdk_path", None)
@@ -508,6 +521,9 @@ def createEnvironment(
 
     env.forced_stdout_path = getArgumentDefaulted("forced_stdout_path", None)
     env.forced_stderr_path = getArgumentDefaulted("forced_stderr_path", None)
+    env.link_libraries = getArgumentList("link_libraries", "")
+    env.link_module_libs = getArgumentList("link_module_libs", "")
+    env.full_names = getArgumentBool("full_names", False)
 
     env.build_definitions = {}
     env.experimental_flags = experimental_flags
@@ -517,7 +533,7 @@ def createEnvironment(
 
 def decodeData(data):
     """Our own decode tries to workaround MSVC misbehavior."""
-    if sys.__stdout__.encoding:
+    if sys.__stdout__ is not None and sys.__stdout__.encoding:
         try:
             return data.decode(sys.__stdout__.encoding)
         except UnicodeDecodeError:
@@ -608,14 +624,12 @@ def addToPATH(env, dirname, prefix):
 
 
 def linkSystemLibrary(env, library_name):
-    """Link a system library, preferring the static variant if supported.
+    """Prefer static archives for executables to keep onefile bootstraps self-contained.
 
-    Notes:
-        The static variant is selected with the literal syntax of GNU linkers,
-        which keeps bootstrap binaries free from a runtime dependency on the
-        library.
+    System archives may contain code that is not position-independent and
+    cannot be linked into a shared object.
     """
-    if env.get("LIBLITERALPREFIX") == ":":
+    if env.exe_target and env.get("LIBLITERALPREFIX") == ":":
         env.Append(LIBS=[":lib%s.a" % library_name])
     else:
         env.Append(LIBS=[library_name])
@@ -680,8 +694,7 @@ def reportSconsUnexpectedOutput(env, cmdline, stdout, stderr):
         _checked_msvc_language_pack = True
 
         cl_path = getExecutablePath(env.the_compiler, env=env)
-        bin_dir = os.path.dirname(cl_path)
-        eng_dir = os.path.join(bin_dir, "1033")
+        eng_dir = getFilenameNextTo(path=cl_path, filename="1033")
 
         if not os.path.exists(eng_dir):
             scons_logger.warning("""\
@@ -937,6 +950,13 @@ def getSconsObjectSizes(source_dir):
     return _scons_object_sizes.get(source_dir, {})
 
 
+def _isX64WindowsHost():
+    return (
+        os.getenv("PROCESSOR_ARCHITECTURE") == "AMD64"
+        or os.getenv("PROCESSOR_ARCHITEW6432") == "AMD64"
+    )
+
+
 def _getVisualStudioClangDirectory(clang_root_dir, compiler_arch):
     if compiler_arch == "pei-x86-64":
         return getNormalizedPathJoin(clang_root_dir, "x64", "bin")
@@ -1098,6 +1118,24 @@ def addClangClPathFromMSVC(env):
     clang_dir = _getVisualStudioClangDirectory(
         clang_root_dir=clang_root_dir, compiler_arch=compiler_arch
     )
+
+    if compiler_arch == "pei-i386":
+        # Visual Studio's 32-bit Llvm\bin\lld-link.exe is non-LAA (2 GB VA limit)
+        # and runs out of memory during parallel ThinLTO; prefer the 64-bit host
+        # toolchain with '-m32' on 64-bit Windows, mirroring MSVC's Hostx64\x86.
+        x64_clang_dir = _getVisualStudioClangDirectory(
+            clang_root_dir=clang_root_dir, compiler_arch="pei-x86-64"
+        )
+        if (
+            _isX64WindowsHost()
+            and os.path.exists(getNormalizedPathJoin(x64_clang_dir, "clang-cl.exe"))
+            and os.path.exists(getNormalizedPathJoin(x64_clang_dir, "lld-link.exe"))
+        ):
+            clang_dir = x64_clang_dir
+            env.clangcl_x64_for_x86 = True
+            env.Append(CCFLAGS=["-m32"])
+        else:
+            env.clangcl_32bit_host = True
 
     if not os.path.exists(clang_dir):
         return scons_logger.sysexit(
@@ -1344,6 +1382,51 @@ c) Using "--zig" forces Nuitka download and use Zig for C compilation, but
         return scons_logger.sysexit("Error, cannot locate suitable C compiler.")
 
 
+_windows_reserved_stems = (
+    "con",
+    "prn",
+    "aux",
+    "nul",
+    "com1",
+    "com2",
+    "com3",
+    "com4",
+    "com5",
+    "com6",
+    "com7",
+    "com8",
+    "com9",
+    "lpt1",
+    "lpt2",
+    "lpt3",
+    "lpt4",
+    "lpt5",
+    "lpt6",
+    "lpt7",
+    "lpt8",
+    "lpt9",
+    "import",
+)
+
+
+def _getSafeTempTargetFilename(result_exe):
+    result_extension = getFilenameExtension(result_exe)
+
+    if result_extension:
+        result_stem = os.path.basename(result_exe).split(".", 1)[0]
+
+        if (
+            result_stem
+            and not result_stem.startswith("__")
+            and len(result_stem) + len(result_extension) <= 28
+            and result_stem.lower() not in _windows_reserved_stems
+            and re.match(r"^[A-Za-z0-9_][A-Za-z0-9_-]*$", result_stem) is not None
+        ):
+            return result_stem + result_extension
+
+    return "_nuitka_temp" + result_extension
+
+
 def makeResultPathFileSystemEncodable(env, result_exe):
     """Create a target path usable for the C compiler.
 
@@ -1352,19 +1435,22 @@ def makeResultPathFileSystemEncodable(env, result_exe):
         target paths outside of its top level directory into absolute paths,
         and those can contain characters that the C compiler cannot handle,
         e.g. for Unicode output directories, at least once the command line
-        spills into a response file. The actual result is renamed into its
-        proper place after the build by 'runScons', see there.
+        spills into a response file. Using the ASCII target stem when safe
+        keeps PE export-directory DLL names and PDB references aligned with
+        the final binary name instead of embedding '_nuitka_temp'. The actual
+        result is renamed into its proper place after the build by 'runScons',
+        see there.
 
     Args:
         env: SCons environment, must have 'source_dir' set.
-        result_exe: Intended result path, used for the filename suffix.
+        result_exe: Intended result path, used for the filename stem and suffix.
 
     Returns:
         Path of the target inside the build directory.
     """
 
     result_exe = getNormalizedPathJoin(
-        env.source_dir, "_nuitka_temp" + getFilenameExtension(result_exe)
+        env.source_dir, _getSafeTempTargetFilename(result_exe)
     )
 
     deleteFile(result_exe, must_exist=False)

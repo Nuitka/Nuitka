@@ -52,15 +52,12 @@ extern void stopProfiling(void);
 #include "nuitka/helper/sequences.h"
 
 static inline bool Nuitka_Function_Check(PyObject *obj);
-static inline PyObject *Nuitka_Function_GetName(PyObject *obj);
 
 struct Nuitka_FunctionObject;
-extern PyObject *Nuitka_CallFunctionNoArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function);
 extern PyObject *Nuitka_CallFunctionPosArgs(PyThreadState *tstate, struct Nuitka_FunctionObject const *function,
                                             PyObject *const *args, Py_ssize_t args_size);
 
 static inline bool Nuitka_Generator_Check(PyObject *obj);
-static inline PyObject *Nuitka_Generator_GetName(PyObject *obj);
 
 #include "nuitka/calling.h"
 #include "nuitka/helper/bytes.h"
@@ -73,6 +70,11 @@ NUITKA_MAY_BE_UNUSED static PyObject *LOOKUP_VARS(PyThreadState *tstate, PyObjec
     PyObject *result = PyObject_GetAttr(source, const_str_plain___dict__);
 
     if (unlikely(result == NULL)) {
+#if PYTHON_VERSION >= 0x380
+        if (!CHECK_AND_CLEAR_ATTRIBUTE_ERROR_OCCURRED(tstate)) {
+            return NULL;
+        }
+#endif
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "vars() argument must have __dict__ attribute");
 
         return NULL;
@@ -85,6 +87,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *LOOKUP_VARS(PyThreadState *tstate, PyObjec
 #include "nuitka/helper/bytearrays.h"
 #include "nuitka/helper/iterators.h"
 #include "nuitka/helper/lists.h"
+#include "nuitka/helper/object_arrays.h"
 #include "nuitka/helper/rangeobjects.h"
 #include "nuitka/helper/slices.h"
 #include "nuitka/helper/subscripts.h"
@@ -171,8 +174,13 @@ extern PyObject *COMPILE_CODE_EXEC(PyThreadState *tstate, PyObject *source_code,
 extern bool EXEC_FILE_ARG_HANDLING(PyThreadState *tstate, PyObject **prog, PyObject **name);
 #endif
 
+#if PYTHON_VERSION < 0x300
 // Python 2 str() built-in.
 extern PyObject *BUILTIN_STR(PyObject *value);
+#define BUILTIN_STR_OR_UNICODE1(value) BUILTIN_STR(value)
+#else
+#define BUILTIN_STR_OR_UNICODE1(value) BUILTIN_UNICODE1(value)
+#endif
 
 // Python 3 str() / Python 2 unicode() built-in.
 extern PyObject *BUILTIN_UNICODE1(PyObject *value);
@@ -205,6 +213,10 @@ extern PyObject *OS_LSTAT(PyThreadState *tstate, PyObject *path, PyObject *dir_f
 #define const_platform_sep const_str_backslash
 #else
 #define const_platform_sep const_str_slash
+#endif
+
+#if PYTHON_VERSION >= 0x360
+extern PyObject *OS_FSPATH(PyThreadState *tstate, PyObject *path);
 #endif
 
 extern PyObject *OS_PATH_BASENAME(PyThreadState *tstate, PyObject *filename);
@@ -243,6 +255,11 @@ extern PyObject *BUILTIN_LEN(PyThreadState *tstate, PyObject *boundary);
 extern PyObject *BUILTIN_ANY(PyThreadState *tstate, PyObject *value);
 extern PyObject *BUILTIN_SUPER2(PyThreadState *tstate, PyDictObject *module_dict, PyObject *type, PyObject *obj);
 extern PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObject *type, PyObject *obj);
+#if PYTHON_VERSION >= 0x300
+extern bool Nuitka_IsSuperCallable(PyObject *value);
+extern PyObject *CALL_SUPER0(PyThreadState *tstate, PyObject *called, PyObject *type, PyObject *obj);
+extern PyObject *CALL_SUPER0_ERROR(PyThreadState *tstate, PyObject *error_message);
+#endif
 extern PyObject *BUILTIN_ALL(PyThreadState *tstate, PyObject *value);
 extern PyObject *BUILTIN_GETATTR(PyThreadState *tstate, PyObject *obj, PyObject *attribute, PyObject *default_value);
 extern PyObject *BUILTIN_SETATTR(PyObject *obj, PyObject *attribute, PyObject *value);
@@ -357,6 +374,11 @@ extern python_init_proc default_tp_init_wrapper;
 
 #if PYTHON_VERSION >= 0x300
 extern PyObject *SELECT_METACLASS(PyThreadState *tstate, PyObject *metaclass, PyObject *bases);
+#endif
+
+#if PYTHON_VERSION >= 0x360
+extern PyObject *CALL_METACLASS_WITH_CLASS_CELL(PyThreadState *tstate, PyObject *metaclass, PyObject *args,
+                                                PyObject *kw, PyObject *cell);
 #endif
 
 #if PYTHON_VERSION >= 0x3a0

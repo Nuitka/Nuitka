@@ -21,6 +21,7 @@ from nuitka.nodes.ExceptionNodes import (
     ExpressionCaughtExceptionTracebackRef,
     ExpressionCaughtExceptionTypeRef,
     ExpressionCaughtExceptionValueRef,
+    StatementReraiseExceptionImplicit,
 )
 from nuitka.nodes.StatementNodes import (
     StatementExpressionOnly,
@@ -43,7 +44,6 @@ from .ReformulationTryFinallyStatements import (
 from .TreeHelpers import (
     buildNode,
     buildStatementsNode,
-    makeReraiseExceptionStatement,
     makeStatementsSequenceWithNone,
 )
 
@@ -256,7 +256,7 @@ def _buildWithNode(provider, context_expr, assign_target, body, sync, source_ref
                         ),
                         makeStatementConditional(
                             condition=exit_value_exception,
-                            no_branch=makeReraiseExceptionStatement(
+                            no_branch=StatementReraiseExceptionImplicit(
                                 source_ref=with_exit_source_ref
                             ),
                             yes_branch=None,
@@ -298,7 +298,7 @@ def _buildWithNode(provider, context_expr, assign_target, body, sync, source_ref
     )
 
 
-def buildWithNode(provider, node, source_ref):
+def _buildWithStatement(provider, node, sync, source_ref):
     # Python 3.3+ stores multiple context managers in "node.items", while
     # earlier versions desugar them into nested "With" AST nodes.
     if hasattr(node, "items"):
@@ -321,35 +321,23 @@ def buildWithNode(provider, node, source_ref):
             body=body,
             context_expr=context_expr,
             assign_target=assign_target,
-            sync=True,
+            sync=sync,
             source_ref=source_ref,
         )
 
     return body
+
+
+def buildWithNode(provider, node, source_ref):
+    return _buildWithStatement(
+        provider=provider, node=node, sync=True, source_ref=source_ref
+    )
 
 
 def buildAsyncWithNode(provider, node, source_ref):
-    context_exprs = [item.context_expr for item in node.items]
-    assign_targets = [item.optional_vars for item in node.items]
-
-    body = buildStatementsNode(provider, node.body, source_ref)
-
-    assert context_exprs and len(context_exprs) == len(assign_targets)
-
-    context_exprs.reverse()
-    assign_targets.reverse()
-
-    for context_expr, assign_target in zip(context_exprs, assign_targets):
-        body = _buildWithNode(
-            provider=provider,
-            body=body,
-            context_expr=context_expr,
-            assign_target=assign_target,
-            sync=False,
-            source_ref=source_ref,
-        )
-
-    return body
+    return _buildWithStatement(
+        provider=provider, node=node, sync=False, source_ref=source_ref
+    )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

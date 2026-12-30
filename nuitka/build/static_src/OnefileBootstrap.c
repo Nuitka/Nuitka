@@ -129,6 +129,10 @@
 #include "HelpersConsole.c"
 #endif
 
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+#include "HelpersCrashDialogs.c"
+#endif
+
 // For tracing outputs if enabled at compile time.
 #include "nuitka/tracing.h"
 
@@ -284,8 +288,7 @@ static void closePayloadData(void) { unmapFileFromMemory(&exe_file_mapped); }
 
 #elif defined(_NUITKA_CONSTANTS_FROM_LINKER) || defined(_NUITKA_CONSTANTS_FROM_COFF_OBJ) ||                            \
     defined(_NUITKA_CONSTANTS_FROM_XCOFF_OBJ) || defined(_NUITKA_CONSTANTS_FROM_CODE) ||                               \
-    defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_C23_EMBED) ||                             \
-    defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
+    defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
 
 NUITKA_DECLARE_CONSTANT_BLOB(payload_bin, payload_bin, const)
 
@@ -540,8 +543,9 @@ static bool readPayloadEntry(struct OnefilePayloadEntry *entry, char const **nam
 }
 
 #if defined(_NUITKA_DEBUG)
-// Reject names that could escape the payload directory. The payload is
-// produced by the packer, but the attached data may be corrupted.
+// Debug-only check that Nuitka's own packer does not emit escaping entry names.
+// The attached payload is trusted (executing the binary already runs arbitrary
+// code), so release builds skip this check and symlink targets are not validated.
 static bool isSafePayloadName(filename_char_t const *name, size_t name_length) {
     if (name_length == 0) {
         return false;
@@ -812,7 +816,7 @@ static void setPayloadFileTimeFromCrc(filename_char_t const *filename, uint32_t 
 
 // Check if the unpacked files still match the payload table of contents. Only
 // metadata is examined, no payload data is decompressed or read.
-static bool checkPayloadCache(filename_char_t *first_filename, size_t first_filename_size) {
+static bool checkPayloadCache(void) {
     static filename_char_t target_path[4096];
 
     bool first = true;
@@ -869,10 +873,6 @@ static bool checkPayloadCache(filename_char_t *first_filename, size_t first_file
                 return false;
             }
 #endif
-        }
-
-        if (first && first_filename[0] == 0) {
-            copyStringSafeFilename(first_filename, target_path, first_filename_size);
         }
 
         first = false;
@@ -937,10 +937,15 @@ static bool createDirectory(filename_char_t const *path) {
         bool_res = true;
     }
 #else
-    if (access(path, F_OK) != -1) {
+    if (mkdir(path, 0700) == 0) {
         bool_res = true;
+    } else if (errno == EEXIST) {
+        struct stat stat_buffer;
+
+        bool_res = lstat(path, &stat_buffer) == 0 && S_ISDIR(stat_buffer.st_mode) && stat_buffer.st_uid == geteuid() &&
+                   (stat_buffer.st_mode & 0777) == 0700;
     } else {
-        bool_res = mkdir(path, 0700) == 0;
+        bool_res = false;
     }
 #endif
 
@@ -969,7 +974,10 @@ static bool createContainingDirectory(filename_char_t const *path) {
                 return true;
             }
 
-            createContainingDirectory(dir_path);
+            if (createContainingDirectory(dir_path) == false) {
+                return false;
+            }
+
             return createDirectory(dir_path);
         }
 
@@ -1445,6 +1453,8 @@ static wchar_t *getCommandLineForChildProcess(void) {
 #endif
 
 #if _NUITKA_ONEFILE_DLL_MODE
+#include "nuitka/dll_export.h"
+
 static int runPythonCodeDLL(filename_char_t const *dll_filename, int argc, native_command_line_argument_t **argv) {
 
 #if defined(_WIN32)
@@ -1458,8 +1468,6 @@ static int runPythonCodeDLL(filename_char_t const *dll_filename, int argc, nativ
     if (!hGetProcIDDLL) {
         fatalIOError("Error, load DLL.", getLastErrorCode());
     }
-
-    typedef int(__stdcall * nuitka_dll_function_ptr)(int, wchar_t **, wchar_t const *);
 
     // Avoid a cast between incompatible function types, which newer compilers
     // warn about.
@@ -1478,10 +1486,8 @@ static int runPythonCodeDLL(filename_char_t const *dll_filename, int argc, nativ
         fatalError("Error, DLL entry point not found.");
     }
 
-    return (*dll_function.as_function)(argc, argv, dll_filename);
+    return (*dll_function.as_function)(argc, argv, dll_filename, false);
 #else
-    typedef int (*nuitka_dll_function_ptr)(int, native_command_line_argument_t **, filename_char_t const *);
-
     void *handle = dlopen(dll_filename, RTLD_LOCAL | RTLD_NOW);
 
     if (unlikely(handle == NULL)) {
@@ -1497,7 +1503,7 @@ static int runPythonCodeDLL(filename_char_t const *dll_filename, int argc, nativ
     nuitka_dll_function_ptr nuitka_dll_function = (nuitka_dll_function_ptr)dlsym(handle, "run_code");
     assert(nuitka_dll_function);
 
-    return (*nuitka_dll_function)(argc, argv, dll_filename);
+    return (*nuitka_dll_function)(argc, argv, dll_filename, false);
 #endif
 }
 #endif
@@ -1515,8 +1521,36 @@ native_command_line_argument_t const *getOriginalArgv0(void) {
 }
 #endif
 
+#if defined(_WIN32)
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
+static void restrictOnefileBootstrapDllSearchOrder(void) {
+    // Windows 7 requires KB2533623 for SetDefaultDllDirectories, so resolve it
+    // dynamically from kernel32.dll.
+    HMODULE kernel32_handle = GetModuleHandleW(L"kernel32.dll");
+    if (kernel32_handle != NULL) {
+        union {
+            FARPROC as_proc;
+            BOOL(WINAPI *as_function)(DWORD);
+        } set_default_dll_directories;
+
+        set_default_dll_directories.as_proc = GetProcAddress(kernel32_handle, "SetDefaultDllDirectories");
+        if (set_default_dll_directories.as_function != NULL) {
+            set_default_dll_directories.as_function(LOAD_LIBRARY_SEARCH_SYSTEM32);
+        }
+    }
+}
+#endif
+
 #ifdef _NUITKA_WINMAIN_ENTRY_POINT
 int __stdcall wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, wchar_t *lpCmdLine, int nCmdShow) {
+    NUITKA_UNREFERENCED_PARAMETER(hInstance);
+    NUITKA_UNREFERENCED_PARAMETER(hPrevInstance);
+    NUITKA_UNREFERENCED_PARAMETER(lpCmdLine);
+    NUITKA_UNREFERENCED_PARAMETER(nCmdShow);
+
     int argc = __argc;
     wchar_t **argv = __wargv;
 
@@ -1528,6 +1562,10 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+#endif
+
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+    bool windows_crash_dialogs_disabled = disableWindowsCrashDialogs();
 #endif
 
 #if defined(_WIN32)
@@ -1543,7 +1581,7 @@ int main(int argc, char **argv) {
     original_argv0 = argv[0];
 #endif
 
-#if defined(_NUITKA_HIDE_CONSOLE_WINDOW)
+#if defined(_WIN32) && defined(_NUITKA_HIDE_CONSOLE_WINDOW)
     hideConsoleIfSpawned();
 #endif
 
@@ -1551,6 +1589,12 @@ int main(int argc, char **argv) {
     // even output traces.
 #if defined(_WIN32) && defined(_NUITKA_ATTACH_CONSOLE_WINDOW)
     inheritAttachedConsole();
+#endif
+
+#if defined(_WIN32) && !defined(__NUITKA_NO_ASSERT__)
+    if (windows_crash_dialogs_disabled) {
+        setLoadedCrtReportFilesToStderr();
+    }
 #endif
 
     // NUITKA_ONEFILE_INIT_EARLY(argc, argv);
@@ -1585,10 +1629,10 @@ int main(int argc, char **argv) {
                     resolveFileSymbolicLink(onefile_parent_path, onefile_parent_path,
                                             sizeof(onefile_parent_path) / sizeof(wchar_t), true);
                     makeShortDirFilename(onefile_parent_path, sizeof(onefile_parent_path) / sizeof(wchar_t));
-                }
 
-                if (strcmpFilename(onefile_parent_path, getBinaryFilenameWideChars(true)) != 0) {
-                    process_role = NULL;
+                    if (strcmpFilename(onefile_parent_path, getBinaryFilenameWideChars(true)) != 0) {
+                        process_role = NULL;
+                    }
                 }
             } else {
                 process_role = NULL;
@@ -1621,6 +1665,11 @@ int main(int argc, char **argv) {
         unsetEnvironmentVariable("NUITKA_ONEFILE_RANDOM");
 
 #if defined(_WIN32)
+        // Lock down DLL search order for the bootstrap parent process before
+        // SHGetFolderPathW or splash-screen APIs delay-load system DLLs such
+        // as profapi.dll.
+        restrictOnefileBootstrapDllSearchOrder();
+
         setEnvironmentVariableFromLong("NUITKA_ONEFILE_PARENT", GetCurrentProcessId());
 #else
         setEnvironmentVariableFromLong("NUITKA_ONEFILE_PARENT", (long)getpid());
@@ -1629,6 +1678,9 @@ int main(int argc, char **argv) {
 
     filename_char_t const *pattern = FILENAME_EMPTY_STR _NUITKA_ONEFILE_TEMP_SPEC;
     bool bool_res = expandTemplatePathFilename(payload_path, pattern, sizeof(payload_path) / sizeof(filename_char_t));
+    if (unlikely(bool_res == false)) {
+        fatalErrorSpec(pattern);
+    }
 
 #if defined(_WIN32)
     makeAbsolutePath(payload_path, sizeof(payload_path) / sizeof(filename_char_t));
@@ -1641,8 +1693,9 @@ int main(int argc, char **argv) {
 #endif
 
 #if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
-    NUITKA_PRINT_TIMING("ONEFILE: Unpacking payload.");
+    NUITKA_PRINT_TIMING("ONEFILE: Reading payload header.");
     initPayloadData();
+    initPayloadHeader();
 #endif
 
     static filename_char_t first_filename[4096] = {0};
@@ -1653,16 +1706,34 @@ int main(int argc, char **argv) {
     appendStringSafeFilename(first_filename, _NUITKA_ONEFILE_MAIN_FILENAME,
                              sizeof(first_filename) / sizeof(filename_char_t));
 
+#elif _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
+    // The main file is the first entry in the uncompressed table of contents.
+    // Resolve it before deciding whether the payload needs unpacking.
+    {
+        struct OnefilePayloadEntry entry;
+        char const *name;
+        char const *link_target;
+        bool is_last;
+        if (readPayloadEntry(&entry, &name, &link_target, &is_last) == false ||
+            getPayloadTargetPath(name, entry.name_length, first_filename,
+                                 sizeof(first_filename) / sizeof(filename_char_t)) == false) {
+            fatalErrorHeaderAttachedData();
+        }
+    }
+#else
+fatalError("Error, missing onefile main filename.");
+#endif
+
 #if _NUITKA_ONEFILE_DLL_MODE
+    // The bootstrap parent has already unpacked or verified the payload. A
+    // child runs the DLL directly, independently of whether a cache is used.
     if (process_role != NULL) {
+#if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
+        closePayloadData();
+#endif
         return runPythonCodeDLL(first_filename, argc, argv);
     }
 #endif
-#endif
-
-    if (unlikely(bool_res == false)) {
-        fatalErrorSpec(pattern);
-    }
 
 #if defined(_NUITKA_EXPERIMENTAL_DEBUG_ONEFILE_HANDLING)
     wprintf(L"payload path: '" FILENAME_FORMAT_STR "'\n", payload_path);
@@ -1691,16 +1762,12 @@ int main(int argc, char **argv) {
     // The onefile bootstrap is setup now.
 
 #if _NUITKA_ONEFILE_HAS_PAYLOAD_BOOL == 1
-    NUITKA_PRINT_TIMING("ONEFILE: Reading payload header.");
-
-    initPayloadHeader();
-
     bool payload_cached = false;
 
 #if _NUITKA_ONEFILE_TEMP_BOOL == 0
     NUITKA_PRINT_TIMING("ONEFILE: Checking payload cache.");
 
-    payload_cached = checkPayloadCache(first_filename, sizeof(first_filename) / sizeof(filename_char_t));
+    payload_cached = checkPayloadCache();
 
     if (payload_cached) {
         NUITKA_PRINT_TIMING("ONEFILE: Cached payload is unchanged.");
@@ -1747,16 +1814,6 @@ int main(int argc, char **argv) {
                 fatalErrorHeaderAttachedData();
             }
 
-            if (first_filename[0] == 0) {
-                appendStringSafeFilename(first_filename, target_path, sizeof(first_filename) / sizeof(filename_char_t));
-
-#if _NUITKA_ONEFILE_DLL_MODE
-                if (process_role != NULL) {
-                    return runPythonCodeDLL(first_filename, argc, argv);
-                }
-#endif
-            }
-
             if ((entry.flags & ONEFILE_PAYLOAD_ENTRY_FLAG_SYMLINK) != 0) {
 #if !defined(_WIN32) && !defined(__MSYS__)
                 char link_target_path[4096];
@@ -1768,7 +1825,9 @@ int main(int argc, char **argv) {
                 memcpy(link_target_path, link_target, entry.link_target_length);
                 link_target_path[entry.link_target_length] = 0;
 
-                createContainingDirectory(target_path);
+                if (createContainingDirectory(target_path) == false) {
+                    fatalErrorTempFileCreate(target_path);
+                }
 
 #if _NUITKA_ONEFILE_TEMP_BOOL == 0
                 makeProcessTemporaryFilename(target_path_tmp, target_path,
@@ -1814,7 +1873,9 @@ int main(int argc, char **argv) {
             FILE_HANDLE target_file = FILE_HANDLE_NULL;
 
             if (needs_write) {
-                createContainingDirectory(target_path);
+                if (createContainingDirectory(target_path) == false) {
+                    fatalErrorTempFileCreate(target_path);
+                }
 
 #if _NUITKA_ONEFILE_TEMP_BOOL == 0
                 makeProcessTemporaryFilename(target_path_tmp, target_path,

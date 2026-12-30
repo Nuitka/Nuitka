@@ -34,7 +34,7 @@ from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantIntRef,
     makeConstantRefNode,
 )
-from nuitka.nodes.ContainerMakingNodes import ExpressionMakeTuple
+from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.CoroutineNodes import (
     ExpressionCoroutineObjectBody,
     ExpressionMakeCoroutineObject,
@@ -245,45 +245,176 @@ def _maybeWrapClassMethod(provider, node, decorators, decorated_function, source
 def _getFunctionProvider(provider, node, source_ref):
     if python_version >= 0x3C0 and node.type_params:
         type_params_outline = ExpressionOutlineFunction(
-            provider, "create_type_annotations", source_ref
+            provider=provider,
+            name="create_type_annotations",
+            flags=frozenset(("type_params",)),
+            type_params_owner_name=node.name,
+            source_ref=source_ref,
         )
-        return type_params_outline
-    else:
-        return provider
-
-
-def _maybeWrapWithAnnotations(function_provider, node, function_creation, source_ref):
-    if python_version >= 0x3C0 and node.type_params:
-        type_statements = []
-
-        for type_param in node.type_params:
-            type_var = buildNode(
-                provider=function_provider, node=type_param, source_ref=source_ref
+        type_variables = tuple(
+            (
+                type_param,
+                type_params_outline.getVariableForAssignment(
+                    variable_name=mangleName(type_param.name, type_params_outline)
+                ),
             )
+            for type_param in node.type_params
+        )
+        return type_params_outline, type_variables
+    else:
+        return provider, None
 
-            assign = StatementAssignmentVariableName(
-                provider=function_provider,
-                variable_name=type_param.name,
-                source=type_var,
+
+def _makeTypeParamsTuple(type_variables, source_ref):
+    if type_variables:
+        return makeExpressionMakeTuple(
+            elements=tuple(
+                ExpressionVariableRef(variable=type_param_var, source_ref=source_ref)
+                for _, type_param_var in type_variables
+            ),
+            source_ref=source_ref,
+        )
+    else:
+        return None
+
+
+def _hoistFunctionDefaults(provider, defaults, kw_defaults, source_ref):
+    outer_body = ExpressionOutlineBody(
+        provider=provider, name="generic_function_defaults", source_ref=source_ref
+    )
+    outer_statements = []
+    tmp_variables = []
+    new_defaults = []
+
+    for index, default_node in enumerate(defaults):
+        tmp_default = outer_body.allocateTempVariable(
+            temp_scope=None, name="default_%d" % index, temp_type="object"
+        )
+        outer_statements.append(
+            makeStatementAssignmentVariable(
+                source=default_node,
+                variable=tmp_default,
+                source_ref=default_node.source_ref,
+            )
+        )
+        tmp_variables.append(tmp_default)
+        new_defaults.append(
+            ExpressionTempVariableRef(
+                variable=tmp_default, source_ref=default_node.source_ref
+            )
+        )
+
+    if kw_defaults is not None:
+        tmp_kw_defaults = outer_body.allocateTempVariable(
+            temp_scope=None, name="kw_defaults", temp_type="object"
+        )
+        outer_statements.append(
+            makeStatementAssignmentVariable(
+                source=kw_defaults,
+                variable=tmp_kw_defaults,
+                source_ref=kw_defaults.source_ref,
+            )
+        )
+        tmp_variables.append(tmp_kw_defaults)
+        kw_defaults = ExpressionTempVariableRef(
+            variable=tmp_kw_defaults, source_ref=kw_defaults.source_ref
+        )
+
+    return outer_body, outer_statements, tmp_variables, tuple(new_defaults), kw_defaults
+
+
+def _makeFunctionCreationWithTypeParams(
+    provider,
+    function_provider,
+    type_variables,
+    function_body,
+    defaults,
+    kw_defaults,
+    annotations,
+    source_ref,
+):
+    assert (
+        kw_defaults is None or not kw_defaults.isExpressionConstantDictEmptyRef()
+    ), kw_defaults
+
+    type_params_tuple = _makeTypeParamsTuple(type_variables, source_ref)
+
+    if not type_variables:
+        return makeExpressionFunctionCreation(
+            function_ref=ExpressionFunctionRef(
+                function_body=function_body, source_ref=source_ref
+            ),
+            defaults=defaults,
+            kw_defaults=kw_defaults,
+            annotations=annotations,
+            type_params=type_params_tuple,
+            source_ref=source_ref,
+        )
+
+    if defaults or kw_defaults is not None:
+        outer_body, outer_statements, tmp_variables, defaults, kw_defaults = (
+            _hoistFunctionDefaults(
+                provider=provider,
+                defaults=defaults,
+                kw_defaults=kw_defaults,
                 source_ref=source_ref,
             )
-            type_statements.append(assign)
-
-        type_statements.append(StatementReturn(function_creation, source_ref))
-        assert function_provider.isExpressionOutlineFunction()
-        function_provider.setChildBody(
-            makeStatementsSequenceFromStatements(type_statements)
         )
-        return function_provider
     else:
-        return function_creation
+        outer_body = None
+        outer_statements = None
+        tmp_variables = None
+
+    function_creation = makeExpressionFunctionCreation(
+        function_ref=ExpressionFunctionRef(
+            function_body=function_body, source_ref=source_ref
+        ),
+        defaults=defaults,
+        kw_defaults=kw_defaults,
+        annotations=annotations,
+        type_params=type_params_tuple,
+        source_ref=source_ref,
+    )
+
+    type_statements = [
+        makeStatementAssignmentVariable(
+            variable=type_param_var,
+            source=buildNode(
+                provider=function_provider,
+                node=type_param,
+                source_ref=source_ref,
+            ),
+            source_ref=source_ref,
+        )
+        for type_param, type_param_var in type_variables
+    ]
+
+    type_statements.append(StatementReturn(function_creation, source_ref))
+    assert function_provider.isExpressionOutlineFunction()
+    function_provider.setChildBody(
+        makeStatementsSequenceFromStatements(type_statements)
+    )
+
+    if outer_body is not None:
+        outer_statements.append(
+            StatementReturn(expression=function_provider, source_ref=source_ref)
+        )
+        outer_body.setChildBody(
+            makeStatementsSequenceFromStatement(
+                statement=makeTryFinallyReleaseStatement(
+                    provider=outer_body,
+                    tried=makeStatementsSequenceFromStatements(outer_statements),
+                    variables=tmp_variables,
+                    source_ref=source_ref.atInternal(),
+                )
+            )
+        )
+        return outer_body
+    else:
+        return function_provider
 
 
-def buildFunctionNode(provider, node, source_ref):
-    # pylint: disable=too-many-branches,too-many-locals
-
-    assert getKind(node) == "FunctionDef"
-
+def _prepareFunctionCompilation(provider, node, source_ref):
     decorators = buildNodeList(
         provider=provider, nodes=reversed(node.decorator_list), source_ref=source_ref
     )
@@ -295,16 +426,100 @@ def buildFunctionNode(provider, node, source_ref):
     onFunctionBodyParsing(provider=provider, function_name=node.name, body=node.body)
 
     if compilation_mode != "compiled":
-        return buildBytecodeOrSourceFunction(
-            provider=provider,
-            node=node,
-            function_name=mangleName(node.name, provider),
-            compilation_mode=compilation_mode,
-            source_ref=source_ref,
-            logger=compilation_logger,
+        return (
+            decorators,
+            buildBytecodeOrSourceFunction(
+                provider=provider,
+                node=node,
+                function_name=mangleName(node.name, provider),
+                compilation_mode=compilation_mode,
+                source_ref=source_ref,
+                logger=compilation_logger,
+            ),
         )
 
-    function_provider = _getFunctionProvider(provider, node, source_ref)
+    return decorators, None
+
+
+def _buildDecoratedFunctionAssignment(
+    provider,
+    function_provider,
+    type_variables,
+    node,
+    creator_function_body,
+    code_body,
+    defaults,
+    kw_defaults,
+    annotations,
+    decorators,
+    source_ref,
+):
+    decorated_function = _makeFunctionCreationWithTypeParams(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        function_body=creator_function_body,
+        defaults=defaults,
+        kw_defaults=kw_defaults,
+        annotations=annotations,
+        source_ref=source_ref,
+    )
+
+    # Add the "staticmethod" decorator to __new__ methods if not provided.
+    # CPython does this implicitly only for its own function type when
+    # creating a class. We add it earlier so our optimization sees it and
+    # compiled functions get the same treatment. Before Python 3.10,
+    # 'staticmethod' objects are not callable, and 'enum' calls '__new__' from
+    # the class namespace directly, so pre-wrapping would break enum classes
+    # there.
+    if (
+        node.name == "__new__"
+        and provider.isExpressionClassBodyBase()
+        and (python_version < 0x300 or python_version >= 0x3A0)
+    ):
+        _injectDecorator(
+            decorators, "staticmethod", ("staticmethod", "classmethod"), source_ref
+        )
+
+    for decorator in decorators:
+        decorated_function = makeCallNode(
+            decorator, decorated_function, decorator.getSourceReference()
+        )
+
+    decorated_function = _maybeWrapClassMethod(
+        provider=provider,
+        node=node,
+        decorators=decorators,
+        decorated_function=decorated_function,
+        source_ref=source_ref,
+    )
+
+    result = StatementAssignmentVariableName(
+        provider=provider,
+        variable_name=mangleName(node.name, provider),
+        source=decorated_function,
+        source_ref=source_ref,
+    )
+
+    if python_version >= 0x300:
+        creator_function_body.qualname_setup = result.getVariableName()
+        code_body.qualname_setup = result.getVariableName()
+
+    return result
+
+
+def buildFunctionNode(provider, node, source_ref):
+    # pylint: disable=too-many-locals
+
+    assert getKind(node) == "FunctionDef"
+
+    decorators, non_compiled_result = _prepareFunctionCompilation(
+        provider=provider, node=node, source_ref=source_ref
+    )
+    if non_compiled_result is not None:
+        return non_compiled_result
+
+    function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
     function_statement_nodes, function_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
@@ -371,7 +586,7 @@ def buildFunctionNode(provider, node, source_ref):
     )
 
     kw_defaults = buildParameterKwDefaults(
-        provider=function_provider,
+        provider=provider,
         node=node,
         function_body=function_body,
         source_ref=source_ref,
@@ -404,97 +619,32 @@ def buildFunctionNode(provider, node, source_ref):
 
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
-    if python_version >= 0x3C0 and node.type_params:
-        type_params_tuple = ExpressionMakeTuple(
-            elements=buildNodeTuple(provider, node.type_params, source_ref),
-            source_ref=source_ref,
-        )
-    else:
-        type_params_tuple = None
-
-    function_creation = makeExpressionFunctionCreation(
-        function_ref=ExpressionFunctionRef(
-            function_body=function_body, source_ref=source_ref
-        ),
+    return _buildDecoratedFunctionAssignment(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        node=node,
+        creator_function_body=function_body,
+        code_body=code_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        type_params=type_params_tuple,
-        source_ref=source_ref,
-    )
-
-    function_creation = _maybeWrapWithAnnotations(
-        function_provider, node, function_creation, source_ref
-    )
-
-    # Add the "staticmethod" decorator to __new__ methods if not provided.
-    # CPython does this implicitly only for its own function type when
-    # creating a class. We add it earlier so our optimization sees it and
-    # compiled functions get the same treatment. Before Python 3.10,
-    # 'staticmethod' objects are not callable, and 'enum' calls '__new__' from
-    # the class namespace directly, so pre-wrapping would break enum classes
-    # there.
-    if (
-        node.name == "__new__"
-        and provider.isExpressionClassBodyBase()
-        and (python_version < 0x300 or python_version >= 0x3A0)
-    ):
-        _injectDecorator(
-            decorators, "staticmethod", ("staticmethod", "classmethod"), source_ref
-        )
-
-    decorated_function = function_creation
-    for decorator in decorators:
-        decorated_function = makeCallNode(
-            decorator, decorated_function, decorator.getSourceReference()
-        )
-
-    decorated_function = _maybeWrapClassMethod(
-        provider=provider,
-        node=node,
         decorators=decorators,
-        decorated_function=decorated_function,
         source_ref=source_ref,
     )
-
-    result = StatementAssignmentVariableName(
-        provider=provider,
-        variable_name=mangleName(node.name, provider),
-        source=decorated_function,
-        source_ref=source_ref,
-    )
-
-    if python_version >= 0x300:
-        function_body.qualname_setup = result.getVariableName()
-
-    return result
 
 
 def buildAsyncFunctionNode(provider, node, source_ref):
     # pylint: disable=too-many-locals
     assert getKind(node) == "AsyncFunctionDef"
 
-    decorators = buildNodeList(
-        provider=provider, nodes=reversed(node.decorator_list), source_ref=source_ref
+    decorators, non_compiled_result = _prepareFunctionCompilation(
+        provider=provider, node=node, source_ref=source_ref
     )
+    if non_compiled_result is not None:
+        return non_compiled_result
 
-    compilation_mode, compilation_logger = decideFunctionCompilationMode(
-        provider, node, decorators
-    )
-
-    onFunctionBodyParsing(provider=provider, function_name=node.name, body=node.body)
-
-    if compilation_mode != "compiled":
-        return buildBytecodeOrSourceFunction(
-            provider=provider,
-            node=node,
-            function_name=mangleName(node.name, provider),
-            compilation_mode=compilation_mode,
-            source_ref=source_ref,
-            logger=compilation_logger,
-        )
-
-    function_provider = _getFunctionProvider(provider, node, source_ref)
+    function_provider, type_variables = _getFunctionProvider(provider, node, source_ref)
 
     function_statement_nodes, function_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
@@ -564,7 +714,7 @@ def buildAsyncFunctionNode(provider, node, source_ref):
     annotations = buildParameterAnnotations(function_provider, node, source_ref)
 
     kw_defaults = buildParameterKwDefaults(
-        provider=function_provider,
+        provider=provider,
         node=node,
         function_body=creator_function_body,
         source_ref=source_ref,
@@ -591,51 +741,19 @@ def buildAsyncFunctionNode(provider, node, source_ref):
         )
     )
 
-    if python_version >= 0x3C0 and node.type_params:
-        type_params_tuple = ExpressionMakeTuple(
-            elements=buildNodeTuple(provider, node.type_params, source_ref),
-            source_ref=source_ref,
-        )
-    else:
-        type_params_tuple = None
-
-    function_creation = makeExpressionFunctionCreation(
-        function_ref=ExpressionFunctionRef(
-            function_body=creator_function_body, source_ref=source_ref
-        ),
+    result = _buildDecoratedFunctionAssignment(
+        provider=provider,
+        function_provider=function_provider,
+        type_variables=type_variables,
+        node=node,
+        creator_function_body=creator_function_body,
+        code_body=function_body,
         defaults=defaults,
         kw_defaults=kw_defaults,
         annotations=annotations,
-        type_params=type_params_tuple,
-        source_ref=source_ref,
-    )
-
-    function_creation = _maybeWrapWithAnnotations(
-        function_provider, node, function_creation, source_ref
-    )
-
-    decorated_function = function_creation
-    for decorator in decorators:
-        decorated_function = makeCallNode(
-            decorator, decorated_function, decorator.getSourceReference()
-        )
-
-    decorated_function = _maybeWrapClassMethod(
-        provider=provider,
-        node=node,
         decorators=decorators,
-        decorated_function=decorated_function,
         source_ref=source_ref,
     )
-
-    result = StatementAssignmentVariableName(
-        provider=provider,
-        variable_name=mangleName(node.name, provider),
-        source=decorated_function,
-        source_ref=source_ref,
-    )
-
-    function_body.qualname_setup = result.getVariableName()
 
     # TODO: This may also apply to generators.
     creator_function_body.non_local_declarations = function_body.non_local_declarations
@@ -656,15 +774,12 @@ def buildParameterKwDefaults(provider, node, function_body, source_ref):
                     keys.append(kw_only_name)
                     values.append(buildNode(provider, kw_default, source_ref))
 
-            kw_defaults = makeDictCreationOrConstant2(
-                keys=keys, values=values, source_ref=source_ref
-            )
-        else:
-            kw_defaults = None
-    else:
-        kw_defaults = None
+            if keys:
+                return makeDictCreationOrConstant2(
+                    keys=keys, values=values, source_ref=source_ref
+                )
 
-    return kw_defaults
+    return None
 
 
 # The "python_source" flag marks functions that are generated from Python
@@ -675,10 +790,10 @@ def buildParameterKwDefaults(provider, node, function_body, source_ref):
 _annotate_flags = frozenset(("annotate", "python_source", "python_closure"))
 
 
-def makeDeferredAnnotateFunctionBody(provider, source_ref):
+def makeDeferredAnnotateFunctionBody(provider, ast_nodes, source_ref):
     function_name = "__annotate__"
 
-    class_body = getClassBodyForDeferredScope(provider)
+    class_body = getClassBodyForDeferredScope(provider, require_annotation_scope=False)
 
     if class_body is not None:
         # Ensure the enclosing class body captures its namespace for deferred lookups.
@@ -693,12 +808,12 @@ def makeDeferredAnnotateFunctionBody(provider, source_ref):
 
     parameters = ParameterSpec(
         ps_name=function_name,
-        ps_normal_args=(format_arg_name,),
+        ps_normal_args=(),
         ps_list_star_arg=None,
         ps_dict_star_arg=None,
         ps_default_count=0,
         ps_kw_only_args=(),
-        ps_pos_only_args=(),
+        ps_pos_only_args=(format_arg_name,),
     )
     parent_module = provider.getParentModule()
     code_object = CodeObjectSpec(
@@ -717,11 +832,15 @@ def makeDeferredAnnotateFunctionBody(provider, source_ref):
         future_spec=parent_module.getFutureSpec(),
     )
 
+    flags = _annotate_flags
+    if "has_super" in detectFunctionBodyKind(nodes=ast_nodes)[1]:
+        flags = flags | frozenset(("has_super",))
+
     outer_body = ExpressionFunctionBody(
         provider=provider,
         name=function_name,
         code_object=code_object,
-        flags=_annotate_flags,
+        flags=flags,
         doc=None,
         parameters=parameters,
         auto_release=None,
@@ -960,6 +1079,7 @@ def buildParameterAnnotations(provider, node, source_ref):
         if annotation_specs:
             outer_body, return_statement = makeDeferredAnnotateFunctionBody(
                 provider=provider,
+                ast_nodes=[ast_node for _, ast_node, _ in annotation_specs],
                 source_ref=source_ref,
             )
 

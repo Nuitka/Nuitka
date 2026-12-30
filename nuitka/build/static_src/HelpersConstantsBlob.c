@@ -28,8 +28,7 @@
 #if !defined(_NUITKA_EXPERIMENTAL_DIRECT_CONSTANT_BLOBS)
 #if defined(_NUITKA_CONSTANTS_FROM_LINKER) || defined(_NUITKA_CONSTANTS_FROM_COFF_OBJ) ||                              \
     defined(_NUITKA_CONSTANTS_FROM_XCOFF_OBJ) || defined(_NUITKA_CONSTANTS_FROM_CODE) ||                               \
-    defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_C23_EMBED) ||                             \
-    defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
+    defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
 NUITKA_DECLARE_CONSTANT_BLOB(constant_bin, constant_bin, CONSTANT_BIN_CONSTANT);
 #endif
 #endif
@@ -299,6 +298,8 @@ static Py_hash_t our_dict_hash(PyObject *dict) {
 }
 
 static PyObject *our_dict_tp_richcompare(PyObject *a, PyObject *b, int op) {
+    assert(op == Py_EQ);
+
     PyObject *result;
 
     if (Py_SIZE(a) != Py_SIZE(b)) {
@@ -353,6 +354,8 @@ static Py_hash_t our_frozendict_hash(PyObject *frozendict) {
 }
 
 static PyObject *our_frozendict_tp_richcompare(PyObject *a, PyObject *b, int op) {
+    assert(op == Py_EQ);
+
     PyObject *result;
 
     if (FROZENDICT_SIZE(a) != FROZENDICT_SIZE(b)) {
@@ -406,63 +409,44 @@ static void initConstDictEmpty(void) {
     }
 }
 
-static PyObject *makeConstantCacheDict(PyThreadState *tstate) {
-    PyObject *result = MAKE_DICT_EMPTY(tstate);
-    CHECK_OBJECT(result);
-
-    // The caches are permanent roots holding only constants, so they are not
-    // part of the garbage collected values. Python 2.6 and 3.14 or higher
-    // create dictionaries tracked already.
-#if PYTHON_VERSION >= 0x270 && PYTHON_VERSION < 0x3e0
-    assert(!_PyObject_GC_IS_TRACKED(result));
-#else
-    assert(_PyObject_GC_IS_TRACKED(result));
-    Nuitka_GC_UnTrack(result);
-#endif
-
-    return result;
-}
-
 static void initConstantsCaches(PyThreadState *tstate) {
     static bool init_done = false;
     if (init_done == true) {
         return;
     }
 
-    // The empty dict constant is a dependency of our dictionary creation
-    // helpers, and the cache dictionaries themselves use them now.
     initConstDictEmpty();
 
 #if PYTHON_VERSION < 0x300
-    int_cache = makeConstantCacheDict(tstate);
+    int_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 #endif
 
-    long_cache = makeConstantCacheDict(tstate);
+    long_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    float_cache = makeConstantCacheDict(tstate);
+    float_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
 #if PYTHON_VERSION >= 0x300
-    bytes_cache = makeConstantCacheDict(tstate);
+    bytes_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 #endif
 
 #if PYTHON_VERSION < 0x300
-    unicode_cache = makeConstantCacheDict(tstate);
+    unicode_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 #endif
 
-    tuple_cache = makeConstantCacheDict(tstate);
+    tuple_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    list_cache = makeConstantCacheDict(tstate);
+    list_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    slice_cache = makeConstantCacheDict(tstate);
+    slice_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    dict_cache = makeConstantCacheDict(tstate);
+    dict_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    set_cache = makeConstantCacheDict(tstate);
+    set_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
-    frozenset_cache = makeConstantCacheDict(tstate);
+    frozenset_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 
 #if PYTHON_VERSION >= 0x3f0
-    frozendict_cache = makeConstantCacheDict(tstate);
+    frozendict_cache = MAKE_DICT_EMPTY_UNTRACKED(tstate);
 #endif
 
 #if PYTHON_VERSION < 0x3b0
@@ -557,6 +541,7 @@ static uint16_t unpackValueUint16(unsigned char const **data) {
     return value;
 }
 
+#if !defined(_NUITKA_EXPERIMENTAL_DIRECT_CONSTANT_BLOBS)
 static uint32_t unpackValueUint32(unsigned char const **data) {
     uint32_t value;
 
@@ -568,6 +553,7 @@ static uint32_t unpackValueUint32(unsigned char const **data) {
 
     return value;
 }
+#endif
 
 static double unpackValueFloat(unsigned char const **data) {
     double size;
@@ -724,9 +710,28 @@ static unsigned char const *_unpackBlobConstantObjectPrevious(PyThreadState *tst
     return data;
 }
 
+static unsigned char const *_unpackBlobConstantObjectTextSingle(PyThreadState *tstate, void **output,
+                                                                unsigned char const *data) {
+    PyObject *u = _Nuitka_Unicode_ImmortalFromStringAndSize(tstate, (const char *)data, 1, true);
+    data += 1;
+
+    _finalizeUnpackedConstantObject(output, u);
+
+    return data;
+}
+
 static unsigned char const *_unpackBlobConstantObjectTuple(PyThreadState *tstate, void **output,
-                                                           unsigned char const *data) {
-    int size = (int)_unpackVariableLength(&data);
+                                                           unsigned char const *data, unsigned char c) {
+    uint64_t count = _unpackVariableLength(&data);
+    int suffix_count = 0;
+    if (c == NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX) {
+        suffix_count = (int)(count & 31);
+        assert(suffix_count > 0 && suffix_count <= 26);
+        count >>= 5;
+    }
+
+    int prefix_count = (int)count;
+    int size = prefix_count + suffix_count;
 
     PyObject *t;
 
@@ -734,7 +739,13 @@ static unsigned char const *_unpackBlobConstantObjectTuple(PyThreadState *tstate
         t = MAKE_TUPLE_EMPTY(tstate, size);
         CHECK_OBJECT(t);
 
-        data = _unpackBlobConstantsAt(tstate, &PyTuple_GET_ITEM(t, 0), data, size);
+        void *items = &PyTuple_GET_ITEM(t, 0);
+        data = _unpackBlobConstants(tstate, &items, data, prefix_count);
+
+        for (int i = 0; i < suffix_count; i++) {
+            unsigned char letter = (unsigned char)('a' + i);
+            _unpackBlobConstantObjectTextSingle(tstate, &items, &letter);
+        }
 
         CHECK_OBJECTS(&PyTuple_GET_ITEM(t, 0), size);
     } else {
@@ -1059,16 +1070,6 @@ static unsigned char const *_unpackBlobConstantObjectBytesSingle(PyThreadState *
     data += 1;
     _finalizeUnpackedConstantObject(output, b);
 #endif
-
-    return data;
-}
-
-static unsigned char const *_unpackBlobConstantObjectTextSingle(PyThreadState *tstate, void **output,
-                                                                unsigned char const *data) {
-    PyObject *u = _Nuitka_Unicode_ImmortalFromStringAndSize(tstate, (const char *)data, 1, true);
-    data += 1;
-
-    _finalizeUnpackedConstantObject(output, u);
 
     return data;
 }
@@ -1543,8 +1544,9 @@ static unsigned char const *_unpackBlobConstant(PyThreadState *tstate, void **ou
         data = _unpackBlobConstantObjectPrevious(tstate, output, data);
         break;
     }
-    case NUITKA_CONSTANT_BLOB_TAG_TUPLE: {
-        data = _unpackBlobConstantObjectTuple(tstate, output, data);
+    case NUITKA_CONSTANT_BLOB_TAG_TUPLE:
+    case NUITKA_CONSTANT_BLOB_TAG_TUPLE_ALPHA_SUFFIX: {
+        data = _unpackBlobConstantObjectTuple(tstate, output, data, c);
         break;
     }
     case NUITKA_CONSTANT_BLOB_TAG_LIST: {
@@ -1794,8 +1796,7 @@ void loadConstantsBlob(PyThreadState *tstate, void *output, char const *name) {
 
 #if defined(_NUITKA_CONSTANTS_FROM_INCBIN) || defined(_NUITKA_CONSTANTS_FROM_LINKER) ||                                \
     defined(_NUITKA_CONSTANTS_FROM_COFF_OBJ) || defined(_NUITKA_CONSTANTS_FROM_XCOFF_OBJ) ||                           \
-    defined(_NUITKA_CONSTANTS_FROM_CODE) || defined(_NUITKA_CONSTANTS_FROM_C23_EMBED) ||                               \
-    defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
+    defined(_NUITKA_CONSTANTS_FROM_CODE) || defined(_NUITKA_CONSTANTS_FROM_MACOS_SECTION)
         constant_bin = getconstant_binData();
 #endif
         NUITKA_PRINT_TIMING("loadConstantsBlob(): Found blob, decoding now.");

@@ -3,17 +3,13 @@
 
 """Node for calls to the 'sentinel' built-in."""
 
-from .ExpressionBases import ExpressionBase
-from .ExpressionBasesGenerated import (
-    ChildrenHavingNameReprValueAutoNoneOperationMixin,
-)
+from .ExpressionBasesGenerated import ExpressionBuiltinSentinelCallBase
 from .ExpressionShapeMixins import ExpressionSentinelShapeExactMixin
 
 
 class ExpressionBuiltinSentinelCall(
     ExpressionSentinelShapeExactMixin,
-    ChildrenHavingNameReprValueAutoNoneOperationMixin,
-    ExpressionBase,
+    ExpressionBuiltinSentinelCallBase,
 ):
     kind = "EXPRESSION_BUILTIN_SENTINEL_CALL"
 
@@ -23,13 +19,6 @@ class ExpressionBuiltinSentinelCall(
     @staticmethod
     def isExpressionBuiltinCall():
         return True
-
-    def __init__(self, name, repr_value, source_ref):
-        ChildrenHavingNameReprValueAutoNoneOperationMixin.__init__(
-            self, name=name, repr_value=repr_value
-        )
-
-        ExpressionBase.__init__(self, source_ref)
 
     def computeExpression(self, trace_collection):
         if self.mayRaiseExceptionOperation():

@@ -5,6 +5,7 @@
 
 from nuitka.Builtins import getBuiltinExceptionIdentifier
 from nuitka.PythonVersions import python_version
+from nuitka.States import states
 
 from .CodeHelpers import (
     decideConversionCheckNeeded,
@@ -16,9 +17,6 @@ from .PythonAPICodes import (
     generateCAPIObjectCode,
     getReferenceExportCode,
     makeArgDescFromExpression,
-)
-from .templates.CodeTemplatesExceptions import (
-    template_publish_exception_to_handler,
 )
 
 
@@ -97,6 +95,13 @@ def generateExceptionCaughtTracebackCode(to_name, expression, emit, context):
         if keeper_exception_state_name is None:
             if python_version < 0x3B0:
                 emit("%s = (PyObject *)EXC_TRACEBACK(tstate);" % (value_name,))
+            elif not states.has_guaranteed_runtime_gil:
+                emit("""\
+%(value_name)s = (PyObject *)Nuitka_Exception_GetTracebackRef(EXC_VALUE(tstate));
+if (%(value_name)s == NULL) {
+    %(value_name)s = Py_NewRef_IMMORTAL(Py_None);
+}""" % {"value_name": value_name})
+                context.addCleanupTempName(value_name)
             else:
                 emit("""\
 %(value_name)s = (PyObject *)GET_EXCEPTION_TRACEBACK(EXC_VALUE(tstate));
@@ -136,6 +141,30 @@ def getExceptionUnpublishedReleaseCode(emit, context):
         emit("RELEASE_ERROR_OCCURRED_STATE(&%s);" % keeper_exception_state_name)
 
 
+def getExceptionUnpublishedReleaseCodeForExit(emit, context, target):
+    if target in context.getExceptionKeeperExitTargets():
+        getExceptionUnpublishedReleaseCode(emit, context)
+
+
+def generateExceptionAttachTracebackCode(statement, emit, context):
+    # pylint: disable=unused-argument
+    keeper_exception_state_name, keeper_lineno = context.getExceptionKeeperVariables()
+
+    emit(
+        "Nuitka_Frame_AddTraceback(&%s, %s, %s, NUITKA_TRACEBACK_SKIP_RERAISE);"
+        % (keeper_exception_state_name, context.getFrameHandle(), keeper_lineno)
+    )
+
+    emit("%s = 0;" % keeper_lineno)
+
+    if python_version < 0x3C0:
+        emit("NORMALIZE_EXCEPTION_STATE(tstate, &%s);" % keeper_exception_state_name)
+        emit(
+            "ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(%s.exception_value, %s.exception_tb);"
+            % (keeper_exception_state_name, keeper_exception_state_name)
+        )
+
+
 def generateExceptionPublishCode(statement, emit, context):
     # pylint: disable=unused-argument
 
@@ -145,15 +174,8 @@ def generateExceptionPublishCode(statement, emit, context):
     ) = context.setExceptionKeeperVariables((None, None))
 
     emit(
-        template_publish_exception_to_handler
-        % {
-            "tb_making": getTracebackMakingIdentifier(
-                context=context, lineno_name=keeper_lineno
-            ),
-            "keeper_exception_state_name": keeper_exception_state_name,
-            "keeper_lineno": keeper_lineno,
-            "frame_identifier": context.getFrameHandle(),
-        }
+        "Nuitka_Frame_AddTraceback(&%s, %s, %s, NUITKA_TRACEBACK_SKIP_RERAISE);"
+        % (keeper_exception_state_name, context.getFrameHandle(), keeper_lineno)
     )
 
     # TODO: Make this one thing for performance with thread state shared, also for less code,
@@ -185,7 +207,7 @@ def generateExceptionGroupMatchCode(to_name, expression, emit, context):
         capi="EXCEPTION_GROUP_MATCH",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=True,
+        may_raise=expression.mayRaiseExceptionOperation(),
         none_null=True,
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),
@@ -200,7 +222,7 @@ def generateExceptionGroupPrepareReraiseCode(to_name, expression, emit, context)
         capi="EXCEPTION_GROUP_PREPARE_RERAISE",
         tstate=True,
         arg_desc=makeArgDescFromExpression(expression),
-        may_raise=True,
+        may_raise=expression.mayRaiseExceptionOperation(),
         none_null=False,
         conversion_check=decideConversionCheckNeeded(to_name, expression),
         source_ref=expression.getCompatibleSourceReference(),

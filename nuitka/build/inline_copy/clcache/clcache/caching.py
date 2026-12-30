@@ -19,6 +19,7 @@ import multiprocessing
 import os
 import pickle
 import re
+import stat
 import subprocess
 import sys
 import threading
@@ -26,12 +27,11 @@ import time
 from collections import defaultdict, namedtuple
 from copy import copy
 from ctypes import windll, wintypes
+from io import open
 from shutil import copyfile, copyfileobj, rmtree
 from tempfile import TemporaryFile
 
-from atomicwrites import atomic_write
-from io import open
-
+from nuitka.utils.FileOperations import withAtomicWrite
 from nuitka.utils.Utils import decoratorRetries
 from nuitka.Tracing import general
 
@@ -77,6 +77,94 @@ CLEANUP_INTERVAL_DAYS = 7
 # ? is invalid character for file name, so it seems ok
 # to use it as mark for relative path.
 BASEDIR_REPLACEMENT = "?"
+
+_CLANG_PREFIX_MAP_PREFIXES = (
+    "clang:-ffile-prefix-map=",
+    "clang:-fdebug-prefix-map=",
+    "clang:-fmacro-prefix-map=",
+    "ffile-prefix-map=",
+    "fdebug-prefix-map=",
+    "fmacro-prefix-map=",
+)
+
+
+def isPrefixMapArg(arg):
+    if len(arg) < 2 or arg[0] not in "/-":
+        return False
+
+    bodyLower = arg[1:].lower()
+    return bodyLower.startswith("pathmap:") or bodyLower.startswith(
+        _CLANG_PREFIX_MAP_PREFIXES
+    )
+
+
+def _isCurrentWorkingDir(path):
+    if not path:
+        return False
+
+    absPath = os.path.normcase(os.path.abspath(path))
+    cwdNorm = os.path.normcase(os.path.normpath(os.getcwd()))
+    if absPath == cwdNorm:
+        return True
+
+    try:
+        return os.path.samefile(path, cwdNorm)
+    except OSError:
+        return False
+
+
+def normalizePrefixMapArg(arg):
+    """Normalize prefix-map flags whose source prefix equals the current working directory.
+
+    Replaces the CWD source prefix with BASEDIR_REPLACEMENT while keeping the
+    flag name and target prefix in the hash so mapped builds share cache entries
+    across build directories without colliding with unmapped builds or different
+    target mappings.
+    """
+    if len(arg) < 2 or arg[0] not in "/-":
+        return arg
+
+    body = arg[1:]
+    bodyLower = body.lower()
+
+    if bodyLower.startswith("pathmap:"):
+        mappingParts = []
+        changed = False
+
+        for pair in body[len("pathmap:") :].split(","):
+            if "=" in pair:
+                srcPrefix, dstPrefix = pair.split("=", 1)
+                if _isCurrentWorkingDir(srcPrefix):
+                    normalizedPair = BASEDIR_REPLACEMENT + "=" + dstPrefix
+                    if normalizedPair not in mappingParts:
+                        mappingParts.append(normalizedPair)
+                    changed = True
+                    continue
+
+            mappingParts.append(pair)
+
+        if changed:
+            return arg[0] + body[: len("pathmap:")] + ",".join(mappingParts)
+
+        return arg
+
+    for prefix in _CLANG_PREFIX_MAP_PREFIXES:
+        if bodyLower.startswith(prefix):
+            mapping = body[len(prefix) :]
+            if "=" in mapping:
+                srcPrefix, dstPrefix = mapping.split("=", 1)
+                if _isCurrentWorkingDir(srcPrefix):
+                    return (
+                        arg[0]
+                        + body[: len(prefix)]
+                        + BASEDIR_REPLACEMENT
+                        + "="
+                        + dstPrefix
+                    )
+
+            return arg
+
+    return arg
 
 # Define some Win32 API constants here to avoid dependency on win32pipe
 NMPWAIT_WAIT_FOREVER = wintypes.DWORD(0xFFFFFFFF)
@@ -207,7 +295,7 @@ class ManifestSection(object):
             )
         )
         ensureDirectoryExists(self.manifestSectionDir)
-        with atomic_write(manifestPath, overwrite=True) as outFile:
+        with withAtomicWrite(manifestPath) as outFile:
             # Converting namedtuple to JSON via OrderedDict preserves key names and keys order
             entries = [e._asdict() for e in manifest.entries()]
             jsonobject = {"entries": entries}
@@ -312,7 +400,7 @@ class ManifestRepository(object):
         return numRemoved
 
     @staticmethod
-    def getManifestHash(compilerBinary, commandLine, sourceFile):
+    def getManifestHash(compilerBinary, commandLine, sourceFile, profile=None):
         compilerHash = getCompilerHash(compilerBinary)
 
         # NOTE: We intentionally do not normalize command line to include
@@ -337,13 +425,18 @@ class ManifestRepository(object):
                     ["/" + k + collapseBasedirInCmdPath(arg) for arg in arguments[k]]
                 )
             else:
-                commandLine.extend(["/" + k + arg for arg in arguments[k]])
+                commandLine.extend(
+                    [normalizePrefixMapArg("/" + k + arg) for arg in arguments[k]]
+                )
 
         commandLine.extend(collapseBasedirInCmdPath(arg) for arg in inputFiles)
 
         additionalData = "{}|{}|{}".format(
             compilerHash, commandLine, ManifestRepository.MANIFEST_FILE_FORMAT_VERSION
         )
+        if profile is not None:
+            additionalData += "|clang-pgo-profile:" + profile.digest
+
         return getFileHash(sourceFile, additionalData)
 
     @staticmethod
@@ -610,7 +703,7 @@ class CompilerArtifactsRepository(object):
         return getStringHash(manifestHash + includesContentHash)
 
     @staticmethod
-    def computeKeyNodirect(compilerBinary, commandLine, environment):
+    def computeKeyNodirect(compilerBinary, commandLine, environment, profile=None):
         ppcmd = ["/EP"] + [arg for arg in commandLine if arg not in ("-c", "/c")]
 
         returnCode, preprocessedSourceCode, ppStderrBinary = invokeRealCompiler(
@@ -637,6 +730,10 @@ class CompilerArtifactsRepository(object):
         h.update(compilerHash.encode("UTF-8"))
         h.update(" ".join(normalizedCmdLine).encode("UTF-8"))
         h.update(preprocessedSourceCode)
+        if profile is not None:
+            h.update(b"\0clang-pgo-profile\0")
+            h.update(profile.digest.encode("ascii"))
+
         return h.hexdigest()
 
     @staticmethod
@@ -671,11 +768,16 @@ class CompilerArtifactsRepository(object):
         # command line).
         argsToStrip += ("MP",)
 
-        return [
-            arg
-            for arg in cmdline
-            if not (arg[0] in "/-" and arg[1:].startswith(argsToStrip))
-        ]
+        result = []
+        for arg in cmdline:
+            if isPrefixMapArg(arg):
+                normalizedArg = normalizePrefixMapArg(arg)
+                if normalizedArg not in result:
+                    result.append(normalizedArg)
+            elif not (arg[0] in "/-" and arg[1:].startswith(argsToStrip)):
+                result.append(arg)
+
+        return result
 
 
 class CacheFileStrategy(object):
@@ -875,7 +977,7 @@ class PersistentJSONDict(object):
 
     def save(self):
         if self._dirty:
-            with atomic_write(self._fileName, overwrite=True) as f:
+            with withAtomicWrite(self._fileName) as f:
                 json.dump(self._dict, f, sort_keys=True, indent=4)
 
     def __setitem__(self, key, value):
@@ -1112,6 +1214,106 @@ class CalledForPreprocessingError(AnalysisError):
 
 class InvalidArgumentError(AnalysisError):
     pass
+
+
+class ProfileDependencyError(AnalysisError):
+    pass
+
+
+class ClangProfileDependency(object):
+    def __init__(self, filename):
+        self.filename = filename
+
+        try:
+            fileStat = os.stat(filename)
+            if not stat.S_ISREG(fileStat.st_mode):
+                raise ProfileDependencyError(
+                    "not a regular profile file: %r" % filename
+                )
+
+            self.identity = self._identity(fileStat)
+
+            # Do not use the process-global file hash memo for mutable profiles.
+            hasher = HashAlgorithm()
+            with open(filename, "rb") as profileFile:
+                if self._identity(os.fstat(profileFile.fileno())) != self.identity:
+                    raise ProfileDependencyError(
+                        "profile changed before reading: %r" % filename
+                    )
+
+                for chunk in iter(lambda: profileFile.read(65536), b""):
+                    hasher.update(chunk)
+
+            if not self.isCurrent():
+                raise ProfileDependencyError(
+                    "profile changed while reading: %r" % filename
+                )
+        except (OSError, ValueError) as e:
+            raise ProfileDependencyError(str(e))
+
+        self.digest = hasher.hexdigest()
+
+    @staticmethod
+    def _identity(fileStat):
+        # Exclude access time: our own reads can change it.
+        return (
+            fileStat.st_dev,
+            fileStat.st_ino,
+            fileStat.st_size,
+            fileStat.st_mtime_ns,
+        )
+
+    def isCurrent(self):
+        # Nuitka publishes the profile before SCons starts. Avoid storing an
+        # object for a different file if an external writer replaces it meanwhile.
+        try:
+            return self._identity(os.stat(self.filename)) == self.identity
+        except (OSError, ValueError):
+            return False
+
+    def checkCurrent(self):
+        if not self.isCurrent():
+            raise ProfileDependencyError(
+                "profile changed during compilation: %r" % self.filename
+            )
+
+
+def getClangProfileDependency(commandLine):
+    filename = None
+    workingDirectoryOverridden = False
+    filesystemOverridden = False
+
+    for argument in commandLine:
+        if argument.startswith(("/clang:", "-clang:")):
+            argument = argument[7:]
+
+        option, _, value = argument.partition("=")
+        if option == "-fprofile-instr-use":
+            filename = value
+        elif option in ("-working-directory", "--working-directory"):
+            workingDirectoryOverridden = True
+        elif option in ("-ivfsoverlay", "-vfsoverlay", "--config"):
+            filesystemOverridden = True
+        elif option in (
+            "-fprofile-instrument-use-path",
+            "-fprofile-remapping-file",
+            "-fprofile-use",
+            "-fprofile-sample-use",
+            "-fauto-profile",
+        ):
+            # Other driver/cc1 spellings can choose a default file, a directory,
+            # or override the explicit profile path, which we do not model.
+            raise ProfileDependencyError("unsupported Clang profile option: %s" % option)
+
+    if filename is not None:
+        if filesystemOverridden or (
+            workingDirectoryOverridden and not os.path.isabs(filename)
+        ):
+            raise ProfileDependencyError("Clang overrides normal profile path lookup")
+
+        return ClangProfileDependency(filename)
+
+    return None
 
 
 def getCompilerHash(compilerBinary):
@@ -1790,7 +1992,7 @@ def cleanCacheByAge(cache):
         return
 
     try:
-        with atomic_write(markerFilename, overwrite=True) as markerFile:
+        with withAtomicWrite(markerFilename) as markerFile:
             markerFile.write(str(int(currentTime)))
     except IOError:
         pass
@@ -1958,9 +2160,12 @@ def processCompileRequest(cache, compiler, args, env):
 
     try:
         sourceFiles, objectFiles = CommandLineAnalyzer.analyze(cmdLine)
+        profile = getClangProfileDependency(cmdLine)
         return scheduleJobs(
-            cache, compiler, cmdLine, environment, sourceFiles, objectFiles
+            cache, compiler, cmdLine, environment, sourceFiles, objectFiles, profile
         )
+    except ProfileDependencyError as e:
+        printTraceStatement("Cannot cache Clang profile use: %s" % e)
     except InvalidArgumentError:
         printTraceStatement(
             "Cannot cache invocation as {}: invalid argument".format(cmdLine)
@@ -2025,6 +2230,7 @@ def scheduleJobs(
     environment,
     sourceFiles,
     objectFiles,
+    profile,
 ):
     result_out = []
     result_err = []
@@ -2051,6 +2257,7 @@ def scheduleJobs(
                     srcFile,
                     objFile,
                     environment,
+                    profile,
                 )
             )
         for future in concurrent.futures.as_completed(jobs):
@@ -2067,19 +2274,23 @@ def scheduleJobs(
     return exitCode, result_out, result_err
 
 
-def processSingleSource(compiler, cmdLine, sourceFile, objectFile, environment):
+def processSingleSource(
+    compiler, cmdLine, sourceFile, objectFile, environment, profile
+):
     try:
         assert objectFile is not None
         cache = Cache()
 
         if "CLCACHE_NODIRECT" in os.environ and os.environ["CLCACHE_NODIRECT"] != "0":
-            return processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environment)
+            return processNoDirect(
+                cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
+            )
         else:
             return processDirect(
-                cache, objectFile, compiler, cmdLine, sourceFile, environment
+                cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
             )
 
-    except IncludeNotFoundException:
+    except (IncludeNotFoundException, ProfileDependencyError):
         return invokeRealCompiler(
             compiler, cmdLine, captureOutput=True, environment=environment
         )
@@ -2087,8 +2298,10 @@ def processSingleSource(compiler, cmdLine, sourceFile, objectFile, environment):
         return e.getReturnTuple()
 
 
-def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
-    manifestHash = ManifestRepository.getManifestHash(compiler, cmdLine, sourceFile)
+def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env, profile):
+    manifestHash = ManifestRepository.getManifestHash(
+        compiler, cmdLine, sourceFile, profile
+    )
     manifestHit = None
     with cache.manifestLockFor(manifestHash):
         manifest = cache.getManifest(manifestHash)
@@ -2116,6 +2329,9 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
                         manifestHit = True
                         with cache.lockFor(cachekey):
                             if cache.hasEntry(cachekey):
+                                if profile is not None:
+                                    profile.checkCurrent()
+
                                 cacheHitResult = processCacheHit(
                                     cache, objectFile, cachekey, sourceFile
                                 )
@@ -2145,6 +2361,9 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
         )
         compilerResult = (compilerResult[0], compilerOutput, compilerResult[2])
 
+    if profile is not None and not profile.isCurrent():
+        return compilerResult
+
     with cache.manifestLockFor(manifestHash):
         if manifestHit is not None:
             return ensureArtifactsExist(
@@ -2170,12 +2389,17 @@ def processDirect(cache, objectFile, compiler, cmdLine, sourceFile, env):
         )
 
 
-def processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environment):
+def processNoDirect(
+    cache, objectFile, compiler, cmdLine, sourceFile, environment, profile
+):
     cachekey = CompilerArtifactsRepository.computeKeyNodirect(
-        compiler, cmdLine, environment
+        compiler, cmdLine, environment, profile
     )
     with cache.lockFor(cachekey):
         if cache.hasEntry(cachekey):
+            if profile is not None:
+                profile.checkCurrent()
+
             cacheHitResult = processCacheHit(cache, objectFile, cachekey, sourceFile)
 
             if cacheHitResult is not None:
@@ -2184,6 +2408,8 @@ def processNoDirect(cache, objectFile, compiler, cmdLine, sourceFile, environmen
     compilerResult = invokeRealCompiler(
         compiler, cmdLine, captureOutput=True, environment=environment
     )
+    if profile is not None and not profile.isCurrent():
+        return compilerResult
 
     return ensureArtifactsExist(
         cache, cachekey, Statistics.registerCacheMiss, objectFile, sourceFile, compilerResult

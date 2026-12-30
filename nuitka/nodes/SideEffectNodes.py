@@ -7,20 +7,18 @@ Sometimes, the effect of an expression needs to be had, but the value itself
 does not matter at all.
 """
 
-from .ChildrenHavingMixins import ChildrenHavingSideEffectsTupleExpressionMixin
+from .ChildrenHavingMixins import ChildrenExpressionSideEffectsMixin
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import makeStatementOnlyNodesFromExpressions
 
 
-class ExpressionSideEffects(
-    ChildrenHavingSideEffectsTupleExpressionMixin, ExpressionBase
-):
+class ExpressionSideEffects(ChildrenExpressionSideEffectsMixin, ExpressionBase):
     kind = "EXPRESSION_SIDE_EFFECTS"
 
     named_children = ("side_effects|tuple+setter", "expression|setter")
 
     def __init__(self, side_effects, expression, source_ref):
-        ChildrenHavingSideEffectsTupleExpressionMixin.__init__(
+        ChildrenExpressionSideEffectsMixin.__init__(
             self, side_effects=side_effects, expression=expression
         )
 
@@ -49,6 +47,7 @@ class ExpressionSideEffects(
                     expression = self.subnode_expression
                     expression.finalize()
 
+                    self.setChildSideEffects(tuple(new_side_effects))
                     self.setChildExpression(side_effect)
 
                     return (
@@ -57,8 +56,10 @@ class ExpressionSideEffects(
                         "Side effects caused exception raise.",
                     )
                 else:
+                    self.subnode_expression.finalize()
                     del self.parent
                     del self.subnode_side_effects
+                    del self.subnode_expression
 
                     return (
                         side_effect,
@@ -69,10 +70,21 @@ class ExpressionSideEffects(
             if side_effect.isExpressionSideEffects():
                 new_side_effects.extend(side_effect.subnode_side_effects)
 
+                inner_expression = side_effect.subnode_expression
+
+                if inner_expression.mayHaveSideEffects():
+                    new_side_effects.append(inner_expression)
+                else:
+                    inner_expression.finalize()
+
                 del side_effect.parent
                 del side_effect.subnode_side_effects
-            elif side_effect is not None and side_effect.mayHaveSideEffects():
-                new_side_effects.append(side_effect)
+                del side_effect.subnode_expression
+            elif side_effect is not None:
+                if side_effect.mayHaveSideEffects():
+                    new_side_effects.append(side_effect)
+                else:
+                    side_effect.finalize()
 
         self.setChildSideEffects(tuple(new_side_effects))
 
@@ -98,6 +110,15 @@ class ExpressionSideEffects(
             side_effect.mayRaiseException(exception_type)
             for side_effect in self.subnode_side_effects
         )
+
+    def mayRaiseExceptionBool(self, exception_type):
+        return self.subnode_expression.mayRaiseExceptionBool(exception_type)
+
+    def mayHaveSideEffectsBool(self):
+        return self.subnode_expression.mayHaveSideEffectsBool()
+
+    def extractSideEffects(self):
+        return self.subnode_side_effects + self.subnode_expression.extractSideEffects()
 
     def computeExpressionDrop(self, statement, trace_collection):
         expressions = self.subnode_side_effects + (self.subnode_expression,)

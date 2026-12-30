@@ -8,15 +8,14 @@ Here the small things that fit nowhere else and don't deserve their own module.
 """
 
 import ctypes
+import errno
 import functools
 import os
 import sys
 import time
 from contextlib import contextmanager
 
-from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
-    WindowsError,
-)
+from nuitka.__past__ import long
 
 
 def getOS():
@@ -25,8 +24,8 @@ def getOS():
     elif os.name == "posix":
         result = os.uname()[0]
 
-        # Handle msys2 posix nature still meaning it's Windows.
-        if result.startswith(("MSYS_NT-", "MINGW64_NT-")):
+        # Handle MSYS2 and Cygwin POSIX variants still meaning Windows.
+        if result.startswith(("MSYS_NT-", "MINGW64_NT-", "CYGWIN_NT-")):
             result = "Windows"
 
         # OS400 (IBM i) is effectively AIX when using the native
@@ -138,26 +137,25 @@ def getLinuxDistribution():
     return _linux_distribution_info
 
 
-def getWindowsRelease():
-    if not isWin32OrPosixWindows():
-        return None
+def _getPosixWindowsVersionInfo():
+    from .FileOperations import getFileContents
 
-    if isPosixWindows():
-        from .FileOperations import getFileContents
+    # Cygwin and MSYS2 format '/proc/version' as e.g. 'MSYS_NT-10.0-26300' and
+    # may append non-numeric suffixes such as '-WOW64' or '-ARM64' after the
+    # build number.
+    version_parts = getFileContents("/proc/version").split(" ")[0].split("-")
+    major_str, minor_str = version_parts[1].split(".")
 
-        build_number = int(
-            getFileContents("/proc/version").split(" ")[0].rsplit("-")[-1]
-        )
+    build_number = 0
+    for part in version_parts[2:]:
+        if part.isdigit():
+            build_number = int(part)
+            break
 
-        if build_number >= 21996:
-            return 11
-        elif build_number >= 10240:
-            return 10
-        elif build_number >= 9200:
-            return 8
-        else:
-            return 7
+    return int(major_str), int(minor_str), build_number
 
+
+def _getWin32WindowsVersionInfo():
     class OsVersionInfoEx(ctypes.Structure):
         _fields_ = [
             ("dwOSVersionInfoSize", ctypes.c_ulong),
@@ -184,12 +182,30 @@ def getWindowsRelease():
     if result != 0:
         raiseWindowsError("Failed to get OS version")
 
-    version = os_version_value.dwMajorVersion
+    return (
+        os_version_value.dwMajorVersion,
+        os_version_value.dwMinorVersion,
+        os_version_value.dwBuildNumber,
+    )
 
-    if os_version_value.dwBuildNumber >= 21996 and version == 10:
-        version = 11
 
-    return version
+def getWindowsRelease():
+    if isWin32Windows():
+        major, minor, build_number = _getWin32WindowsVersionInfo()
+    elif isPosixWindows():
+        major, minor, build_number = _getPosixWindowsVersionInfo()
+    else:
+        return None
+
+    if major == 10 and build_number >= 21996:
+        return 11
+    elif major == 6:
+        if minor >= 2:
+            return 8
+        elif minor == 1:
+            return 7
+
+    return major
 
 
 def getMacOSRelease():
@@ -248,8 +264,12 @@ def isWin32Windows():
     return os.name == "nt"
 
 
+def isPosix():
+    return os.name == "posix"
+
+
 def isPosixWindows():
-    """The MSYS2 variant of Python does have posix only, not Win32."""
+    """Python uses a POSIX ABI on Windows (e.g. MSYS2 POSIX or Cygwin), not Win32."""
     return os.name == "posix" and getOS() == "Windows"
 
 
@@ -284,7 +304,14 @@ def isLinuxWSL():
 
 def isMacOS():
     """The macOS platform."""
+    # TODO: On iOS (PEP 730, Python 3.13+), os.uname()[0] is also "Darwin", so
+    # this will need to exclude isIOS() once iOS support is added.
     return getOS() == "Darwin"
+
+
+def isIOS():
+    """The iOS platform."""
+    return sys.platform == "ios"
 
 
 def isCaseInsensitiveOS():
@@ -295,6 +322,10 @@ def isCaseInsensitiveOS():
 def isAIX():
     """The AIX platform."""
     return getOS() == "AIX"
+
+
+def isSunOS():
+    return getOS() == "SunOS"
 
 
 def isOS400():
@@ -407,7 +438,7 @@ def isAlpineLinux():
 
 
 def getArchitecture():
-    if getOS() == "Windows":
+    if isWin32Windows():
         if "AMD64" in sys.version:
             return "x86_64"
         elif "ARM64" in sys.version:
@@ -447,7 +478,7 @@ def getCPUCoreCount():
 
 def hasOnefileSupportedOS():
     """Is onefile supported on this OS. Please help to add more."""
-    return hasStandaloneSupportedOS()
+    return hasStandaloneSupportedOS() and not isPosixWindows()
 
 
 def hasStandaloneSupportedOS():
@@ -539,7 +570,10 @@ def decoratorRetries(
         else "Check for other processes locking the file or directory."
     )
     if extra_recommendation is not None:
-        recommendation = "%s. %s" % (extra_recommendation, recommendation)
+        recommendation = "%(extra_recommendation)s. %(recommendation)s" % {
+            "extra_recommendation": extra_recommendation,
+            "recommendation": recommendation,
+        }
 
     def inner(func):
         @functools.wraps(func)
@@ -550,34 +584,52 @@ def decoratorRetries(
                 except exception_type as e:
                     if attempt < attempts:
                         retry_info = (
-                            "\nRetrying after a delay of %d seconds." % sleep_time
+                            "\nRetrying after a delay of %(sleep_time)d seconds."
+                            % {"sleep_time": sleep_time}
                         )
                     else:
                         retry_info = ""
 
-                    if not isinstance(e, OSError):
-                        logger.warning("""\
-Failed to %s in attempt %d due to %s.
-%s%s""" % (purpose, attempt, str(e), recommendation, retry_info))
-
+                    if not isinstance(e, OSError) or not isinstance(
+                        e.errno, (int, long)
+                    ):
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d due to %(error)s.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "error": e,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
+                    elif e.errno in (errno.ETIMEDOUT, errno.EACCES):
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
                     else:
-                        if isinstance(e, OSError) and e.errno in (110, 13):
-                            logger.warning("""\
-Failed to %s in attempt %d.
-%s%s""" % (purpose, attempt, recommendation, retry_info))
-                        else:
-                            logger.warning(
-                                """\
-Failed to %s in attempt %d with error code %d.
-%s%s"""
-                                % (
-                                    purpose,
-                                    attempt,
-                                    e.errno,
-                                    recommendation,
-                                    retry_info,
-                                )
-                            )
+                        logger.warning(
+                            """\
+Failed to %(purpose)s in attempt %(attempt)d with error code %(errno)d.
+%(recommendation)s%(retry_info)s"""
+                            % {
+                                "purpose": purpose,
+                                "attempt": attempt,
+                                "errno": e.errno,
+                                "recommendation": recommendation,
+                                "retry_info": retry_info,
+                            }
+                        )
 
                     if attempt < attempts:
                         time.sleep(sleep_time)
@@ -585,12 +637,16 @@ Failed to %s in attempt %d with error code %d.
                 else:
                     if attempt != 1:
                         logger.warning(
-                            "Succeeded with %s in attempt %d." % (purpose, attempt)
+                            "Succeeded with %(purpose)s in attempt %(attempt)d."
+                            % {"purpose": purpose, "attempt": attempt}
                         )
 
                     return result
 
-            return logger.sysexit("Failed to %s, %s." % (purpose, consequence))
+            return logger.sysexit(
+                "Failed to %(purpose)s, %(consequence)s."
+                % {"purpose": purpose, "consequence": consequence}
+            )
 
         return retryingFunction
 
@@ -598,16 +654,139 @@ Failed to %s in attempt %d with error code %d.
 
 
 def raiseWindowsError(message):
-    raise WindowsError(
-        ctypes.GetLastError(),
-        "%s (%s)" % (message, ctypes.FormatError(ctypes.GetLastError())),
+    error_code = ctypes.GetLastError()
+    raise ctypes.WinError(
+        error_code,
+        "%s (%s)" % (message, ctypes.FormatError(error_code)),
     )
+
+
+def _disableWindowsCrtDialogs(kernel32):
+    # MSVC debug CRTs default _CRT_ERROR and _CRT_ASSERT to modal dialogs, and
+    # CRT abort() shows its own dialog unless _WRITE_ABORT_MSG (0x1) and
+    # _CALL_REPORTFAULT (0x2) are cleared. Configure every loaded CRT DLL.
+    GetModuleHandle = kernel32.GetModuleHandleA
+    GetModuleHandle.argtypes = (ctypes.c_char_p,)
+    GetModuleHandle.restype = ctypes.c_void_p
+
+    for crt_name in (
+        "ucrtbased.dll",
+        "ucrtbase.dll",
+        "msvcr120d.dll",
+        "msvcr120.dll",
+        "msvcr110d.dll",
+        "msvcr110.dll",
+        "msvcr100d.dll",
+        "msvcr100.dll",
+        "msvcr90d.dll",
+        "msvcr90.dll",
+    ):
+        crt_handle = GetModuleHandle(crt_name.encode("ascii"))
+        if not crt_handle:
+            continue
+
+        crt_dll = ctypes.CDLL(crt_name, handle=crt_handle)
+
+        # _CRT_ERROR = 1, _CRT_ASSERT = 2, _CRTDBG_MODE_FILE = 1,
+        # _CRTDBG_FILE_STDERR = (_HFILE)(-5).
+        _CrtSetReportFile = getattr(crt_dll, "_CrtSetReportFile", None)
+        if _CrtSetReportFile is not None:
+            _CrtSetReportFile.argtypes = (ctypes.c_int, ctypes.c_void_p)
+            _CrtSetReportFile.restype = ctypes.c_void_p
+            file_stderr = ctypes.c_void_p(-5)
+            _CrtSetReportFile(1, file_stderr)
+            _CrtSetReportFile(2, file_stderr)
+
+        _CrtSetReportMode = getattr(crt_dll, "_CrtSetReportMode", None)
+        if _CrtSetReportMode is not None:
+            _CrtSetReportMode.argtypes = (ctypes.c_int, ctypes.c_int)
+            _CrtSetReportMode.restype = ctypes.c_int
+            _CrtSetReportMode(1, 1)
+            _CrtSetReportMode(2, 1)
+
+        _set_abort_behavior = getattr(crt_dll, "_set_abort_behavior", None)
+        if _set_abort_behavior is not None:
+            _set_abort_behavior.argtypes = (ctypes.c_uint, ctypes.c_uint)
+            _set_abort_behavior.restype = ctypes.c_uint
+            _set_abort_behavior(0, 0x1 | 0x2)
+
+        # _OUT_TO_STDERR = 1 routes CRT assertion/abort messages to stderr in GUI apps.
+        _set_error_mode = getattr(crt_dll, "_set_error_mode", None)
+        if _set_error_mode is not None:
+            _set_error_mode.argtypes = (ctypes.c_int,)
+            _set_error_mode.restype = ctypes.c_int
+            _set_error_mode(1)
+
+
+def disableWindowsCrashDialogs(force):
+    """Suppress Windows crash and debug CRT modal dialogs in unattended runs.
+
+    Notes:
+        Leaves dialogs enabled when a native debugger is attached or when
+        'NUITKA_NO_CRASH_DIALOGS' is set to '0'. Otherwise activates when
+        'force' is True, 'NUITKA_NO_CRASH_DIALOGS' is set to a non-empty value,
+        or stderr is not a TTY. Empty 'NUITKA_NO_CRASH_DIALOGS' is treated the
+        same as unset because Windows environment blocks do not preserve empty
+        values across child processes.
+
+    Args:
+        force: Suppress even when stderr is a TTY (unless opted out or a
+            debugger is attached).
+
+    Returns:
+        True if suppression was activated, False otherwise.
+    """
+    if not isWin32Windows():
+        return False
+
+    env_value = os.getenv("NUITKA_NO_CRASH_DIALOGS")
+    if env_value == "0":
+        return False
+
+    if (
+        not force
+        and not env_value
+        and sys.stderr is not None
+        and not getattr(sys.stderr, "closed", False)
+        and hasattr(sys.stderr, "isatty")
+        and sys.stderr.isatty()
+    ):
+        return False
+
+    kernel32 = ctypes.WinDLL("kernel32")
+
+    IsDebuggerPresent = kernel32.IsDebuggerPresent
+    IsDebuggerPresent.argtypes = ()
+    IsDebuggerPresent.restype = ctypes.c_int
+    if IsDebuggerPresent():
+        return False
+
+    # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX.
+    # Windows child processes inherit the process error mode.
+    error_mode = 0x0001 | 0x0002 | 0x8000
+    SetErrorMode = kernel32.SetErrorMode
+    SetErrorMode.argtypes = (ctypes.c_uint,)
+    SetErrorMode.restype = ctypes.c_uint
+
+    GetErrorMode = getattr(kernel32, "GetErrorMode", None)
+    if GetErrorMode is not None:
+        GetErrorMode.argtypes = ()
+        GetErrorMode.restype = ctypes.c_uint
+        SetErrorMode(GetErrorMode() | error_mode)
+    else:
+        # Windows XP lacks GetErrorMode, so preserve existing flags via two calls.
+        previous_mode = SetErrorMode(error_mode)
+        SetErrorMode(previous_mode | error_mode)
+
+    _disableWindowsCrtDialogs(kernel32)
+
+    return True
 
 
 def getLaunchingNuitkaProcessEnvironmentValue(environment_variable_name):
     # Hack, we need this to bootstrap and it's actually living in __main__
     # module of nuitka package and renamed to where we can get at easily for
-    # other uses. pylint: disable=no-name-in-module,redefined-outer-name
+    # other uses. pylint: disable=I0021,no-name-in-module,redefined-outer-name
     from nuitka import getLaunchingNuitkaProcessEnvironmentValue
 
     return getLaunchingNuitkaProcessEnvironmentValue(environment_variable_name)

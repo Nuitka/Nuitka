@@ -41,8 +41,6 @@
 
 #include "nuitka/cpython_api_compat.h"
 
-#include <stdint.h>
-
 #ifdef Py_GIL_DISABLED
 #include <pyatomic.h>
 #endif
@@ -218,6 +216,9 @@ NUITKA_MAY_BE_UNUSED static inline managed_static_type_state *Nuitka_PyStaticTyp
 
 #if PYTHON_VERSION >= 0x3d0
 #include <internal/pycore_call.h>
+#ifdef Py_GIL_DISABLED
+#include <internal/pycore_cell.h>
+#endif
 #include <internal/pycore_critical_section.h>
 #include <internal/pycore_freelist.h>
 #include <internal/pycore_intrinsics.h>
@@ -502,6 +503,18 @@ extern PyThreadState *_PyThreadState_Current;
 
 #ifndef Py_MAX
 #define Py_MAX(x, y) (((x) > (y)) ? (x) : (y))
+#endif
+
+#ifndef Py_ALWAYS_INLINE
+#if defined(Py_DEBUG)
+#define Py_ALWAYS_INLINE
+#elif defined(__GNUC__) || defined(__clang__)
+#define Py_ALWAYS_INLINE __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define Py_ALWAYS_INLINE __forceinline
+#else
+#define Py_ALWAYS_INLINE
+#endif
 #endif
 
 #ifndef Py_SET_SIZE

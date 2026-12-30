@@ -23,44 +23,6 @@
 #include "nuitka/gc_runtime.h"
 #endif
 
-// For pre-3.13, lets allow ourselves to use them as well, these do play
-// nice with no-GIL Python.
-#if PYTHON_VERSION < 0x3d0
-#define FT_ATOMIC_LOAD_PTR(value) value
-#define FT_ATOMIC_STORE_PTR(value, new_value) value = new_value
-#define FT_ATOMIC_LOAD_SSIZE(value) value
-#define FT_ATOMIC_LOAD_SSIZE_ACQUIRE(value) value
-#define FT_ATOMIC_LOAD_SSIZE_RELAXED(value) value
-#define FT_ATOMIC_LOAD_PTR_ACQUIRE(value) value
-#define FT_ATOMIC_LOAD_UINTPTR_ACQUIRE(value) value
-#define FT_ATOMIC_LOAD_PTR_RELAXED(value) value
-#define FT_ATOMIC_LOAD_UINT8(value) value
-#define FT_ATOMIC_STORE_UINT8(value, new_value) value = new_value
-#define FT_ATOMIC_LOAD_UINT8_RELAXED(value) value
-#define FT_ATOMIC_LOAD_UINT16_RELAXED(value) value
-#define FT_ATOMIC_LOAD_UINT32_RELAXED(value) value
-#define FT_ATOMIC_LOAD_ULONG_RELAXED(value) value
-#define FT_ATOMIC_STORE_PTR_RELAXED(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_PTR_RELEASE(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_UINTPTR_RELEASE(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_SSIZE_RELAXED(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_UINT8_RELAXED(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_UINT16_RELAXED(value, new_value) value = new_value
-#define FT_ATOMIC_STORE_UINT32_RELAXED(value, new_value) value = new_value
-
-#define Py_BEGIN_CRITICAL_SECTION(mut) {
-#define Py_BEGIN_CRITICAL_SECTION2(m1, m2) {
-#define Py_BEGIN_CRITICAL_SECTION_MUT(mut) {
-#define Py_BEGIN_CRITICAL_SECTION2_MUT(m1, m2) {
-#define Py_END_CRITICAL_SECTION() }
-
-#define Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST(original) {
-#define Py_END_CRITICAL_SECTION_SEQUENCE_FAST() }
-#define _Py_CRITICAL_SECTION_ASSERT_MUTEX_LOCKED(mutex)
-#define _Py_CRITICAL_SECTION_ASSERT_OBJECT_LOCKED(op)
-
-#endif
-
 // '_PyObject_IsUniquelyReferenced' was only added in Python 3.13.4.
 #if PYTHON_VERSION < 0x3d4
 static inline int Nuitka_PyObject_IsUniquelyReferenced(PyObject *ob) {
@@ -296,7 +258,7 @@ static inline void Nuitka_GC_UnTrack(void *raw_op) {
 // Before Python 3.8, symbols referenced by _PyObject_GC_TRACK were not exported
 // from the Windows Python DLL, and CPython 3.7.0 / 3.7.3->3.7.4 changed ABI on
 // Linux as well, requiring the exported C-API functions instead.
-#elif (defined(_WIN32) || defined(__MSYS__)) && PYTHON_VERSION < 0x380
+#elif (defined(_WIN32) || defined(__MSYS__) || defined(__CYGWIN__)) && PYTHON_VERSION < 0x380
 #define Nuitka_GC_Track PyObject_GC_Track
 #define Nuitka_GC_UnTrack PyObject_GC_UnTrack
 #undef _PyObject_GC_TRACK
@@ -345,6 +307,8 @@ NUITKA_MAY_BE_UNUSED static inline int Nuitka_PyObject_GC_IsTracked(PyObject *ob
 // The full API is available for Python 3.5 only
 #if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
 extern void *(*python_obj_malloc)(void *ctx, size_t size);
+extern void *(*python_obj_realloc)(void *ctx, void *ptr, size_t new_size);
+extern void (*python_obj_free)(void *ctx, void *ptr);
 extern void *(*python_mem_malloc)(void *ctx, size_t size);
 extern void *(*python_mem_calloc)(void *ctx, size_t nelem, size_t elsize);
 #ifndef Py_GIL_DISABLED
@@ -354,11 +318,21 @@ extern void (*python_mem_free)(void *ctx, void *ptr);
 
 extern void initNuitkaAllocators(void);
 
-// Our version of "PyObject_Malloc". The default allocator does not use a
-// context, and hook allocators are routed through "PyObject_Malloc" instead.
+// The default allocators do not use a context; hook allocators are routed
+// through CPython's public allocator API instead.
 NUITKA_MAY_BE_UNUSED static void *NuitkaObject_Malloc(size_t size) {
     assert(python_obj_malloc != NULL);
     return python_obj_malloc(NULL, size);
+}
+
+NUITKA_MAY_BE_UNUSED static void *NuitkaObject_Realloc(void *ptr, size_t new_size) {
+    assert(python_obj_realloc != NULL);
+    return python_obj_realloc(NULL, ptr, new_size);
+}
+
+NUITKA_MAY_BE_UNUSED static void NuitkaObject_Free(void *ptr) {
+    assert(python_obj_free != NULL);
+    python_obj_free(NULL, ptr);
 }
 
 NUITKA_MAY_BE_UNUSED static void *NuitkaMem_Malloc(size_t size) {
@@ -384,23 +358,47 @@ NUITKA_MAY_BE_UNUSED static void NuitkaMem_Free(void *ptr) {
 }
 
 #else
-#define NuitkaObject_Malloc(size) PyObject_MALLOC(size)
-#define NuitkaMem_Calloc(elem, elsize) PyMem_Calloc(elem, elsize)
 #if defined(_WIN32)
 // On Windows, mixing different runtime DLLs can cause issues at
 // release, so we need to go through the API to get the proper
 // DLL runtime.
+#define NuitkaObject_Malloc(size) PyObject_Malloc(size)
+#define NuitkaObject_Realloc(ptr, new_size) PyObject_Realloc(ptr, new_size)
+#define NuitkaObject_Free(ptr) PyObject_Free(ptr)
 #define NuitkaMem_Malloc(size) PyMem_Malloc(size)
 #ifndef Py_GIL_DISABLED
 #define NuitkaMem_Realloc(ptr, new_size) PyMem_Realloc(ptr, new_size)
 #endif
 #define NuitkaMem_Free(ptr) PyMem_Free(ptr)
 #else
+#define NuitkaObject_Malloc(size) PyObject_MALLOC(size)
+#define NuitkaObject_Realloc(ptr, new_size) PyObject_REALLOC(ptr, new_size)
+#define NuitkaObject_Free(ptr) PyObject_FREE(ptr)
 #define NuitkaMem_Malloc(size) PyMem_MALLOC(size)
 #ifndef Py_GIL_DISABLED
 #define NuitkaMem_Realloc(ptr, new_size) PyMem_REALLOC(ptr, new_size)
 #endif
 #define NuitkaMem_Free(ptr) PyMem_FREE(ptr)
+#endif
+
+#if PYTHON_VERSION >= 0x350
+#define NuitkaMem_Calloc(nelem, elsize) PyMem_Calloc(nelem, elsize)
+#else
+// PyMem_Calloc was only added in Python 3.5.
+NUITKA_MAY_BE_UNUSED static void *NuitkaMem_Calloc(size_t nelem, size_t elsize) {
+    if (elsize != 0 && unlikely(nelem > ((size_t)-1) / elsize)) {
+        return NULL;
+    }
+
+    size_t total_size = nelem * elsize;
+    void *result = NuitkaMem_Malloc(total_size);
+
+    if (likely(result != NULL) && total_size > 0) {
+        memset(result, 0, total_size);
+    }
+
+    return result;
+}
 #endif
 #endif
 
@@ -615,13 +613,13 @@ static inline Py_ssize_t Nuitka_shared_keys_usable_size(PyDictKeysObject *keys) 
 
 // Initialize managed dict inline values for Python 3.11/3.12.
 // This follows CPython's init_inline_values() from Objects/dictobject.c.
-static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeObject *tp) {
+static inline void Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeObject *tp) {
     if (tp->tp_dictoffset == 0) {
-        return 0;
+        return;
     }
 
     if (!Nuitka_PyType_HasFeature(tp, Py_TPFLAGS_MANAGED_DICT)) {
-        return 0;
+        return;
     }
 
     // GCC 11+ can still emit a false-positive "-Warray-bounds" for the
@@ -648,9 +646,7 @@ static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeOb
     size_t prefix_size = _Py_SIZE_ROUND_UP(size + 2, sizeof(PyObject *));
     size_t n = prefix_size + values_size;
     uint8_t *mem = (uint8_t *)NuitkaMem_Malloc(n);
-    if (mem == NULL) {
-        return -1;
-    }
+    assert(mem != NULL);
 
     assert(prefix_size % sizeof(PyObject *) == 0);
     mem[prefix_size - 1] = (uint8_t)prefix_size;
@@ -671,8 +667,6 @@ static inline int Nuitka_PyObject_InitInlineValuesLegacy(PyObject *obj, PyTypeOb
     // Python 3.11: direct pointer
     *_PyObject_ValuesPointer(obj) = values;
 #endif
-
-    return 0;
 }
 
 #endif

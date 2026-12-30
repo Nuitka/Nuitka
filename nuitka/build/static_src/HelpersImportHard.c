@@ -80,6 +80,7 @@ PyObject *IMPORT_HARD__IO(void) {
     return module_import_hard__io;
 }
 
+#if PYTHON_VERSION >= 0x300
 PyObject *IMPORT_HARD_BUILTINS(void) {
     static PyObject *module_import_hard_builtins = NULL;
 
@@ -96,6 +97,7 @@ PyObject *IMPORT_HARD_BUILTINS(void) {
 
     return module_import_hard_builtins;
 }
+#endif
 
 PyObject *IMPORT_HARD_CTYPES(void) {
     static PyObject *module_import_hard_ctypes = NULL;
@@ -114,6 +116,7 @@ PyObject *IMPORT_HARD_CTYPES(void) {
     return module_import_hard_ctypes;
 }
 
+#if PYTHON_VERSION >= 0x370
 PyObject *IMPORT_HARD_CTYPES___AIX(void) {
     static PyObject *module_import_hard_ctypes___aix = NULL;
 
@@ -130,6 +133,7 @@ PyObject *IMPORT_HARD_CTYPES___AIX(void) {
 
     return module_import_hard_ctypes___aix;
 }
+#endif
 
 PyObject *IMPORT_HARD_CTYPES___ENDIAN(void) {
     static PyObject *module_import_hard_ctypes___endian = NULL;
@@ -237,6 +241,7 @@ PyObject *IMPORT_HARD_IMP(void) {
 }
 #endif
 
+#if PYTHON_VERSION >= 0x270
 PyObject *IMPORT_HARD_IMPORTLIB(void) {
     static PyObject *module_import_hard_importlib = NULL;
 
@@ -253,6 +258,7 @@ PyObject *IMPORT_HARD_IMPORTLIB(void) {
 
     return module_import_hard_importlib;
 }
+#endif
 
 #if PYTHON_VERSION >= 0x380
 PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void) {
@@ -289,6 +295,25 @@ PyObject *IMPORT_HARD_IMPORTLIB__RESOURCES(void) {
     }
 
     return module_import_hard_importlib__resources;
+}
+#endif
+
+#if PYTHON_VERSION >= 0x300
+PyObject *IMPORT_HARD_IMPORTLIB__UTIL(void) {
+    static PyObject *module_import_hard_importlib__util = NULL;
+
+    if (module_import_hard_importlib__util == NULL) {
+        module_import_hard_importlib__util = PyImport_ImportModule("importlib.util");
+
+        if (unlikely(module_import_hard_importlib__util == NULL)) {
+#ifndef __NUITKA_NO_ASSERT__
+            PyErr_PrintEx(0);
+#endif
+            NUITKA_ERROR_EXIT("Unexpected failure of hard import of 'importlib.util'");
+        }
+    }
+
+    return module_import_hard_importlib__util;
 }
 #endif
 
@@ -507,6 +532,7 @@ PyObject *IMPORT_HARD_SYS(void) {
     return module_import_hard_sys;
 }
 
+#if PYTHON_VERSION >= 0x270
 PyObject *IMPORT_HARD_SYSCONFIG(void) {
     static PyObject *module_import_hard_sysconfig = NULL;
 
@@ -523,6 +549,7 @@ PyObject *IMPORT_HARD_SYSCONFIG(void) {
 
     return module_import_hard_sysconfig;
 }
+#endif
 
 PyObject *IMPORT_HARD_TENSORFLOW(void) {
     static PyObject *module_import_hard_tensorflow = NULL;

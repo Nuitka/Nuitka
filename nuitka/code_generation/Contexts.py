@@ -42,6 +42,7 @@ class TempMixin(object):
 
         self.keeper_variable_count = 0
         self.exception_keepers = (None, None)
+        self.exception_keeper_exit_targets = ()
 
         self.preserver_variable_declaration = {}
 
@@ -200,6 +201,14 @@ class TempMixin(object):
         result = self.exception_keepers
         self.exception_keepers = tuple(keeper_vars)
         assert len(self.exception_keepers) == 2
+        return result
+
+    def getExceptionKeeperExitTargets(self):
+        return self.exception_keeper_exit_targets
+
+    def setExceptionKeeperExitTargets(self, targets):
+        result = self.exception_keeper_exit_targets
+        self.exception_keeper_exit_targets = targets
         return result
 
     def addExceptionPreserverVariables(self, preserver_id):
@@ -463,6 +472,10 @@ class PythonContextBase(getMetaClassBase("Context", require_slots=True)):
         pass
 
     @abstractmethod
+    def getHelperCode(self, key):
+        pass
+
+    @abstractmethod
     def addDeclaration(self, key, code):
         pass
 
@@ -554,6 +567,14 @@ class PythonContextBase(getMetaClassBase("Context", require_slots=True)):
         pass
 
     @abstractmethod
+    def getExceptionKeeperExitTargets(self):
+        pass
+
+    @abstractmethod
+    def setExceptionKeeperExitTargets(self, targets):
+        pass
+
+    @abstractmethod
     def addExceptionPreserverVariables(self, count):
         pass
 
@@ -631,6 +652,9 @@ class PythonChildContextBase(PythonContextBase):
 
     def hasHelperCode(self, key):
         return self.parent.hasHelperCode(key)
+
+    def getHelperCode(self, key):
+        return self.parent.getHelperCode(key)
 
     def addDeclaration(self, key, code):
         self.parent.addDeclaration(key, code)
@@ -862,6 +886,7 @@ class PythonModuleContext(
         "false_target",
         "keeper_variable_count",
         "exception_keepers",
+        "exception_keeper_exit_targets",
         "preserver_variable_declaration",
         "cleanup_names",
         "borrowed_value_scopes",
@@ -982,9 +1007,6 @@ class PythonModuleContext(
     def getDataFilename(self):
         return self.data_filename
 
-    def setFrameGuardMode(self, guard_mode):
-        assert guard_mode == "once"
-
     def addHelperCode(self, key, code):
         assert key not in self.helper_codes, key
 
@@ -992,6 +1014,9 @@ class PythonModuleContext(
 
     def hasHelperCode(self, key):
         return key in self.helper_codes
+
+    def getHelperCode(self, key):
+        return self.helper_codes[key]
 
     def getHelperCodes(self):
         return self.helper_codes
@@ -1089,6 +1114,7 @@ class PythonFunctionContext(
         "false_target",
         "keeper_variable_count",
         "exception_keepers",
+        "exception_keeper_exit_targets",
         "preserver_variable_declaration",
         "cleanup_names",
         "borrowed_value_scopes",
@@ -1400,6 +1426,12 @@ class PythonFunctionOutlineContext(
 
     def setExceptionKeeperVariables(self, keeper_vars):
         return self.parent.setExceptionKeeperVariables(keeper_vars)
+
+    def getExceptionKeeperExitTargets(self):
+        return self.parent.getExceptionKeeperExitTargets()
+
+    def setExceptionKeeperExitTargets(self, targets):
+        return self.parent.setExceptionKeeperExitTargets(targets)
 
     def setVariableType(self, variable, variable_declaration):
         self.parent.setVariableType(variable, variable_declaration)

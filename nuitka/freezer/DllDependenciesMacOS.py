@@ -10,6 +10,7 @@ import sys
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.Errors import NuitkaForbiddenDLLEncounter
+from nuitka.options.Options import shallMakeDll
 from nuitka.plugins.Hooks import isAcceptableMissingDLL
 from nuitka.PythonFlavors import (
     getHomebrewInstallPath,
@@ -28,10 +29,13 @@ from nuitka.Tracing import inclusion_logger
 from nuitka.utils.FileOperations import (
     areSamePaths,
     changeFilenameExtension,
+    getFilenameNextTo,
     getNormalizedPath,
+    getNormalizedPathJoin,
     getReportPath,
     getSubDirectoriesWithDlls,
     isFilenameBelowPath,
+    relpath,
 )
 from nuitka.utils.Importing import getExtensionModuleSuffixes
 from nuitka.utils.Json import loadJsonFromFilename
@@ -302,9 +306,9 @@ def _getNonVersionedDllFilenames(dll_filename, package_name):
         package_prefix = package_name.asString() + "."
 
         if os.path.basename(dll_filename).startswith(package_prefix):
-            dll_filename = os.path.join(
-                os.path.dirname(dll_filename),
-                os.path.basename(dll_filename)[len(package_prefix) :],
+            dll_filename = getFilenameNextTo(
+                path=dll_filename,
+                filename=os.path.basename(dll_filename)[len(package_prefix) :],
             )
 
             for filename in _getNonVersionedDllFilenames2(dll_filename):
@@ -391,8 +395,8 @@ def _resolveBinaryPathDLLsMacOS(
             parts = os.path.basename(resolved_path).split(".")
 
             if parts[0] == package_name.asString():
-                resolved_path = os.path.join(
-                    os.path.dirname(resolved_path), ".".join(parts[1:])
+                resolved_path = getFilenameNextTo(
+                    path=resolved_path, filename=".".join(parts[1:])
                 )
 
         # Some extension modules seem to reference themselves by a different
@@ -578,12 +582,26 @@ def _getStandaloneEntryPointDistPathMacOS(
     return None
 
 
+def _getBinaryDependencyPathMacOS(dist_dir, binary_filename, dist_path):
+    if shallMakeDll():
+        # In DLL mode, the loading host is not the distribution's main
+        # executable, so '@executable_path' does not point into the
+        # distribution directory.
+        return "@loader_path/" + relpath(
+            getNormalizedPathJoin(dist_dir, dist_path),
+            start=os.path.dirname(binary_filename),
+        )
+
+    return "@executable_path/" + dist_path
+
+
 def fixupBinaryDLLPathsMacOS(
     binary_filename,
     package_name,
     original_location,
     standalone_entry_points,
     removed_dll_paths,
+    dist_dir,
 ):
     """For macOS, the binary needs to be told to use relative DLL paths"""
     if areSamePaths(binary_filename, original_location):
@@ -641,7 +659,16 @@ Error, problem with dependency scan of '%s' with '%s' please report the bug."""
 
                 continue
 
-            mapping.append((rpath_filename, "@executable_path/" + dist_path))
+            mapping.append(
+                (
+                    rpath_filename,
+                    _getBinaryDependencyPathMacOS(
+                        dist_dir=dist_dir,
+                        binary_filename=binary_filename,
+                        dist_path=dist_path,
+                    ),
+                )
+            )
 
         if mapping or had_self:
             callInstallNameTool(

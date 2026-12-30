@@ -6,7 +6,9 @@
 See AttributeNodes otherwise.
 """
 
-from .ChildrenHavingMixins import ChildHavingExpressionMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionAttributeLookupFixedBaseMixin,
+)
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import ExpressionAttributeLookupBase
 
@@ -27,6 +29,11 @@ class ExpressionAttributeLookup(ExpressionAttributeLookupBase):
             lookup_node=self,
             attribute_name=self.attribute_name,
             trace_collection=trace_collection,
+        )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_expression.mayRaiseExceptionAttributeLookup(
+            exception_type=BaseException, attribute_name=self.attribute_name
         )
 
     def mayRaiseException(self, exception_type):
@@ -61,8 +68,15 @@ class ExpressionAttributeLookupSpecial(ExpressionAttributeLookup):
             trace_collection=trace_collection,
         )
 
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_expression.mayRaiseExceptionAttributeLookupSpecial(
+            exception_type=BaseException, attribute_name=self.attribute_name
+        )
 
-class ExpressionAttributeLookupFixedBase(ChildHavingExpressionMixin, ExpressionBase):
+
+class ExpressionAttributeLookupFixedBase(
+    ChildrenExpressionAttributeLookupFixedBaseMixin, ExpressionBase
+):
     """Base class for fixed-name attribute lookups ('expression.attribute_name')."""
 
     attribute_name = None
@@ -70,7 +84,9 @@ class ExpressionAttributeLookupFixedBase(ChildHavingExpressionMixin, ExpressionB
     named_children = ("expression",)
 
     def __init__(self, expression, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionAttributeLookupFixedBaseMixin.__init__(
+            self, expression=expression
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -86,6 +102,11 @@ class ExpressionAttributeLookupFixedBase(ChildHavingExpressionMixin, ExpressionB
             lookup_node=self,
             attribute_name=self.attribute_name,
             trace_collection=trace_collection,
+        )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_expression.mayRaiseExceptionAttributeLookup(
+            exception_type=BaseException, attribute_name=self.attribute_name
         )
 
     def mayRaiseException(self, exception_type):

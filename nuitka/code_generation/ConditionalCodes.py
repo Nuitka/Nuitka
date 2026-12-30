@@ -9,6 +9,7 @@ Branches, conditions, truth checks.
 from .CodeHelpers import (
     decideConversionCheckNeeded,
     generateExpressionCode,
+    getBoolTypeName,
     promoteBorrowedValuesForExpressionWrites,
 )
 from .Emission import SourceCodeCollector
@@ -21,10 +22,9 @@ from .LabelCodes import getBranchingCode, getGotoCode, getLabelCode
 
 
 def generateConditionCode(condition, emit, context):
-    if condition.mayRaiseExceptionBool(BaseException):
-        compare_name = context.allocateTempName("condition_result", "nuitka_bool")
-    else:
-        compare_name = context.allocateTempName("condition_result", "bool")
+    compare_name = context.allocateTempName(
+        "condition_result", getBoolTypeName(condition)
+    )
 
     generateExpressionCode(
         to_name=compare_name, expression=condition, emit=emit, context=context
@@ -57,12 +57,17 @@ def generateConditionalAndOrCode(to_name, expression, emit, context):
     old_true_target = context.getTrueBranchTarget()
     old_false_target = context.getFalseBranchTarget()
 
+    left_value = expression.subnode_left
+    result_is_void = to_name.c_type == "nuitka_void"
+
+    left_c_type = getBoolTypeName(left_value) if result_is_void else to_name.c_type
+
     truth_name = context.allocateTempName(prefix + "left_truth", "int")
 
-    left_name = context.allocateTempName(prefix + "left_value", to_name.c_type)
+    left_name = context.allocateTempName(prefix + "left_value", left_c_type)
     right_name = context.allocateTempName(prefix + "right_value", to_name.c_type)
 
-    left_value = expression.subnode_left
+    right_name.maybe_unused = result_is_void
 
     generateExpressionCode(
         to_name=left_name, expression=left_value, emit=emit, context=context
@@ -83,7 +88,9 @@ def generateConditionalAndOrCode(to_name, expression, emit, context):
         emit=emit,
     )
 
-    needs_check = left_value.mayRaiseExceptionBool(BaseException)
+    needs_check = left_name.c_type == "PyObject *" and left_value.mayRaiseExceptionBool(
+        BaseException
+    )
 
     if needs_check:
         getErrorExitBoolCode(

@@ -20,9 +20,11 @@ asked questions regarding that, and to provide some insight on how to do it prop
   Make sure to read the information on further down this page but also have a look at our
   [pull request template](https://github.com/Nuitka/Nuitka/blob/develop/.github/PULL_REQUEST_TEMPLATE.md).
 
-  **AI assistants must complete the entire `AI Generated Code Policy` checklist** - confirm
-  detection, provide the prompts used, state that the code was manually verified, and include test
-  evidence. PRs missing this section will not be accepted.
+  **AI assistants must include the complete AI Generated Code Policy checklist.** Disclose AI use,
+  the model and provider when known, the prompts with sensitive details redacted, and actual test
+  evidence. Leave Issue First and Verification unchecked until the submitter confirms each claim.
+  Automated checks and AI review do not establish human verification. Flag missing evidence in the
+  draft. PRs missing this section will not be accepted.
 
 ## Getting Started
 

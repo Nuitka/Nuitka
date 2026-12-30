@@ -6,33 +6,48 @@
 One for each type of call."""
 
 from nuitka.nodes.AttributeNodes import makeExpressionAttributeLookup
-from nuitka.nodes.BuiltinDictNodes import ExpressionBuiltinDict
 from nuitka.nodes.BuiltinIteratorNodes import (
     ExpressionBuiltinIter1,
     ExpressionIsIterable,
 )
+from nuitka.nodes.BuiltinLenNodes import ExpressionBuiltinLen
 from nuitka.nodes.BuiltinNextNodes import ExpressionBuiltinNext1
 from nuitka.nodes.BuiltinRefNodes import (
     ExpressionBuiltinAnonymousRef,
+    ExpressionBuiltinExceptionRef,
     makeExpressionBuiltinTypeRef,
 )
-from nuitka.nodes.BuiltinTypeNodes import ExpressionBuiltinTuple
+from nuitka.nodes.BuiltinTypeNodes import (
+    ExpressionBuiltinSet,
+    ExpressionBuiltinTuple,
+)
 from nuitka.nodes.CallNodes import makeExpressionCall
 from nuitka.nodes.ComparisonNodes import (
+    ExpressionComparisonExceptionMatch,
+    ExpressionComparisonGt,
     ExpressionComparisonIn,
     ExpressionComparisonIsNot,
 )
-from nuitka.nodes.ConditionalNodes import makeStatementConditional
+from nuitka.nodes.ConditionalNodes import (
+    ExpressionConditional,
+    makeStatementConditional,
+)
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTuple
 from nuitka.nodes.DictionaryNodes import (
+    ExpressionDictCheckBuiltinIteration,
     ExpressionDictOperationIteritems,
+    ExpressionDictSubclassCopy,
+    ExpressionMappingKeysIterator,
+    ExpressionMappingKeysIteratorSince315,
     StatementDictOperationSet,
     StatementDictOperationSetKeyValue,
 )
 from nuitka.nodes.ExceptionNodes import (
-    ExpressionBuiltinMakeException,
+    ExpressionCaughtExceptionTypeRef,
     StatementRaiseException,
+    StatementReraiseExceptionImplicit,
+    makeExpressionBuiltinMakeException,
 )
 from nuitka.nodes.FunctionAttributeNodes import ExpressionFunctionErrorStr
 from nuitka.nodes.FunctionNodes import (
@@ -41,8 +56,10 @@ from nuitka.nodes.FunctionNodes import (
     makeExpressionFunctionCreation,
 )
 from nuitka.nodes.LoopNodes import StatementLoop, StatementLoopBreak
+from nuitka.nodes.NodeMakingHelpers import makeVariableRefNode
 from nuitka.nodes.OperatorNodes import makeBinaryOperationNode
 from nuitka.nodes.ReturnNodes import StatementReturn
+from nuitka.nodes.StatementNodes import StatementExpressionOnly
 from nuitka.nodes.SubscriptNodes import (
     ExpressionSubscriptLookup,
     StatementAssignmentSubscript,
@@ -50,6 +67,7 @@ from nuitka.nodes.SubscriptNodes import (
 from nuitka.nodes.TypeNodes import (
     ExpressionBuiltinIsinstance,
     ExpressionBuiltinType1,
+    makeExpressionTypeCheckMapping,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableRefNodes import (
@@ -62,6 +80,7 @@ from nuitka.PythonVersions import (
     python_version,
 )
 from nuitka.specs.ParameterSpecs import ParameterSpec
+from nuitka.States import states
 
 from .InternalModule import (
     internal_source_ref,
@@ -71,7 +90,7 @@ from .InternalModule import (
 from .ReformulationTryExceptStatements import makeTryExceptSingleHandlerNode
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .TreeHelpers import (
-    makeCallNode,
+    makeStatementsSequence,
     makeStatementsSequenceFromStatement,
     makeStatementsSequenceFromStatements,
 )
@@ -355,7 +374,7 @@ def makeStarListArgumentErrorRaise(
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(
@@ -455,7 +474,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
 
         error_arg = _makeNameAttributeLookup(
             ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
+                value=makeVariableRefNode(
                     variable=star_dict_variable, source_ref=internal_source_ref
                 ),
                 source_ref=internal_source_ref,
@@ -487,7 +506,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
                 ),
                 _makeNameAttributeLookup(
                     ExpressionBuiltinType1(
-                        value=ExpressionVariableRef(
+                        value=makeVariableRefNode(
                             variable=star_dict_variable,
                             source_ref=internal_source_ref,
                         ),
@@ -499,7 +518,7 @@ def _makeRaiseExceptionMustBeMapping(called_variable, star_dict_variable):
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(
@@ -546,6 +565,91 @@ def _makeIteratingLoopStatement(tmp_iter_variable, tmp_item_variable, statements
     return StatementLoop(loop_body=loop_body, source_ref=internal_source_ref)
 
 
+def _makeDictCopy(variable):
+    return ExpressionDictSubclassCopy(
+        value=makeVariableRefNode(variable=variable, source_ref=internal_source_ref),
+        source_ref=internal_source_ref,
+    )
+
+
+def _makeMappingKeysIteration(
+    called_variable, star_dict_variable, tmp_iter_variable, tmp_key_variable, statements
+):
+    # Since Python 3.15 only a missing 'keys' attribute is translated into a
+    # non-mapping error; exceptions from invoking the method or reading values
+    # are propagated unchanged.
+    iteration_statements = []
+
+    if python_version >= 0x3F0:
+        iteration_statements.append(
+            makeTryExceptSingleHandlerNode(
+                tried=makeStatementAssignmentVariable(
+                    variable=tmp_iter_variable,
+                    source=_makeNameAttributeLookup(
+                        makeVariableRefNode(
+                            variable=star_dict_variable, source_ref=internal_source_ref
+                        ),
+                        attribute_name="keys",
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                exception_name="AttributeError",
+                handler_body=_makeRaiseExceptionMustBeMapping(
+                    called_variable=called_variable,
+                    star_dict_variable=star_dict_variable,
+                ),
+                source_ref=internal_source_ref,
+            )
+        )
+        keys_iterator = ExpressionMappingKeysIteratorSince315(
+            mapping=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
+            ),
+            keys_method=ExpressionTempVariableRef(
+                variable=tmp_iter_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        )
+    else:
+        keys_iterator = ExpressionMappingKeysIterator(
+            mapping=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        )
+
+    iteration_statements.append(
+        makeStatementAssignmentVariable(
+            variable=tmp_iter_variable,
+            source=keys_iterator,
+            source_ref=internal_source_ref,
+        )
+    )
+    iteration_statements.append(
+        _makeIteratingLoopStatement(
+            tmp_iter_variable=tmp_iter_variable,
+            tmp_item_variable=tmp_key_variable,
+            statements=statements,
+        )
+    )
+
+    tried = makeStatementsSequence(
+        statements=iteration_statements, source_ref=internal_source_ref
+    )
+
+    if python_version < 0x3F0:
+        tried = makeTryExceptSingleHandlerNode(
+            tried=tried,
+            exception_name="AttributeError",
+            handler_body=_makeRaiseExceptionMustBeMapping(
+                called_variable=called_variable, star_dict_variable=star_dict_variable
+            ),
+            source_ref=internal_source_ref,
+        )
+
+    return tried
+
+
 def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_variable):
     temp_scope = result.allocateTempScope("mapping")
 
@@ -554,9 +658,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
     tmp_iter_variable = result.allocateTempVariable(
         temp_scope, "iter", temp_type="object"
-    )
-    tmp_keys_variable = result.allocateTempVariable(
-        temp_scope, "keys", temp_type="object"
     )
     tmp_key_variable = result.allocateTempVariable(
         temp_scope, "key", temp_type="object"
@@ -571,7 +672,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
                     left=ExpressionTempVariableRef(
                         variable=tmp_key_variable, source_ref=internal_source_ref
                     ),
-                    right=ExpressionVariableRef(
+                    right=makeVariableRefNode(
                         variable=tmp_dict_variable, source_ref=internal_source_ref
                     ),
                     source_ref=internal_source_ref,
@@ -593,7 +694,7 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
                 variable=tmp_key_variable, source_ref=internal_source_ref
             ),
             value=ExpressionSubscriptLookup(
-                expression=ExpressionVariableRef(
+                expression=makeVariableRefNode(
                     variable=star_dict_variable, source_ref=internal_source_ref
                 ),
                 subscript=ExpressionTempVariableRef(
@@ -606,36 +707,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
     )
 
     mapping_case = makeStatementsSequenceFromStatements(
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementAssignmentVariable(
-                variable=tmp_keys_variable,
-                source=makeCallNode(
-                    _makeNameAttributeLookup(
-                        ExpressionVariableRef(
-                            variable=star_dict_variable, source_ref=internal_source_ref
-                        ),
-                        attribute_name="keys",
-                    ),
-                    internal_source_ref,
-                ),
-                source_ref=internal_source_ref,
-            ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=star_dict_variable
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
-            variable=tmp_iter_variable,
-            source=ExpressionBuiltinIter1(
-                value=ExpressionTempVariableRef(
-                    variable=tmp_keys_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
         makeStatementAssignmentVariable(
             variable=tmp_dict_variable,
             source=makeConstantRefNode(
@@ -643,9 +714,11 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
             ),
             source_ref=internal_source_ref,
         ),
-        _makeIteratingLoopStatement(
+        _makeMappingKeysIteration(
+            called_variable=called_variable,
+            star_dict_variable=star_dict_variable,
             tmp_iter_variable=tmp_iter_variable,
-            tmp_item_variable=tmp_key_variable,
+            tmp_key_variable=tmp_key_variable,
             statements=loop_body,
         ),
         makeStatementAssignmentVariable(
@@ -657,21 +730,47 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         ),
     )
 
-    tried = makeStatementConditional(
-        condition=ExpressionComparisonIsNot(
-            left=ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
+    if states.has_guaranteed_runtime_gil:
+        # With the GIL, exact dictionaries need not be copied.
+        dict_source = ExpressionConditional(
+            condition=ExpressionComparisonIsNot(
+                left=ExpressionBuiltinType1(
+                    value=makeVariableRefNode(
+                        variable=star_dict_variable, source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                right=makeExpressionBuiltinTypeRef(
+                    builtin_name="dict", source_ref=internal_source_ref
                 ),
                 source_ref=internal_source_ref,
             ),
-            right=makeExpressionBuiltinTypeRef(
-                builtin_name="dict", source_ref=internal_source_ref
+            expression_yes=_makeDictCopy(star_dict_variable),
+            expression_no=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        )
+    else:
+        # Without the GIL, a dictionary of the caller can be modified by other
+        # threads while the called function iterates it.
+        dict_source = _makeDictCopy(star_dict_variable)
+
+    dict_case = makeStatementAssignmentVariable(
+        variable=star_dict_variable,
+        source=dict_source,
+        source_ref=internal_source_ref,
+    )
+
+    tried = makeStatementConditional(
+        condition=ExpressionDictCheckBuiltinIteration(
+            value=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
-        yes_branch=mapping_case,
-        no_branch=None,
+        yes_branch=dict_case,
+        no_branch=mapping_case,
         source_ref=internal_source_ref,
     )
 
@@ -681,7 +780,6 @@ def _makeStarDictArgumentToDictStatement(result, called_variable, star_dict_vari
         variables=(
             tmp_dict_variable,
             tmp_iter_variable,
-            tmp_keys_variable,
             tmp_key_variable,
         ),
         source_ref=internal_source_ref,
@@ -726,7 +824,7 @@ def _makeRaiseNoStringItem(called_variable):
         )
 
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(raise_arg,),
             for_raise=False,
@@ -741,7 +839,7 @@ def _makeRaiseNoStringItem(called_variable):
 
 def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeBinaryOperationNode(
@@ -794,6 +892,12 @@ def _makeRaiseDuplicationItem(called_variable, tmp_key_variable):
     )
 
 
+def _makeStarDictItemsSource(star_dict_variable):
+    # A dictionary of the caller can be modified by another thread while its
+    # items are merged, which CPython does with the dictionary locked.
+    return _makeDictCopy(star_dict_variable)
+
+
 def _makeStarDictArgumentMergeToKwStatement(
     result, called_variable, kw_variable, star_dict_variable
 ):
@@ -802,86 +906,51 @@ def _makeStarDictArgumentMergeToKwStatement(
     tmp_iter_variable = result.allocateTempVariable(
         temp_scope, "iter", temp_type="object"
     )
-    tmp_keys_variable = result.allocateTempVariable(
-        temp_scope, "keys", temp_type="object"
-    )
     tmp_key_variable = result.allocateTempVariable(
         temp_scope, "key_xxx", temp_type="object"
     )
 
-    tmp_variables = [tmp_iter_variable, tmp_keys_variable, tmp_key_variable]
-    mapping_loop_body = (
-        makeStatementConditional(
-            condition=ExpressionComparisonIn(
-                left=ExpressionTempVariableRef(
-                    variable=tmp_key_variable, source_ref=internal_source_ref
+    tmp_variables = [tmp_iter_variable, tmp_key_variable]
+    mapping_case = _makeMappingKeysIteration(
+        called_variable=called_variable,
+        star_dict_variable=star_dict_variable,
+        tmp_iter_variable=tmp_iter_variable,
+        tmp_key_variable=tmp_key_variable,
+        statements=(
+            makeStatementConditional(
+                condition=ExpressionComparisonIn(
+                    left=ExpressionTempVariableRef(
+                        variable=tmp_key_variable, source_ref=internal_source_ref
+                    ),
+                    right=ExpressionVariableRef(
+                        variable=kw_variable, source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
                 ),
-                right=ExpressionVariableRef(
-                    variable=kw_variable, source_ref=internal_source_ref
+                yes_branch=_makeRaiseDuplicationItem(
+                    called_variable=called_variable, tmp_key_variable=tmp_key_variable
                 ),
+                no_branch=None,
                 source_ref=internal_source_ref,
             ),
-            yes_branch=_makeRaiseDuplicationItem(
-                called_variable=called_variable, tmp_key_variable=tmp_key_variable
-            ),
-            no_branch=None,
-            source_ref=internal_source_ref,
-        ),
-        StatementAssignmentSubscript(
-            subscribed=ExpressionVariableRef(
-                variable=kw_variable, source_ref=internal_source_ref
-            ),
-            subscript=ExpressionTempVariableRef(
-                variable=tmp_key_variable, source_ref=internal_source_ref
-            ),
-            source=ExpressionSubscriptLookup(
-                expression=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
+            StatementAssignmentSubscript(
+                subscribed=ExpressionVariableRef(
+                    variable=kw_variable, source_ref=internal_source_ref
                 ),
                 subscript=ExpressionTempVariableRef(
                     variable=tmp_key_variable, source_ref=internal_source_ref
                 ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
-    )
-
-    mapping_case = makeStatementsSequenceFromStatements(
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementAssignmentVariable(
-                variable=tmp_keys_variable,
-                source=makeCallNode(
-                    _makeNameAttributeLookup(
-                        ExpressionVariableRef(
-                            variable=star_dict_variable, source_ref=internal_source_ref
-                        ),
-                        attribute_name="keys",
+                source=ExpressionSubscriptLookup(
+                    expression=makeVariableRefNode(
+                        variable=star_dict_variable, source_ref=internal_source_ref
                     ),
-                    internal_source_ref,
+                    subscript=ExpressionTempVariableRef(
+                        variable=tmp_key_variable, source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
                 ),
                 source_ref=internal_source_ref,
             ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=star_dict_variable
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
-            variable=tmp_iter_variable,
-            source=ExpressionBuiltinIter1(
-                value=ExpressionTempVariableRef(
-                    variable=tmp_keys_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
-        _makeIteratingLoopStatement(
-            tmp_iter_variable=tmp_iter_variable,
-            tmp_item_variable=tmp_key_variable,
-            statements=mapping_loop_body,
         ),
     )
 
@@ -950,22 +1019,11 @@ def _makeStarDictArgumentMergeToKwStatement(
 
     dict_case = makeStatementsSequenceFromStatements(
         makeStatementAssignmentVariable(
-            variable=kw_variable,
-            source=ExpressionBuiltinDict(
-                pos_arg=ExpressionVariableRef(
-                    variable=kw_variable, source_ref=internal_source_ref
-                ),
-                pairs=(),
-                source_ref=internal_source_ref,
-            ),
-            source_ref=internal_source_ref,
-        ),
-        makeStatementAssignmentVariable(
             variable=tmp_iter_variable,
             source=ExpressionBuiltinIter1(
                 value=ExpressionDictOperationIteritems(
-                    dict_arg=ExpressionVariableRef(
-                        variable=star_dict_variable, source_ref=internal_source_ref
+                    dict_arg=_makeStarDictItemsSource(
+                        star_dict_variable=star_dict_variable
                     ),
                     source_ref=internal_source_ref,
                 ),
@@ -980,30 +1038,15 @@ def _makeStarDictArgumentMergeToKwStatement(
         ),
     )
 
-    dict_case = makeStatementConditional(
-        condition=ExpressionVariableRef(
-            variable=star_dict_variable, source_ref=internal_source_ref
-        ),
-        yes_branch=dict_case,
-        no_branch=None,
-        source_ref=internal_source_ref,
-    )
-
     tried = makeStatementConditional(
-        condition=ExpressionComparisonIsNot(
-            left=ExpressionBuiltinType1(
-                value=ExpressionVariableRef(
-                    variable=star_dict_variable, source_ref=internal_source_ref
-                ),
-                source_ref=internal_source_ref,
-            ),
-            right=makeExpressionBuiltinTypeRef(
-                builtin_name="dict", source_ref=internal_source_ref
+        condition=ExpressionDictCheckBuiltinIteration(
+            value=makeVariableRefNode(
+                variable=star_dict_variable, source_ref=internal_source_ref
             ),
             source_ref=internal_source_ref,
         ),
-        yes_branch=mapping_case,
-        no_branch=dict_case,
+        yes_branch=dict_case,
+        no_branch=mapping_case,
         source_ref=internal_source_ref,
     )
 
@@ -1760,8 +1803,298 @@ def getFunctionCallHelperPosKeywordsStarListStarDict():
 
 
 @onceDecorator
-def getFunctionCallHelperDictionaryUnpacking():
-    helper_name = "complex_call_helper_dict_unpacking_checks"
+def getFunctionCallHelperDictionaryMerge():
+    """Merge a mapping into a freshly allocated keyword dictionary."""
+    helper_name = "complex_call_helper_dict_merge"
+    result = makeInternalHelperFunctionBody(
+        name=helper_name,
+        parameters=ParameterSpec(
+            ps_name=helper_name,
+            ps_normal_args=("called", "kw", "star_arg_dict"),
+            ps_list_star_arg=None,
+            ps_dict_star_arg=None,
+            ps_default_count=0,
+            ps_kw_only_args=(),
+            ps_pos_only_args=(),
+        ),
+    )
+    called_variable = result.getVariableForAssignment(variable_name="called")
+    kw_variable = result.getVariableForAssignment(variable_name="kw")
+    star_dict_variable = result.getVariableForAssignment(variable_name="star_arg_dict")
+
+    result.setChildBody(
+        makeStatementsSequenceFromStatements(
+            _makeStarDictArgumentMergeToKwStatement(
+                result=result,
+                called_variable=called_variable,
+                kw_variable=kw_variable,
+                star_dict_variable=star_dict_variable,
+            ),
+            StatementReturn(
+                expression=makeConstantRefNode(
+                    constant=None, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+        )
+    )
+
+    return result
+
+
+def _makeKeywordStringCheckStatements(
+    called_variable, kw_variable, tmp_iter_variable, tmp_key_variable
+):
+    return (
+        makeStatementAssignmentVariable(
+            variable=tmp_iter_variable,
+            source=ExpressionBuiltinIter1(
+                value=makeVariableRefNode(
+                    variable=kw_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        ),
+        _makeIteratingLoopStatement(
+            tmp_iter_variable=tmp_iter_variable,
+            tmp_item_variable=tmp_key_variable,
+            statements=(
+                makeStatementConditional(
+                    condition=ExpressionBuiltinIsinstance(
+                        instance=ExpressionTempVariableRef(
+                            variable=tmp_key_variable, source_ref=internal_source_ref
+                        ),
+                        classes=makeExpressionBuiltinTypeRef(
+                            builtin_name="str", source_ref=internal_source_ref
+                        ),
+                        source_ref=internal_source_ref,
+                    ),
+                    yes_branch=None,
+                    no_branch=_makeRaiseNoStringItem(called_variable=called_variable),
+                    source_ref=internal_source_ref,
+                ),
+            ),
+        ),
+    )
+
+
+@onceDecorator
+def getFunctionCallHelperDictionaryValidate():
+    """Validate keyword names only after all mappings have been merged."""
+    helper_name = "complex_call_helper_dict_validate"
+    result = makeInternalHelperFunctionBody(
+        name=helper_name,
+        parameters=ParameterSpec(
+            ps_name=helper_name,
+            ps_normal_args=("called", "kw"),
+            ps_list_star_arg=None,
+            ps_dict_star_arg=None,
+            ps_default_count=0,
+            ps_kw_only_args=(),
+            ps_pos_only_args=(),
+        ),
+    )
+    called_variable = result.getVariableForAssignment(variable_name="called")
+    kw_variable = result.getVariableForAssignment(variable_name="kw")
+    tmp_iter_variable = result.allocateTempVariable(
+        temp_scope=None, name="iter", temp_type="object"
+    )
+    tmp_key_variable = result.allocateTempVariable(
+        temp_scope=None, name="key", temp_type="object"
+    )
+    statements = _makeKeywordStringCheckStatements(
+        called_variable=called_variable,
+        kw_variable=kw_variable,
+        tmp_iter_variable=tmp_iter_variable,
+        tmp_key_variable=tmp_key_variable,
+    ) + (
+        StatementReturn(
+            expression=ExpressionVariableRef(
+                variable=kw_variable, source_ref=internal_source_ref
+            ),
+            source_ref=internal_source_ref,
+        ),
+    )
+    result.setChildBody(
+        makeStatementsSequenceFromStatement(
+            makeTryFinallyReleaseStatement(
+                provider=result,
+                tried=statements,
+                variables=(tmp_iter_variable, tmp_key_variable),
+                source_ref=internal_source_ref,
+            )
+        )
+    )
+
+    return result
+
+
+def _makeKeywordUnpackingIntersectionCheckStatement(
+    result,
+    called_variable,
+    star_dict_variable,
+    tmp_result_variable,
+    tmp_key_variable,
+):
+    tmp_intersection_variable = result.allocateTempVariable(
+        None, "intersection", temp_type="object"
+    )
+
+    update_statements = makeStatementsSequenceFromStatements(
+        makeStatementAssignmentVariable(
+            variable=tmp_intersection_variable,
+            source=ExpressionBuiltinSet(
+                value=ExpressionTempVariableRef(
+                    variable=tmp_result_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        ),
+        StatementExpressionOnly(
+            expression=makeExpressionCall(
+                called=makeExpressionAttributeLookup(
+                    expression=ExpressionTempVariableRef(
+                        variable=tmp_intersection_variable,
+                        source_ref=internal_source_ref,
+                    ),
+                    attribute_name="intersection_update",
+                    source_ref=internal_source_ref,
+                ),
+                args=makeExpressionMakeTuple(
+                    elements=(
+                        ExpressionTempVariableRef(
+                            variable=star_dict_variable, source_ref=internal_source_ref
+                        ),
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                kw=None,
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        ),
+    )
+    # CPython 3.5.0 through 3.5.2 converted only AttributeError from the
+    # intersection into a mapping error; Python 3.5.3 added the non-mapping
+    # check for other exceptions.
+    if python_version < 0x353:
+        update_with_error_conversion = makeTryExceptSingleHandlerNode(
+            tried=update_statements,
+            exception_name="AttributeError",
+            handler_body=_makeRaiseExceptionMustBeMapping(
+                called_variable=called_variable,
+                star_dict_variable=star_dict_variable,
+            ),
+            source_ref=internal_source_ref,
+        )
+    else:
+        update_with_error_conversion = makeTryExceptSingleHandlerNode(
+            tried=update_statements,
+            exception_name="BaseException",
+            handler_body=makeStatementConditional(
+                condition=ExpressionComparisonExceptionMatch(
+                    left=ExpressionCaughtExceptionTypeRef(
+                        source_ref=internal_source_ref
+                    ),
+                    right=ExpressionBuiltinExceptionRef(
+                        exception_name="AttributeError", source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                yes_branch=_makeRaiseExceptionMustBeMapping(
+                    called_variable=called_variable,
+                    star_dict_variable=star_dict_variable,
+                ),
+                no_branch=makeStatementConditional(
+                    condition=makeExpressionTypeCheckMapping(
+                        value=ExpressionTempVariableRef(
+                            variable=star_dict_variable, source_ref=internal_source_ref
+                        ),
+                        source_ref=internal_source_ref,
+                    ),
+                    yes_branch=StatementReraiseExceptionImplicit(
+                        source_ref=internal_source_ref
+                    ),
+                    no_branch=_makeRaiseExceptionMustBeMapping(
+                        called_variable=called_variable,
+                        star_dict_variable=star_dict_variable,
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                source_ref=internal_source_ref,
+            ),
+            source_ref=internal_source_ref,
+        )
+
+    duplicate_statement = makeStatementConditional(
+        condition=ExpressionComparisonGt(
+            left=ExpressionBuiltinLen(
+                value=ExpressionTempVariableRef(
+                    variable=tmp_intersection_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            right=makeConstantRefNode(
+                constant=0, source_ref=internal_source_ref, user_provided=True
+            ),
+            source_ref=internal_source_ref,
+        ),
+        yes_branch=makeStatementsSequenceFromStatements(
+            makeStatementAssignmentVariable(
+                variable=tmp_key_variable,
+                source=ExpressionBuiltinNext1(
+                    value=ExpressionBuiltinIter1(
+                        value=ExpressionTempVariableRef(
+                            variable=tmp_intersection_variable,
+                            source_ref=internal_source_ref,
+                        ),
+                        source_ref=internal_source_ref,
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                source_ref=internal_source_ref,
+            ),
+            makeStatementConditional(
+                condition=ExpressionBuiltinIsinstance(
+                    instance=ExpressionTempVariableRef(
+                        variable=tmp_key_variable, source_ref=internal_source_ref
+                    ),
+                    classes=makeExpressionBuiltinTypeRef(
+                        builtin_name="str", source_ref=internal_source_ref
+                    ),
+                    source_ref=internal_source_ref,
+                ),
+                yes_branch=_makeRaiseDuplicationItem(
+                    called_variable=called_variable,
+                    tmp_key_variable=tmp_key_variable,
+                ),
+                no_branch=_makeRaiseNoStringItem(called_variable=called_variable),
+                source_ref=internal_source_ref,
+            ),
+        ),
+        no_branch=None,
+        source_ref=internal_source_ref,
+    )
+
+    return makeTryFinallyReleaseStatement(
+        provider=result,
+        tried=makeStatementsSequenceFromStatements(
+            update_with_error_conversion,
+            duplicate_statement,
+        ),
+        variables=(tmp_intersection_variable,),
+        source_ref=internal_source_ref,
+    )
+
+
+def _makeFunctionCallHelperDictionaryUnpacking(check_keyword_intersection):
+    helper_name = (
+        "complex_call_helper_dict_unpacking_checks"
+        if check_keyword_intersection
+        else "complex_call_helper_dict_unpacking_no_intersection"
+    )
 
     result = makeInternalHelperFunctionBody(
         name=helper_name,
@@ -1855,76 +2188,57 @@ def getFunctionCallHelperDictionaryUnpacking():
         ) + update_body
 
     loop_body = (
-        makeTryExceptSingleHandlerNode(
-            tried=makeStatementsSequenceFromStatements(
-                makeStatementAssignmentVariable(
-                    variable=tmp_iter2_variable,
-                    source=ExpressionBuiltinIter1(
-                        value=makeCallNode(
-                            _makeNameAttributeLookup(
-                                ExpressionTempVariableRef(
-                                    variable=tmp_item_variable,
-                                    source_ref=internal_source_ref,
-                                ),
-                                attribute_name="keys",
-                            ),
-                            internal_source_ref,
-                        ),
-                        source_ref=internal_source_ref,
-                    ),
-                    source_ref=internal_source_ref,
-                ),
-                _makeIteratingLoopStatement(
-                    tmp_iter_variable=tmp_iter2_variable,
-                    tmp_item_variable=tmp_key_variable,
-                    statements=update_body,
-                ),
-            ),
-            exception_name="AttributeError",
-            handler_body=_makeRaiseExceptionMustBeMapping(
-                called_variable=called_variable, star_dict_variable=tmp_item_variable
-            ),
-            source_ref=internal_source_ref,
+        _makeMappingKeysIteration(
+            called_variable=called_variable,
+            star_dict_variable=tmp_item_variable,
+            tmp_iter_variable=tmp_iter2_variable,
+            tmp_key_variable=tmp_key_variable,
+            statements=update_body,
         ),
     )
+
+    # A dictionary of the caller can be modified by another thread while it
+    # is merged, which CPython does with the dictionary locked.
+    loop_body = (
+        makeStatementConditional(
+            condition=ExpressionDictCheckBuiltinIteration(
+                value=ExpressionTempVariableRef(
+                    variable=tmp_item_variable, source_ref=internal_source_ref
+                ),
+                source_ref=internal_source_ref,
+            ),
+            yes_branch=makeStatementAssignmentVariable(
+                variable=tmp_item_variable,
+                source=_makeDictCopy(tmp_item_variable),
+                source_ref=internal_source_ref,
+            ),
+            no_branch=None,
+            source_ref=internal_source_ref,
+        ),
+    ) + loop_body
+
+    if check_keyword_intersection and 0x350 <= python_version < 0x360:
+        # Python 3.5's BUILD_MAP_UNPACK_WITH_CALL checks duplicates by
+        # intersecting accumulated keys with each operand before merging it,
+        # which is observable for overridden iteration hooks.
+        loop_body = (
+            _makeKeywordUnpackingIntersectionCheckStatement(
+                result=result,
+                called_variable=called_variable,
+                star_dict_variable=tmp_item_variable,
+                tmp_result_variable=tmp_result_variable,
+                tmp_key_variable=tmp_key_variable,
+            ),
+        ) + loop_body
 
     if python_version >= 0x390:
         # CPython only validates keyword names after all mappings have been
         # merged, so duplicates take precedence over this error.
-        string_check_statements = (
-            makeStatementAssignmentVariable(
-                variable=tmp_iter_variable,
-                source=ExpressionBuiltinIter1(
-                    value=ExpressionTempVariableRef(
-                        variable=tmp_result_variable, source_ref=internal_source_ref
-                    ),
-                    source_ref=internal_source_ref,
-                ),
-                source_ref=internal_source_ref,
-            ),
-            _makeIteratingLoopStatement(
-                tmp_iter_variable=tmp_iter_variable,
-                tmp_item_variable=tmp_key_variable,
-                statements=(
-                    makeStatementConditional(
-                        condition=ExpressionBuiltinIsinstance(
-                            instance=ExpressionTempVariableRef(
-                                variable=tmp_key_variable,
-                                source_ref=internal_source_ref,
-                            ),
-                            classes=makeExpressionBuiltinTypeRef(
-                                builtin_name="str", source_ref=internal_source_ref
-                            ),
-                            source_ref=internal_source_ref,
-                        ),
-                        yes_branch=None,
-                        no_branch=_makeRaiseNoStringItem(
-                            called_variable=called_variable
-                        ),
-                        source_ref=internal_source_ref,
-                    ),
-                ),
-            ),
+        string_check_statements = _makeKeywordStringCheckStatements(
+            called_variable=called_variable,
+            kw_variable=tmp_result_variable,
+            tmp_iter_variable=tmp_iter_variable,
+            tmp_key_variable=tmp_key_variable,
         )
     else:
         string_check_statements = ()
@@ -1959,24 +2273,34 @@ def getFunctionCallHelperDictionaryUnpacking():
         ),
     )
 
-    body = makeStatementsSequenceFromStatement(
-        makeTryFinallyReleaseStatement(
-            provider=result,
-            tried=tried,
-            variables=(
-                tmp_result_variable,
-                tmp_iter_variable,
-                tmp_item_variable,
-                tmp_iter2_variable,
-                tmp_key_variable,
-            ),
-            source_ref=internal_source_ref,
+    result.setChildBody(
+        makeStatementsSequenceFromStatement(
+            makeTryFinallyReleaseStatement(
+                provider=result,
+                tried=tried,
+                variables=(
+                    tmp_result_variable,
+                    tmp_iter_variable,
+                    tmp_item_variable,
+                    tmp_iter2_variable,
+                    tmp_key_variable,
+                ),
+                source_ref=internal_source_ref,
+            )
         )
     )
 
-    result.setChildBody(body)
-
     return result
+
+
+@onceDecorator
+def getFunctionCallHelperDictionaryUnpacking():
+    return _makeFunctionCallHelperDictionaryUnpacking(check_keyword_intersection=True)
+
+
+@onceDecorator
+def getFunctionCallHelperDictionaryUnpackingNoIntersection():
+    return _makeFunctionCallHelperDictionaryUnpacking(check_keyword_intersection=False)
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

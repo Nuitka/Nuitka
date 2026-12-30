@@ -1,4 +1,4 @@
-#     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
+#     Copyright 2020, Jan Teske, mailto:<jteske@posteo.net> find license text at end of file
 
 
 from setuptools import setup

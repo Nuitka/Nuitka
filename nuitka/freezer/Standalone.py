@@ -222,6 +222,7 @@ def copyDllsUsed(dist_dir, standalone_entry_points, for_c_pgo):
             original_location=main_standalone_entry_point.source_path,
             standalone_entry_points=standalone_entry_points,
             removed_dll_paths=getRemovedUsedDllPaths(main_standalone_entry_point),
+            dist_dir=dist_dir,
         )
 
     # After dependency detection, we can change the RPATH for main binary.
@@ -281,6 +282,7 @@ def copyDllsUsed(dist_dir, standalone_entry_points, for_c_pgo):
                         removed_dll_paths=getRemovedUsedDllPaths(
                             standalone_entry_point
                         ),
+                        dist_dir=dist_dir,
                     )
 
     if isMacOS():
@@ -294,6 +296,7 @@ def copyDllsUsed(dist_dir, standalone_entry_points, for_c_pgo):
             original_location=main_standalone_entry_point.source_path,
             standalone_entry_points=standalone_entry_points,
             removed_dll_paths=getRemovedUsedDllPaths(main_standalone_entry_point),
+            dist_dir=dist_dir,
         )
 
     onCopiedDLLs(

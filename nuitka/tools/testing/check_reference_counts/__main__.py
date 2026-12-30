@@ -9,13 +9,19 @@ import sys
 
 from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.PythonVersions import isDebugPython
-from nuitka.tools.testing.Common import checkReferenceCount, getTempDir
+from nuitka.tools.testing.Common import (
+    checkReferenceCount,
+    disableTestCrashDialogs,
+    getTempDir,
+)
 from nuitka.Tracing import my_print
 from nuitka.utils.Execution import check_call
 from nuitka.utils.Importing import importFileAsModule
 
 
 def main():
+    disableTestCrashDialogs()
+
     parser = makeOptionsParser(usage=None, epilog=None)
 
     parser.add_option(

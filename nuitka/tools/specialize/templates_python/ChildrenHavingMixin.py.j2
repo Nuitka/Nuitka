@@ -22,14 +22,10 @@
     self.subnode_{{named_child}} = {{value}}
 {% endmacro %}
 
-{% if is_statement %}
-{% set base_class = "StatementBase" %}
+{% if base_class == "StatementBase" %}
 from nuitka.nodes.NodeBases import StatementBase
-{% elif is_compute_final or is_compute_final_children or node_attributes or raise_mode in ("no_raise", "raise") or awaited_constant_attributes %}
-{% set base_class = "ExpressionBase" %}
+{% elif base_class == "ExpressionBase" %}
 from nuitka.nodes.ExpressionBases import ExpressionBase
-{% else %}
-{% set base_class = "object" %}
 {% endif %}
 
 {% if named_children and is_expression %}
@@ -42,11 +38,6 @@ from abc import abstractmethod
 from abc import abstractmethod
 {% endif %}
 
-{% if base_class in ("ExpressionBase", "StatementBase") %}
-{% set mixin_class_name = "_" + mixin_name %}
-{% else %}
-{% set mixin_class_name = mixin_name %}
-{% endif %}
 class {{mixin_class_name}}({{base_class}}):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -484,12 +475,8 @@ class {{mixin_class_name}}({{base_class}}):
         """Called when attribute '{{named_child}}' is constant."""
 {% endfor %}
 
-{% for node_class_name in intended_for %}
-{% if base_class in ("ExpressionBase", "StatementBase") %}
-{{node_class_name}}Base = {{mixin_class_name}}
-{% else %}
-Children{{node_class_name}}Mixin = {{mixin_class_name}}
-{% endif %}
+{% for alias_name in alias_names %}
+{{alias_name}} = {{mixin_class_name}}
 {% endfor %}
 
 {#-  Part of "Nuitka", an optimizing Python compiler that is compatible and           -#}

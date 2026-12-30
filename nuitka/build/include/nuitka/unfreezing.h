@@ -175,6 +175,14 @@ extern PyObject *Nuitka_PopSysModulesValue(PyThreadState *tstate, PyObject *sys_
  */
 extern PyObject *Nuitka_ReloadModule(PyThreadState *tstate, PyObject *module);
 
+#if PYTHON_VERSION >= 0x300
+/* Find a module spec, using the given loader entry.
+ */
+extern PyObject *Nuitka_FindSpec(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry,
+                                 struct Nuitka_MetaPathBasedLoaderEntry const *parent_entry, PyObject *name,
+                                 PyObject *package);
+#endif
+
 /* Load the pre- or post-load trigger module of an entry, if any. */
 extern void Nuitka_LoadTriggeredModule(PyThreadState *tstate,
                                        struct Nuitka_MetaPathBasedLoaderEntry const *trigger_entry);
@@ -191,6 +199,13 @@ extern void registerMetaPathBasedLoader(struct Nuitka_MetaPathBasedLoaderEntry *
 extern void Nuitka_LoaderEntryName(struct Nuitka_MetaPathBasedLoaderEntry const *entry, char *buffer,
                                    size_t buffer_size);
 
+/* Compute the runtime "__package__" value for a non-package module from its
+ * parent loader entry or runtime module name. Returns a new reference, or NULL
+ * on Python 2 for top-level modules.
+ */
+extern PyObject *Nuitka_MakeModulePackageName(struct Nuitka_MetaPathBasedLoaderEntry const *entry,
+                                              PyObject *module_name);
+
 /* Check if a module name matches a loader entry. When "m_compare_name" is
  * non-NULL it is invoked with "m_name"; otherwise the runtime name is produced
  * via "Nuitka_LoaderEntryName" and compared with "strcmp".
@@ -201,6 +216,7 @@ extern bool Nuitka_LoaderEntryCompareName(struct Nuitka_MetaPathBasedLoaderEntry
 // namespace they are loaded into.
 #if _NUITKA_MODULE_MODE
 extern char const *getMetaPathBasedLoaderModuleRoot(void);
+extern char const *getMetaPathBasedLoaderModuleRootLeaf(void);
 extern void updateMetaPathBasedLoaderModuleRoot(char const *module_root_name);
 extern void getModuleNameWithPackageLoadedPrefix(char *buffer, size_t buffer_size, char const *name);
 #endif
@@ -209,7 +225,12 @@ extern void getModuleNameWithPackageLoadedPrefix(char *buffer, size_t buffer_siz
 extern PyObject *Nuitka_Loader_New(struct Nuitka_MetaPathBasedLoaderEntry const *entry);
 
 // Create a distribution object from the given metadata.
-extern PyObject *Nuitka_Distribution_New(PyThreadState *tstate, PyObject *name);
+extern PyObject *Nuitka_Distribution_New(PyThreadState *tstate, PyObject *name, bool internal);
+
+#if PYTHON_VERSION >= 0x3a0
+// Runtime entry point enumeration for recognized calls in compiled code.
+extern PyObject *Nuitka_ImportlibMetadata_EntryPoints(PyThreadState *tstate, PyObject *params);
+#endif
 
 // Check if we provide a distribution object ourselves.
 extern bool Nuitka_DistributionNext(Py_ssize_t *pos, PyObject **distribution_name_ptr);

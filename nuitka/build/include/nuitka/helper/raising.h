@@ -38,25 +38,7 @@ NUITKA_MAY_BE_UNUSED static void CHAIN_EXCEPTION(PyThreadState *tstate, PyObject
 #endif
 
     if (old_exc_value != NULL && old_exc_value != Py_None && old_exc_value != exception_value) {
-        PyObject *current = old_exc_value;
-        while (true) {
-            PyObject *context = Nuitka_Exception_GetContext(current);
-            if (context == NULL) {
-                break;
-            }
-
-            CHECK_OBJECT(context);
-
-            if (context == exception_value) {
-                Nuitka_Exception_DeleteContext(current);
-                break;
-            }
-
-            current = context;
-        }
-
-        CHECK_OBJECT(old_exc_value);
-        Nuitka_Exception_SetContext(exception_value, old_exc_value);
+        Nuitka_Exception_ChainContext(exception_value, old_exc_value);
 
 #if PYTHON_VERSION < 0x3b0
 #if PYTHON_VERSION >= 0x370
@@ -92,6 +74,12 @@ extern bool RERAISE_EXCEPTION(PyThreadState *tstate, struct Nuitka_ExceptionPres
 extern void RAISE_CURRENT_EXCEPTION_NAME_ERROR(PyThreadState *tstate,
                                                struct Nuitka_ExceptionPreservationItem *exception_state,
                                                PyObject *variable_name);
+
+#if PYTHON_VERSION >= 0x300
+extern void Nuitka_SetSuperRuntimeErrorState(PyThreadState *tstate,
+                                             struct Nuitka_ExceptionPreservationItem *exception_state,
+                                             PyObject *error_message);
+#endif
 
 #if PYTHON_VERSION < 0x300
 extern void RAISE_CURRENT_EXCEPTION_GLOBAL_NAME_ERROR(PyThreadState *tstate,

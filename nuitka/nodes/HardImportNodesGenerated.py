@@ -71,6 +71,7 @@ from nuitka.specs.HardImportSpecs import (
     importlib_resources_read_binary_spec,
     importlib_resources_read_text_before_313_spec,
     importlib_resources_read_text_since_313_spec,
+    os_fspath_spec,
     os_listdir_spec,
     os_lstat_spec,
     os_path_abspath_spec,
@@ -139,7 +140,10 @@ from .ExpressionShapeMixins import (
     ExpressionStrShapeExactMixin,
 )
 from .HardImportNodes import addBuiltinRefNode, addHardImportNodeClass
-from .ImportHardNodes import ExpressionImportModuleNameHardExistsSpecificBase
+from .ImportHardNodes import (
+    ExpressionImportModuleNameHardExistsSpecificBase,
+    makeHardModuleUsageAttempts,
+)
 
 
 class ExpressionBuiltinsMemoryviewRef(ExpressionBuiltinRef):
@@ -1024,7 +1028,7 @@ class ExpressionCtypesCdllSince38CallBase(
         "winmode|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = ctypes_cdll_since_38_spec
 
@@ -1045,6 +1049,15 @@ class ExpressionCtypesCdllSince38CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="ctypes", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not ctypes_cdll_since_38_spec.isCompileTimeComputable(
@@ -1058,13 +1071,21 @@ class ExpressionCtypesCdllSince38CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1091,7 +1112,7 @@ class ExpressionCtypesCdllBefore38CallBase(
         "use_last_error|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = ctypes_cdll_before_38_spec
 
@@ -1109,6 +1130,15 @@ class ExpressionCtypesCdllBefore38CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="ctypes", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not ctypes_cdll_before_38_spec.isCompileTimeComputable(
@@ -1121,13 +1151,21 @@ class ExpressionCtypesCdllBefore38CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1187,7 +1225,7 @@ class ExpressionImportlibMetadataBackportDistributionCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_backport_distribution_spec
 
@@ -1202,6 +1240,15 @@ class ExpressionImportlibMetadataBackportDistributionCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1211,13 +1258,21 @@ class ExpressionImportlibMetadataBackportDistributionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1277,7 +1332,7 @@ class ExpressionImportlibMetadataBackportEntryPointsCallBase(
 
     named_children = ("params|tuple",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_backport_entry_points_spec
 
@@ -1292,6 +1347,15 @@ class ExpressionImportlibMetadataBackportEntryPointsCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1301,13 +1365,21 @@ class ExpressionImportlibMetadataBackportEntryPointsCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1367,7 +1439,7 @@ class ExpressionImportlibMetadataBackportMetadataCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_backport_metadata_spec
 
@@ -1382,6 +1454,15 @@ class ExpressionImportlibMetadataBackportMetadataCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1391,13 +1472,21 @@ class ExpressionImportlibMetadataBackportMetadataCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1457,7 +1546,7 @@ class ExpressionImportlibMetadataBackportVersionCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_backport_version_spec
 
@@ -1472,6 +1561,15 @@ class ExpressionImportlibMetadataBackportVersionCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1481,13 +1579,21 @@ class ExpressionImportlibMetadataBackportVersionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1546,7 +1652,7 @@ class ExpressionImportlibMetadataDistributionCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_distribution_spec
 
@@ -1560,6 +1666,15 @@ class ExpressionImportlibMetadataDistributionCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1569,13 +1684,21 @@ class ExpressionImportlibMetadataDistributionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1655,7 +1778,7 @@ class ExpressionImportlibMetadataEntryPointsSince310CallBase(
 
     named_children = ("params|tuple",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_entry_points_since_310_spec
 
@@ -1669,6 +1792,15 @@ class ExpressionImportlibMetadataEntryPointsSince310CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1678,13 +1810,21 @@ class ExpressionImportlibMetadataEntryPointsSince310CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1702,7 +1842,7 @@ class ExpressionImportlibMetadataEntryPointsBefore310CallBase(
 
     python_version_spec = "< 0x3a0"
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_entry_points_before_310_spec
 
@@ -1711,20 +1851,37 @@ class ExpressionImportlibMetadataEntryPointsBefore310CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
 
     def finalize(self):
         del self.parent
 
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
+
     def computeExpressionRaw(self, trace_collection):
         if self.attempted:
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1783,7 +1940,7 @@ class ExpressionImportlibMetadataMetadataCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_metadata_spec
 
@@ -1797,6 +1954,15 @@ class ExpressionImportlibMetadataMetadataCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1806,13 +1972,21 @@ class ExpressionImportlibMetadataMetadataCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1871,7 +2045,7 @@ class ExpressionImportlibMetadataVersionCallBase(
 
     named_children = ("distribution_name",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_metadata_version_spec
 
@@ -1885,6 +2059,15 @@ class ExpressionImportlibMetadataVersionCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.metadata", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1894,13 +2077,21 @@ class ExpressionImportlibMetadataVersionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -1960,7 +2151,7 @@ class ExpressionImportlibResourcesBackportFilesCallBase(
 
     named_children = ("package",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_backport_files_spec
 
@@ -1975,6 +2166,15 @@ class ExpressionImportlibResourcesBackportFilesCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -1984,13 +2184,21 @@ class ExpressionImportlibResourcesBackportFilesCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2053,7 +2261,7 @@ class ExpressionImportlibResourcesBackportOpenBinaryCallBase(
         "resource",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_backport_open_binary_spec
 
@@ -2069,6 +2277,15 @@ class ExpressionImportlibResourcesBackportOpenBinaryCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2081,13 +2298,21 @@ class ExpressionImportlibResourcesBackportOpenBinaryCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2152,7 +2377,7 @@ class ExpressionImportlibResourcesBackportOpenTextCallBase(
         "errors|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_backport_open_text_spec
 
@@ -2170,6 +2395,15 @@ class ExpressionImportlibResourcesBackportOpenTextCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2184,13 +2418,21 @@ class ExpressionImportlibResourcesBackportOpenTextCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2253,7 +2495,7 @@ class ExpressionImportlibResourcesBackportReadBinaryCallBase(
         "resource",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_backport_read_binary_spec
 
@@ -2269,6 +2511,15 @@ class ExpressionImportlibResourcesBackportReadBinaryCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2281,13 +2532,21 @@ class ExpressionImportlibResourcesBackportReadBinaryCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2354,7 +2613,7 @@ class ExpressionImportlibResourcesBackportReadTextCallBase(
         "errors|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_backport_read_text_spec
 
@@ -2372,6 +2631,15 @@ class ExpressionImportlibResourcesBackportReadTextCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2386,13 +2654,21 @@ class ExpressionImportlibResourcesBackportReadTextCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2485,7 +2761,7 @@ class ExpressionImportlibResourcesFilesSince315CallBase(
 
     named_children = ("anchor|optional",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_files_since_315_spec
 
@@ -2499,6 +2775,15 @@ class ExpressionImportlibResourcesFilesSince315CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2508,13 +2793,21 @@ class ExpressionImportlibResourcesFilesSince315CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2537,7 +2830,7 @@ class ExpressionImportlibResourcesFilesSince312CallBase(
         "package|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_files_since_312_spec
 
@@ -2552,6 +2845,15 @@ class ExpressionImportlibResourcesFilesSince312CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2564,13 +2866,21 @@ class ExpressionImportlibResourcesFilesSince312CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2588,7 +2898,7 @@ class ExpressionImportlibResourcesFilesCallBase(
 
     named_children = ("package",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_files_spec
 
@@ -2602,6 +2912,15 @@ class ExpressionImportlibResourcesFilesCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2611,13 +2930,21 @@ class ExpressionImportlibResourcesFilesCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2679,7 +3006,7 @@ class ExpressionImportlibResourcesOpenBinaryCallBase(
         "resource",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_open_binary_spec
 
@@ -2694,6 +3021,15 @@ class ExpressionImportlibResourcesOpenBinaryCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2706,13 +3042,21 @@ class ExpressionImportlibResourcesOpenBinaryCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2776,7 +3120,7 @@ class ExpressionImportlibResourcesOpenTextCallBase(
         "errors|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_open_text_spec
 
@@ -2793,6 +3137,15 @@ class ExpressionImportlibResourcesOpenTextCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2807,13 +3160,21 @@ class ExpressionImportlibResourcesOpenTextCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2875,7 +3236,7 @@ class ExpressionImportlibResourcesReadBinaryCallBase(
         "resource",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_read_binary_spec
 
@@ -2890,6 +3251,15 @@ class ExpressionImportlibResourcesReadBinaryCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -2902,13 +3272,21 @@ class ExpressionImportlibResourcesReadBinaryCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -2995,7 +3373,7 @@ class ExpressionImportlibResourcesReadTextSince313CallBase(
         "errors|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_read_text_since_313_spec
 
@@ -3012,6 +3390,15 @@ class ExpressionImportlibResourcesReadTextSince313CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -3021,13 +3408,21 @@ class ExpressionImportlibResourcesReadTextSince313CallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -3054,7 +3449,7 @@ class ExpressionImportlibResourcesReadTextBefore313CallBase(
         "errors|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = importlib_resources_read_text_before_313_spec
 
@@ -3071,6 +3466,15 @@ class ExpressionImportlibResourcesReadTextBefore313CallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="importlib.resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -3083,6 +3487,91 @@ class ExpressionImportlibResourcesReadTextBefore313CallBase(
                     self.subnode_errors,
                 )
             )
+        ):
+            trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
+
+            return self, None, None
+
+        try:
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
+        finally:
+            self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
+
+    @abstractmethod
+    def replaceWithCompileTimeValue(self, trace_collection):
+        pass
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionOsFspathRef(ExpressionImportModuleNameHardExistsSpecificBase):
+    """Function reference 'os.fspath'."""
+
+    kind = "EXPRESSION_OS_FSPATH_REF"
+
+    def __init__(self, source_ref):
+        ExpressionImportModuleNameHardExistsSpecificBase.__init__(
+            self,
+            module_name="os",
+            import_name="fspath",
+            module_guaranteed=True,
+            source_ref=source_ref,
+        )
+
+    def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        from .OsSysNodes import ExpressionOsFspathCall
+
+        result = extractBuiltinArgs(
+            node=call_node,
+            builtin_class=ExpressionOsFspathCall,
+            builtin_spec=os_fspath_spec,
+        )
+
+        return (
+            result,
+            "new_expression",
+            "Call to 'os.fspath' recognized.",
+        )
+
+
+addHardImportNodeClass(ExpressionOsFspathRef, os_fspath_spec)
+
+
+class ExpressionOsFspathCallBase(ChildHavingPathMixin, ExpressionBase):
+    """Base class for 'os.fspath' call node."""
+
+    named_children = ("path",)
+
+    __slots__ = ("attempted",)
+
+    spec = os_fspath_spec
+
+    def __init__(self, path, source_ref):
+
+        ChildHavingPathMixin.__init__(
+            self,
+            path=path,
+        )
+
+        ExpressionBase.__init__(self, source_ref)
+
+        self.attempted = False
+
+    def computeExpression(self, trace_collection):
+        if self.attempted or not os_fspath_spec.isCompileTimeComputable(
+            (self.subnode_path,)
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
 
@@ -4161,7 +4650,7 @@ class ExpressionPkgResourcesGetDistributionCallBase(
 
     named_children = ("dist",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkg_resources_get_distribution_spec
 
@@ -4176,6 +4665,15 @@ class ExpressionPkgResourcesGetDistributionCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkg_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -4185,13 +4683,21 @@ class ExpressionPkgResourcesGetDistributionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4253,7 +4759,7 @@ class ExpressionPkgResourcesIterEntryPointsCallBase(
         "name|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkg_resources_iter_entry_points_spec
 
@@ -4269,6 +4775,15 @@ class ExpressionPkgResourcesIterEntryPointsCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkg_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -4281,13 +4796,21 @@ class ExpressionPkgResourcesIterEntryPointsCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4342,7 +4865,7 @@ class ExpressionPkgResourcesRequireCallBase(
 
     named_children = ("requirements|tuple",)
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkg_resources_require_spec
 
@@ -4357,19 +4880,36 @@ class ExpressionPkgResourcesRequireCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkg_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not pkg_resources_require_spec.isCompileTimeComputable(
             () + self.subnode_requirements
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4431,7 +4971,7 @@ class ExpressionPkgResourcesResourceStreamCallBase(
         "resource_name",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkg_resources_resource_stream_spec
 
@@ -4447,6 +4987,15 @@ class ExpressionPkgResourcesResourceStreamCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkg_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -4459,13 +5008,21 @@ class ExpressionPkgResourcesResourceStreamCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4527,7 +5084,7 @@ class ExpressionPkgResourcesResourceStringCallBase(
         "resource_name",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkg_resources_resource_string_spec
 
@@ -4543,6 +5100,15 @@ class ExpressionPkgResourcesResourceStringCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkg_resources", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if (
@@ -4555,13 +5121,21 @@ class ExpressionPkgResourcesResourceStringCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4617,7 +5191,7 @@ class ExpressionPkgutilGetDataCallBase(
         "resource",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkgutil_get_data_spec
 
@@ -4632,6 +5206,15 @@ class ExpressionPkgutilGetDataCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkgutil", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not pkgutil_get_data_spec.isCompileTimeComputable(
@@ -4641,13 +5224,21 @@ class ExpressionPkgutilGetDataCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4703,7 +5294,7 @@ class ExpressionPkgutilIterModulesCallBase(
         "prefix|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = pkgutil_iter_modules_spec
 
@@ -4718,6 +5309,15 @@ class ExpressionPkgutilIterModulesCallBase(
         ExpressionBase.__init__(self, source_ref)
 
         self.attempted = False
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="pkgutil", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not pkgutil_iter_modules_spec.isCompileTimeComputable(
@@ -4727,13 +5327,21 @@ class ExpressionPkgutilIterModulesCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):
@@ -4877,7 +5485,7 @@ class ExpressionTensorflowFunctionCallBase(
         "experimental_follow_type_hints|optional",
     )
 
-    __slots__ = ("attempted",)
+    __slots__ = ("attempted", "hard_module_usages")
 
     spec = tensorflow_function_spec
 
@@ -4916,6 +5524,15 @@ class ExpressionTensorflowFunctionCallBase(
 
         # In module mode, we expect a changing environment, cannot optimize this
         self.attempted = shallMakeModule()
+        self.hard_module_usages = None
+
+    def _onHardModuleUsage(self, trace_collection):
+        if self.hard_module_usages is None:
+            self.hard_module_usages = makeHardModuleUsageAttempts(
+                module_name="tensorflow", source_ref=self.source_ref
+            )
+
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
     def computeExpression(self, trace_collection):
         if self.attempted or not tensorflow_function_spec.isCompileTimeComputable(
@@ -4934,13 +5551,21 @@ class ExpressionTensorflowFunctionCallBase(
             )
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
+            self._onHardModuleUsage(trace_collection)
 
             return self, None, None
 
         try:
-            return self.replaceWithCompileTimeValue(trace_collection)
+            result, change_tags, change_desc = self.replaceWithCompileTimeValue(
+                trace_collection
+            )
         finally:
             self.attempted = True
+
+        if result is self:
+            self._onHardModuleUsage(trace_collection)
+
+        return result, change_tags, change_desc
 
     @abstractmethod
     def replaceWithCompileTimeValue(self, trace_collection):

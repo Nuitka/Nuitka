@@ -3,18 +3,20 @@
 
 """Nodes related to raising and making exceptions."""
 
+from nuitka.Builtins import builtin_exception_constructor_raises
 from nuitka.PythonVersions import python_version
 
 from .ChildrenHavingMixins import (
-    ChildHavingExceptionTypeMixin,
-    ChildrenHavingExceptionMatchTypeMixin,
-    ChildrenHavingExceptionRaisedMixin,
+    ChildrenExpressionExceptionGroupMatchMixin,
+    ChildrenExpressionExceptionGroupPrepareReraiseMixin,
+    ChildrenExpressionRaiseExceptionMixin,
 )
 from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
 from .ExpressionBasesGenerated import (
     ExpressionBuiltinMakeExceptionAttributeErrorBase,
     ExpressionBuiltinMakeExceptionBase,
     ExpressionBuiltinMakeExceptionImportErrorBase,
+    ExpressionBuiltinMakeExceptionMayRaiseBase,
     ExpressionBuiltinMakeExceptionNameErrorBase,
 )
 from .NodeBases import SideEffectsFromChildrenMixin, StatementBase
@@ -101,16 +103,16 @@ class StatementRaiseException(
         return "exception raise statement"
 
 
-class StatementReraiseException(StatementRaiseExceptionMixin, StatementBase):
-    kind = "STATEMENT_RERAISE_EXCEPTION"
+class StatementReraiseExceptionBase(StatementRaiseExceptionMixin, StatementBase):
+    def __init__(self, source_ref):
+        StatementBase.__init__(self, source_ref)
 
     def finalize(self):
         del self.parent
 
-    def computeStatement(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
-        return self, None, None
+    @staticmethod
+    def isStatementReraiseException():
+        return True
 
     # TODO: Not actually true, leads to wrong frame attached if there is
     # no pending exception.
@@ -123,6 +125,25 @@ class StatementReraiseException(StatementRaiseExceptionMixin, StatementBase):
         return "exception re-raise statement"
 
 
+class StatementReraiseExceptionImplicit(StatementReraiseExceptionBase):
+    kind = "STATEMENT_RERAISE_EXCEPTION_IMPLICIT"
+
+    def computeStatement(self, trace_collection):
+        trace_collection.onExceptionReraiseExit()
+
+        return self, None, None
+
+
+class StatementReraiseExceptionExplicit(StatementReraiseExceptionBase):
+    kind = "STATEMENT_RERAISE_EXCEPTION_EXPLICIT"
+
+    def computeStatement(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
+        trace_collection.onExceptionReraiseExit()
+
+        return self, None, None
+
+
 class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
     kind = "STATEMENT_PUBLISH_EXCEPTION_VALUE"
 
@@ -130,6 +151,7 @@ class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
     auto_compute_handling = "operation"
 
     def computeStatementOperation(self, trace_collection):
+        trace_collection.onExceptionStatePublish(self).addUsage()
         return self, None, None
 
     def mayRaiseException(self, exception_type):
@@ -143,7 +165,7 @@ class StatementPublishExceptionValue(StatementPublishExceptionValueBase):
         return "publish exception value statement"
 
 
-class ExpressionRaiseException(ChildHavingExceptionTypeMixin, ExpressionBase):
+class ExpressionRaiseException(ChildrenExpressionRaiseExceptionMixin, ExpressionBase):
     """Expression that raises an exception.
 
     CPython only knows exception raising as a statement, whereas Nuitka uses
@@ -155,7 +177,7 @@ class ExpressionRaiseException(ChildHavingExceptionTypeMixin, ExpressionBase):
     named_children = ("exception_type",)
 
     def __init__(self, exception_type, source_ref):
-        ChildHavingExceptionTypeMixin.__init__(
+        ChildrenExpressionRaiseExceptionMixin.__init__(
             self,
             exception_type=exception_type,
         )
@@ -221,16 +243,67 @@ class ExpressionBuiltinMakeException(ExpressionBuiltinMakeExceptionBase):
     def computeExpression(self, trace_collection):
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
-
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
+
+
+class ExpressionBuiltinMakeExceptionMayRaise(
+    ExpressionBuiltinMakeExceptionMayRaiseBase
+):
+    kind = "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE"
+
+    named_children = ("args|tuple",)
+
+    __slots__ = ("exception_name", "for_raise")
+
+    @staticmethod
+    def isExpressionBuiltinCall():
+        return True
+
+    auto_compute_handling = "operation"
+
+    def __init__(self, exception_name, args, for_raise, source_ref):
+        ExpressionBuiltinMakeExceptionMayRaiseBase.__init__(
+            self, args, source_ref=source_ref
+        )
+
+        self.exception_name = exception_name
+        self.for_raise = for_raise
+
+    def getDetails(self):
+        return {"exception_name": self.exception_name, "for_raise": self.for_raise}
+
+    def getExceptionName(self):
+        return self.exception_name
+
+    def computeExpression(self, trace_collection):
+        # A specialized constructor can invoke user code, e.g. __index__.
+        for arg in self.subnode_args:
+            arg.onContentEscapes(trace_collection)
+
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+def makeExpressionBuiltinMakeException(exception_name, args, for_raise, source_ref):
+    if builtin_exception_constructor_raises[exception_name]:
+        node_class = ExpressionBuiltinMakeExceptionMayRaise
+    else:
+        node_class = ExpressionBuiltinMakeException
+
+    return node_class(
+        exception_name=exception_name,
+        args=args,
+        for_raise=for_raise,
+        source_ref=source_ref,
+    )
 
 
 class ExpressionBuiltinMakeExceptionImportError(
@@ -258,13 +331,6 @@ class ExpressionBuiltinMakeExceptionImportError(
 
     def computeExpression(self, trace_collection):
         return self, None, None
-
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
 
     @staticmethod
     def mayRaiseExceptionOperation():
@@ -309,13 +375,6 @@ class ExpressionBuiltinMakeExceptionAttributeError(
     def computeExpression(self, trace_collection):
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
-
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
@@ -347,13 +406,6 @@ class ExpressionBuiltinMakeExceptionNameError(
     def computeExpression(self, trace_collection):
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        for arg in self.subnode_args:
-            if arg.mayRaiseException(exception_type):
-                return True
-
-        return False
-
     @staticmethod
     def mayRaiseExceptionOperation():
         return False
@@ -384,6 +436,7 @@ class ExpressionCaughtExceptionValueRef(ExpressionCaughtMixin, ExpressionBase):
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpressionRaw(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
         # TODO: Might be predictable based on the exception handler this is in.
         return self, None, None
 
@@ -395,11 +448,12 @@ class ExpressionCaughtExceptionTracebackRef(ExpressionCaughtMixin, ExpressionBas
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpressionRaw(self, trace_collection):
+        trace_collection.onExceptionStateAccess()
         return self, None, None
 
 
 class ExpressionExceptionGroupMatch(
-    ChildrenHavingExceptionMatchTypeMixin, ExpressionBase
+    ChildrenExpressionExceptionGroupMatchMixin, ExpressionBase
 ):
 
     kind = "EXPRESSION_EXCEPTION_GROUP_MATCH"
@@ -407,16 +461,22 @@ class ExpressionExceptionGroupMatch(
     named_children = ("exception", "match_type")
 
     def __init__(self, exception, match_type, source_ref):
-        ChildrenHavingExceptionMatchTypeMixin.__init__(self, exception, match_type)
+        ChildrenExpressionExceptionGroupMatchMixin.__init__(self, exception, match_type)
 
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpression(self, trace_collection):
+        trace_collection.onExceptionRaiseExit(BaseException)
+
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionExceptionGroupPrepareReraise(
-    ChildrenHavingExceptionRaisedMixin, ExpressionBase
+    ChildrenExpressionExceptionGroupPrepareReraiseMixin, ExpressionBase
 ):
 
     kind = "EXPRESSION_EXCEPTION_GROUP_PREPARE_RERAISE"
@@ -424,12 +484,20 @@ class ExpressionExceptionGroupPrepareReraise(
     named_children = ("exception", "raised")
 
     def __init__(self, exception, raised, source_ref):
-        ChildrenHavingExceptionRaisedMixin.__init__(self, exception, raised)
+        ChildrenExpressionExceptionGroupPrepareReraiseMixin.__init__(
+            self, exception, raised
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpression(self, trace_collection):
+        trace_collection.onExceptionRaiseExit(BaseException)
+
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 def makeBuiltinMakeExceptionNode(
@@ -472,7 +540,7 @@ def makeBuiltinMakeExceptionNode(
         assert name is None
         assert path is None
 
-        return ExpressionBuiltinMakeException(
+        return makeExpressionBuiltinMakeException(
             exception_name=exception_name,
             args=args,
             for_raise=for_raise,

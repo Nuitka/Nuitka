@@ -70,8 +70,8 @@ void setupWarningsLate(PyThreadState *tstate) {
 
 #if PYTHON_NO_UNRAISABLE && PYTHON_VERSION >= 0x380
 static PyObject *Nuitka_IgnoreUnraisable(PyObject *self, PyObject *args) {
-    (void)self;
-    (void)args;
+    NUITKA_UNREFERENCED_PARAMETER(self);
+    NUITKA_UNREFERENCED_PARAMETER(args);
 
     Py_INCREF_IMMORTAL(Py_None);
     return Py_None;

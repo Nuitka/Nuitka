@@ -294,6 +294,10 @@ class NodeBase(NodeMetaClassBase):
         return False
 
     @staticmethod
+    def isExpressionImportModule():
+        return False
+
+    @staticmethod
     def isStatementAssignmentVariable():
         return False
 
@@ -303,6 +307,10 @@ class NodeBase(NodeMetaClassBase):
 
     @staticmethod
     def isStatementReleaseVariable():
+        return False
+
+    @staticmethod
+    def isStatementReraiseException():
         return False
 
     @staticmethod

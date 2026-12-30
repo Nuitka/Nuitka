@@ -305,54 +305,58 @@ def executePASS1():
 
     base_dir = os.path.join("..", "..")
 
-    for package in PACKAGE_LIST:
-        package = package.replace("/", os.path.sep)
+    # The compiled compiler runs with the build directory holding the "nuitka"
+    # package, while the source compiler needs the checkout on the module search
+    # path to find the same modules for identical import lowering decisions.
+    with withPythonPathChange(os.path.abspath(base_dir)):
+        for package in PACKAGE_LIST:
+            package = package.replace("/", os.path.sep)
 
-        source_dir = os.path.join(base_dir, package)
-        target_dir = package
+            source_dir = os.path.join(base_dir, package)
+            target_dir = package
 
-        removeDirectory(
-            path=target_dir,
-            logger=test_logger,
-            ignore_errors=False,
-            extra_recommendation=None,
-        )
+            removeDirectory(
+                path=target_dir,
+                logger=test_logger,
+                ignore_errors=False,
+                extra_recommendation=None,
+            )
 
-        os.mkdir(target_dir)
+            os.mkdir(target_dir)
 
-        for path, filename in listDir(target_dir):
-            if filename.endswith((".so", ".dylib")):
-                os.unlink(path)
+            for path, filename in listDir(target_dir):
+                if filename.endswith((".so", ".dylib")):
+                    os.unlink(path)
 
-        for path, filename in listDir(source_dir):
-            if not filename.endswith(".py"):
-                continue
+            for path, filename in listDir(source_dir):
+                if not filename.endswith(".py"):
+                    continue
 
-            if filename.startswith(".#"):
-                continue
+                if filename.startswith(".#"):
+                    continue
 
-            if filename != "__init__.py":
-                _traceCompilation(path=path, pass_number=1)
+                if filename != "__init__.py":
+                    _traceCompilation(path=path, pass_number=1)
 
-                command = [
-                    os.environ["PYTHON"],
-                    nuitka_main_path,
-                    "--mode=module",
-                    "--nofollow-imports",
-                    "--output-dir=%s" % target_dir,
-                    "--no-pyi-file",
-                    path,
-                ]
-                command += os.getenv("NUITKA_EXTRA_OPTIONS", "").split()
+                    command = [
+                        os.environ["PYTHON"],
+                        nuitka_main_path,
+                        "--mode=module",
+                        "--nofollow-imports",
+                        "--output-dir=%s" % target_dir,
+                        "--no-pyi-file",
+                        path,
+                    ]
+                    command += os.getenv("NUITKA_EXTRA_OPTIONS", "").split()
 
-                my_print("Command: ", " ".join(command))
+                    my_print("Command: ", " ".join(command))
 
-                result = subprocess.call(command)
+                    result = subprocess.call(command)
 
-                if result != 0:
-                    sys.exit(result)
-            else:
-                shutil.copyfile(path, os.path.join(target_dir, filename))
+                    if result != 0:
+                        sys.exit(result)
+                else:
+                    shutil.copyfile(path, os.path.join(target_dir, filename))
 
     _traceCompilation(path=nuitka_main_path, pass_number=1)
 
@@ -531,7 +535,12 @@ def executePASS2():
         "PASS 2: Compiling from compiler running from entry '.exe' and many extension files."
     )
 
-    with withPythonPathChange(getPythonSysPath()):
+    # The checkout is the fallback for modules not compiled in PASS 1, e.g.
+    # "nuitka.targets", so that both compilers make the same import lowering
+    # decisions.
+    with withPythonPathChange(
+        getPythonSysPath().split(os.pathsep) + [os.path.join("..", "..")]
+    ):
         # Windows will load the compiled modules (pyd) only from PYTHONPATH, so we
         # have to add it.
         if os.name == "nt":

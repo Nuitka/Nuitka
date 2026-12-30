@@ -6,6 +6,7 @@
 import math
 
 from nuitka.__past__ import builtins
+from nuitka.Builtins import builtin_exception_names
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 from nuitka.Tracing import optimization_logger
@@ -205,54 +206,68 @@ class BuiltinParameterSpecNoKeywords(BuiltinParameterSpec):
         return self.builtin(*arg_list)
 
 
-class BuiltinParameterSpecExceptionsKwOnly(BuiltinParameterSpec):
-    def __init__(self, exception_name, kw_only_args):
-        BuiltinParameterSpec.__init__(
-            self,
-            name=exception_name,
-            arg_names=(),
-            default_count=len(kw_only_args),
-            list_star_arg="args",
-            kw_only_args=kw_only_args,
-        )
-
-
-class BuiltinParameterSpecExceptions(BuiltinParameterSpec):
-    def __init__(self, exception_name):
-        BuiltinParameterSpec.__init__(
-            self,
+builtin_exception_specs = dict(
+    (
+        exception_name,
+        BuiltinParameterSpecNoKeywords(
             name=exception_name,
             arg_names=(),
             default_count=0,
             list_star_arg="args",
-        )
+        ),
+    )
+    for exception_name in builtin_exception_names
+)
 
-    def allowsKeywords(self):
-        return False
+if python_version >= 0x300:
+    builtin_exception_specs["ImportError"] = BuiltinParameterSpec(
+        name="ImportError",
+        arg_names=(),
+        default_count=2,
+        list_star_arg="args",
+        kw_only_args=("name", "path"),
+    )
 
-    def getCallableName(self):
-        return "exceptions." + self.getName()
+if python_version >= 0x360:
+    builtin_exception_specs["ModuleNotFoundError"] = BuiltinParameterSpec(
+        name="ModuleNotFoundError",
+        arg_names=(),
+        default_count=2,
+        list_star_arg="args",
+        kw_only_args=("name", "path"),
+    )
 
+if python_version >= 0x3A0:
+    builtin_exception_specs["AttributeError"] = BuiltinParameterSpec(
+        name="AttributeError",
+        arg_names=(),
+        default_count=2,
+        list_star_arg="args",
+        kw_only_args=("name", "obj"),
+    )
+    builtin_exception_specs["NameError"] = BuiltinParameterSpec(
+        name="NameError",
+        arg_names=(),
+        default_count=1,
+        list_star_arg="args",
+        kw_only_args=("name",),
+    )
 
-def makeBuiltinExceptionParameterSpec(exception_name):
-    is_new_import_error = (
-        exception_name == "ImportError" and python_version >= 0x300
-    ) or (exception_name == "ModuleNotFoundError" and python_version >= 0x360)
-
-    if is_new_import_error:
-        return BuiltinParameterSpecExceptionsKwOnly(
-            exception_name=exception_name, kw_only_args=("name", "path")
-        )
-    elif exception_name == "AttributeError" and python_version >= 0x3A0:
-        return BuiltinParameterSpecExceptionsKwOnly(
-            exception_name=exception_name, kw_only_args=("name", "obj")
-        )
-    elif exception_name == "NameError" and python_version >= 0x3A0:
-        return BuiltinParameterSpecExceptionsKwOnly(
-            exception_name=exception_name, kw_only_args=("name",)
-        )
-    else:
-        return BuiltinParameterSpecExceptions(exception_name=exception_name)
+builtin_exception_specs["UnicodeTranslateError"] = BuiltinParameterSpecNoKeywords(
+    name="UnicodeTranslateError",
+    arg_names=("object", "start", "end", "reason"),
+    default_count=0,
+)
+builtin_exception_specs["UnicodeDecodeError"] = BuiltinParameterSpecNoKeywords(
+    name="UnicodeDecodeError",
+    arg_names=("encoding", "object", "start", "end", "reason"),
+    default_count=0,
+)
+builtin_exception_specs["UnicodeEncodeError"] = BuiltinParameterSpecNoKeywords(
+    name="UnicodeEncodeError",
+    arg_names=("encoding", "object", "start", "end", "reason"),
+    default_count=0,
+)
 
 
 class BuiltinParameterSpecPosArgs(BuiltinParameterSpec):
@@ -425,21 +440,19 @@ builtin_eval_since_313_spec = BuiltinParameterSpecPosArgs(
     "eval", ("source",), ("globals", "locals"), default_count=2
 )
 
-# TODO: Convert the other specs with version differences, e.g. "compile",
-# "int", "sum" and "enumerate", to the "_since_"/"_before_" naming too, with
-# the version selection done in the users of the spec, and not here.
-if python_version < 0x300:
-    builtin_compile_spec = BuiltinParameterSpec(
-        "compile",
-        ("source", "filename", "mode", "flags", "dont_inherit"),
-        default_count=2,
-    )
-else:
-    builtin_compile_spec = BuiltinParameterSpec(
-        "compile",
-        ("source", "filename", "mode", "flags", "dont_inherit", "optimize"),
-        default_count=3,
-    )
+# TODO: Convert the other specs with version differences, e.g. "int", "sum"
+# and "enumerate", to the "_since_"/"_before_" naming too, with the version
+# selection done in the users of the spec, and not here.
+builtin_compile_before_3_spec = BuiltinParameterSpec(
+    "compile",
+    ("source", "filename", "mode", "flags", "dont_inherit"),
+    default_count=2,
+)
+builtin_compile_since_3_spec = BuiltinParameterSpec(
+    "compile",
+    ("source", "filename", "mode", "flags", "dont_inherit", "optimize"),
+    default_count=3,
+)
 
 builtin_exec_before_311_spec = BuiltinParameterSpecNoKeywords(
     "exec", ("source", "globals", "locals"), default_count=2
@@ -515,7 +528,7 @@ class BuiltinBytearraySpec(BuiltinParameterSpecPosArgs):
             if index_value is None:
                 return result
 
-            return index_value < 256
+            return index_value <= 256
         else:
             return result
 

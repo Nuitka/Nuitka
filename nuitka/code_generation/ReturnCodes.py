@@ -8,7 +8,7 @@ from nuitka.PythonVersions import python_version
 
 from .CodeHelpers import generateExpressionCode
 from .DeferredReleaseCodes import checkDeferredReleaseUse
-from .ExceptionCodes import getExceptionUnpublishedReleaseCode
+from .ExceptionCodes import getExceptionUnpublishedReleaseCodeForExit
 from .LabelCodes import getGotoCode
 
 
@@ -22,7 +22,7 @@ def _checkDeferredReleaseReturn(return_value_name, statement, context):
 
 
 def generateReturnCode(statement, emit, context):
-    getExceptionUnpublishedReleaseCode(emit, context)
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, context.getReturnTarget())
 
     return_value = statement.subnode_expression
 
@@ -52,13 +52,12 @@ def generateReturnCode(statement, emit, context):
 def generateReturnedValueCode(statement, emit, context):
     # pylint: disable=unused-argument
 
-    getExceptionUnpublishedReleaseCode(emit, context)
-
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, context.getReturnTarget())
     getGotoCode(label=context.getReturnTarget(), emit=emit)
 
 
 def generateReturnConstantCode(statement, emit, context):
-    getExceptionUnpublishedReleaseCode(emit, context)
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, context.getReturnTarget())
 
     return_value_name = context.getReturnValueName()
 
@@ -110,6 +109,7 @@ def generateGeneratorReturnValueCode(statement, emit, context):
         else:
             emit("Py_INCREF(%s);" % return_value_name)
 
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, context.getReturnTarget())
     getGotoCode(context.getReturnTarget(), emit)
 
 
@@ -138,6 +138,7 @@ def generateGeneratorReturnNoneCode(statement, emit, context):
         else:
             emit("Py_INCREF(%s);" % return_value_name)
 
+    getExceptionUnpublishedReleaseCodeForExit(emit, context, context.getReturnTarget())
     getGotoCode(context.getReturnTarget(), emit)
 
 

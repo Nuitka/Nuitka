@@ -14,10 +14,12 @@ from nuitka.importing.ImportCache import (
 )
 from nuitka.ModuleRegistry import replaceRootModule
 from nuitka.nodes.ModuleNodes import makeUncompiledPythonModule
-from nuitka.options import Options
 from nuitka.options.Options import isShowProgress, isStandaloneMode
 from nuitka.plugins.Hooks import (
     decideAssertions,
+    decideBytecodeCache,
+    decideBytecodeColumnNumbers,
+    decideBytecodeLineNumbers,
     decideDocStrings,
     onFrozenModuleBytecode,
 )
@@ -27,24 +29,52 @@ from nuitka.plugins.Plugins import (
     replaceFakeModule,
     replaceTriggerModule,
 )
+from nuitka.PythonVersions import python_version
 from nuitka.Tracing import inclusion_logger
 from nuitka.utils.FileOperations import getNormalizedPath
 
 
 def demoteSourceCodeToBytecode(
-    module_name, source_code, filename, is_package, remove_doc_strings
+    module_name,
+    source_code,
+    filename,
+    source_filename,
+    is_package,
+    remove_doc_strings,
+    remove_line_numbers,
 ):
-    """Compile source code to marshalled bytecode."""
+    """Compile source code to marshalled bytecode.
+
+    Args:
+        module_name: Name of the module being demoted.
+        source_code: Python source code text to compile.
+        filename: Runtime filename embedded in the compiled code object
+            outside standalone mode.
+        source_filename: Compile-time source filename passed to AST hooks.
+        is_package: Whether the module is a package.
+        remove_doc_strings: Whether to strip docstrings from the AST.
+        remove_line_numbers: Whether to normalize line numbers to 1; also
+            removes PEP 657 column spans on Python 3.11+.
+    """
 
     if isStandaloneMode():
         filename = module_name.asPath() + ".py"
 
     bytecode = compileSourceToBytecode(
+        module_name=module_name,
         source_code=source_code,
         filename=filename,
+        source_filename=source_filename,
+        is_package=is_package,
         remove_doc_strings=remove_doc_strings,
         remove_asserts=not decideAssertions(module_name),
-        remove_line_numbers=Options.shallRemoveBytecodeLineNumbers(),
+        remove_line_numbers=remove_line_numbers,
+        remove_column_numbers=(
+            remove_line_numbers
+            or (
+                python_version >= 0x3B0 and not decideBytecodeColumnNumbers(module_name)
+            )
+        ),
     )
 
     bytecode = onFrozenModuleBytecode(
@@ -71,8 +101,10 @@ def demoteCompiledModuleToBytecode(module):
         module_name=full_name,
         source_code=source_code,
         filename=module.getRunTimeFilename(),
+        source_filename=filename,
         is_package=module.isCompiledPythonPackage(),
         remove_doc_strings=not decideDocStrings(module),
+        remove_line_numbers=not decideBytecodeLineNumbers(module),
     )
 
     uncompiled_module = makeUncompiledPythonModule(
@@ -90,6 +122,9 @@ def demoteCompiledModuleToBytecode(module):
     distribution_names = module.getUsedDistributions()
     uncompiled_module.setUsedDistributions(distribution_names)
 
+    if module.isInternalModule():
+        uncompiled_module.markAsInternalModule()
+
     module.finalize()
 
     if isImportedModuleByName(full_name):
@@ -102,12 +137,13 @@ def demoteCompiledModuleToBytecode(module):
     if isFakeModule(module):
         replaceFakeModule(old=module, new=uncompiled_module)
 
-    writeImportedModulesNamesToCache(
-        module_name=full_name,
-        source_code=source_code,
-        used_modules=used_modules,
-        distribution_names=distribution_names,
-    )
+    if decideBytecodeCache(module_name=full_name) is not False:
+        writeImportedModulesNamesToCache(
+            module_name=full_name,
+            source_code=source_code,
+            used_modules=used_modules,
+            distribution_names=distribution_names,
+        )
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

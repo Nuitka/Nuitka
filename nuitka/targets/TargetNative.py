@@ -7,6 +7,9 @@ import ctypes
 import sys
 
 from nuitka.PythonVersions import getImportlibSubPackages
+from nuitka.PythonVersions import (
+    getModuleLinkerLibs as getNativeModuleLinkerLibs,
+)
 from nuitka.utils.StaticLibraries import (
     couldUseStaticLibPython as couldUseNativeStaticLibPython,
 )
@@ -18,11 +21,23 @@ from nuitka.utils.Utils import (
     getOS,
     isAIX,
     isMacOS,
+    isPosixWindows,
     isRPathUsingPlatform,
     isWin32OrPosixWindows,
+    isWin32Windows,
 )
 
 from .Targets import TargetBase
+
+
+def _getTargetOS():
+    if isWin32Windows():
+        return "Win32"
+
+    if isPosixWindows():
+        return "PosixWindows"
+
+    return getOS()
 
 
 def _getBinaryFormat():
@@ -57,7 +72,7 @@ class TargetNative(TargetBase):
             c_long_size=ctypes.sizeof(ctypes.c_long),
             c_longlong_size=ctypes.sizeof(ctypes.c_longlong),
             c_pointer_size=ctypes.sizeof(ctypes.c_void_p),
-            target_os=getOS(),
+            target_os=_getTargetOS(),
             target_arch=getArchitecture(),
             binary_format=_getBinaryFormat(),
             rpath_using=isRPathUsingPlatform(),
@@ -74,6 +89,10 @@ class TargetNative(TargetBase):
             python_debug=python_debug,
             dll_mode=dll_mode,
         )
+
+    def getModuleLinkerLibs(self):
+        """Return extra static link libraries needed by the host Python."""
+        return getNativeModuleLinkerLibs()
 
     def evaluateCompileTimeExpression(self, expression, setup_code):
         """Evaluate an expression with the running Python."""

@@ -220,10 +220,10 @@ static PyObject *_Nuitka_Frame_GetLocalsDict(struct Nuitka_FrameObject *nuitka_f
                 assert(Nuitka_CellOrPyCell_Check((PyObject *)value));
                 CHECK_OBJECT(value);
 
-                PyObject *cell_value = Nuitka_CellOrPyCell_GET((PyObject *)value);
+                PyObject *cell_value = Nuitka_CellOrPyCell_GetRef((PyObject *)value);
 
                 if (cell_value != NULL) {
-                    DICT_SET_ITEM_INFALLIBLE(tstate, result, *var_names, cell_value);
+                    DICT_SET_ITEM1_INFALLIBLE(tstate, result, *var_names, cell_value);
                 }
             }
 
@@ -589,8 +589,8 @@ static void Nuitka_Frame_tp_dealloc(PyObject *self) {
 static int Nuitka_Frame_tp_traverse(PyObject *self, visitproc visit, void *arg) {
     struct Nuitka_FrameObject *frame = (struct Nuitka_FrameObject *)self;
 
-    assert(Nuitka_Frame_CheckExact(self));
-    CHECK_OBJECT((PyObject *)frame);
+    CHECK_OBJECT_GC_TRAVERSE(self);
+    assert(Py_TYPE(self) == &Nuitka_Frame_Type);
     assert(_PyObject_GC_IS_TRACKED(frame));
 
     Py_VISIT(frame->m_frame.f_back);
@@ -1488,7 +1488,7 @@ static void _Nuitka_Frame_ChainException(PyThreadState *tstate,
         CHAIN_EXCEPTION(tstate, exception_state->exception_value);
     }
 #else
-    (void)keeper_exception_state;
+    NUITKA_UNREFERENCED_PARAMETER(keeper_exception_state);
 #endif
 }
 
@@ -1577,8 +1577,8 @@ void Nuitka_Frame_FormatUnboundClosureError(PyThreadState *tstate,
 
 static void _Nuitka_ReleaseLocalsWithDescription(char const *type_description, void *storage, int locals_count) {
     assert(type_description != NULL);
-    assert(type_description[0] != 0);
-    assert(locals_count != 0);
+    assert(locals_count >= 0);
+    assert((locals_count == 0) == (type_description[0] == 0));
 
     unsigned char const *w = (unsigned char const *)type_description;
     size_t offset = 0;
@@ -1648,17 +1648,18 @@ void dumpFrameStack(void) {
 
     while (current) {
 #if PYTHON_VERSION < 0x3b0
-        PyObject *current_repr = PyObject_Str((PyObject *)current);
-        PyObject *code_repr = PyObject_Str((PyObject *)current->f_code);
+        PyObject *current_repr = BUILTIN_STR_OR_UNICODE1((PyObject *)current);
+        PyObject *code_repr = BUILTIN_STR_OR_UNICODE1((PyObject *)current->f_code);
 #else
         PyObject *current_repr = NULL;
         if (current->current_frame->frame_obj != NULL) {
-            current_repr = PyObject_Str((PyObject *)current->current_frame->frame_obj);
+            current_repr = BUILTIN_STR_OR_UNICODE1((PyObject *)current->current_frame->frame_obj);
         } else {
             current_repr = const_str_empty;
             Py_INCREF(const_str_empty);
         }
-        PyObject *code_repr = PyObject_Str((PyObject *)Nuitka_InterpreterFrame_GetCodeObject(current->current_frame));
+        PyObject *code_repr =
+            BUILTIN_STR_OR_UNICODE1((PyObject *)Nuitka_InterpreterFrame_GetCodeObject(current->current_frame));
 #endif
 
         PRINT_FORMAT("Frame stack %d: %s %d %s\n", total--, Nuitka_String_AsString(current_repr), Py_REFCNT(current),
@@ -1684,7 +1685,7 @@ static void PRINT_UNCOMPILED_FRAME(char const *prefix, PyFrameObject *frame) {
     PRINT_STRING(" ");
 
     if (frame) {
-        PyObject *frame_str = PyObject_Str((PyObject *)frame);
+        PyObject *frame_str = BUILTIN_STR_OR_UNICODE1((PyObject *)frame);
         PRINT_ITEM(frame_str);
         Py_DECREF(frame_str);
 

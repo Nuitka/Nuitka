@@ -103,6 +103,14 @@ from .ExpressionShapeMixins import (
     ExpressionStrShapeExactMixin,
     ExpressionTupleShapeExactMixin,
 )
+from .NodeMakingHelpers import (
+    getLargeConstantShapeForExpandtabs,
+    getLargeConstantShapeForJoin,
+    getLargeConstantShapeForPadding,
+    getLargeConstantShapeForReplace,
+    getLargeConstantShapeForTranslate,
+)
+from .shapes.StandardShapes import vshape_unknown
 
 
 class ExpressionStrOperationCapitalizeBase(
@@ -236,6 +244,8 @@ class ExpressionStrOperationCenter3Base(
 ):
     """Base class for 'str.center' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -252,22 +262,43 @@ class ExpressionStrOperationCenter3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.center(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.center' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.center(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.center' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -292,6 +323,8 @@ class ExpressionStrOperationCenter2Base(
 ):
     """Base class for 'str.center' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -306,20 +339,41 @@ class ExpressionStrOperationCenter2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.center(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.center' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.center(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.center' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -345,6 +399,8 @@ class ExpressionBytesOperationCenter3Base(
 ):
     """Base class for 'bytes.center' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -361,22 +417,43 @@ class ExpressionBytesOperationCenter3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.center(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.center' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.center(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.center' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -401,6 +478,8 @@ class ExpressionBytesOperationCenter2Base(
 ):
     """Base class for 'bytes.center' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -415,20 +494,41 @@ class ExpressionBytesOperationCenter2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.center(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.center' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.center(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.center' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -1607,6 +1707,8 @@ class ExpressionStrOperationExpandtabs2Base(
 ):
     """Base class for 'str.expandtabs' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "tabsize",
@@ -1621,20 +1723,40 @@ class ExpressionStrOperationExpandtabs2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_tabsize.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.expandtabs(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_tabsize.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.expandtabs' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForExpandtabs(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_tabsize.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.expandtabs(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_tabsize.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.expandtabs' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -1658,6 +1780,8 @@ class ExpressionStrOperationExpandtabs1Base(
 ):
     """Base class for 'str.expandtabs' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = ("str_arg",)
 
     def __init__(self, str_arg, source_ref):
@@ -1668,16 +1792,36 @@ class ExpressionStrOperationExpandtabs1Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if self.subnode_str_arg.isCompileTimeConstant():
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.expandtabs(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.expandtabs' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForExpandtabs(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                8,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.expandtabs(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.expandtabs' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -1700,6 +1844,8 @@ class ExpressionBytesOperationExpandtabs2Base(
 ):
     """Base class for 'bytes.expandtabs' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "tabsize",
@@ -1714,20 +1860,40 @@ class ExpressionBytesOperationExpandtabs2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_tabsize.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.expandtabs(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_tabsize.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.expandtabs' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForExpandtabs(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_tabsize.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.expandtabs(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_tabsize.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.expandtabs' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -1751,6 +1917,8 @@ class ExpressionBytesOperationExpandtabs1Base(
 ):
     """Base class for 'bytes.expandtabs' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = ("bytes_arg",)
 
     def __init__(self, bytes_arg, source_ref):
@@ -1761,16 +1929,36 @@ class ExpressionBytesOperationExpandtabs1Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if self.subnode_bytes_arg.isCompileTimeConstant():
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.expandtabs(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.expandtabs' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForExpandtabs(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                8,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.expandtabs(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.expandtabs' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3515,6 +3703,8 @@ class ExpressionStrOperationJoinBase(
 ):
     """Base class for 'str.join' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "iterable",
@@ -3529,20 +3719,40 @@ class ExpressionStrOperationJoinBase(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_iterable.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.join(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_iterable.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.join' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForJoin(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_iterable.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.join(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_iterable.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.join' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3566,6 +3776,8 @@ class ExpressionBytesOperationJoinBase(
 ):
     """Base class for 'bytes.join' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "iterable",
@@ -3580,20 +3792,40 @@ class ExpressionBytesOperationJoinBase(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_iterable.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.join(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_iterable.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.join' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForJoin(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_iterable.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.join(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_iterable.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.join' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3633,6 +3865,8 @@ class ExpressionStrOperationLjust3Base(
 ):
     """Base class for 'str.ljust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -3649,22 +3883,43 @@ class ExpressionStrOperationLjust3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.ljust(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.ljust' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.ljust(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.ljust' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3689,6 +3944,8 @@ class ExpressionStrOperationLjust2Base(
 ):
     """Base class for 'str.ljust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -3703,20 +3960,41 @@ class ExpressionStrOperationLjust2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.ljust(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.ljust' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.ljust(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.ljust' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3742,6 +4020,8 @@ class ExpressionBytesOperationLjust3Base(
 ):
     """Base class for 'bytes.ljust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -3758,22 +4038,43 @@ class ExpressionBytesOperationLjust3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.ljust(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.ljust' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.ljust(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.ljust' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -3798,6 +4099,8 @@ class ExpressionBytesOperationLjust2Base(
 ):
     """Base class for 'bytes.ljust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -3812,20 +4115,41 @@ class ExpressionBytesOperationLjust2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.ljust(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.ljust' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.ljust(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.ljust' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -4317,6 +4641,8 @@ class ExpressionStrOperationReplace4Base(
 ):
     """Base class for 'str.replace' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "old",
@@ -4335,24 +4661,46 @@ class ExpressionStrOperationReplace4Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_old.isCompileTimeConstant()
             and self.subnode_new.isCompileTimeConstant()
             and self.subnode_count.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.replace(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_old.getCompileTimeConstant(),
-                    self.subnode_new.getCompileTimeConstant(),
-                    self.subnode_count.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.replace' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForReplace(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_old.getCompileTimeConstant(),
+                self.subnode_new.getCompileTimeConstant(),
+                self.subnode_count.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.replace(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_old.getCompileTimeConstant(),
+                        self.subnode_new.getCompileTimeConstant(),
+                        self.subnode_count.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.replace' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -4378,6 +4726,8 @@ class ExpressionStrOperationReplace3Base(
 ):
     """Base class for 'str.replace' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "old",
@@ -4394,22 +4744,44 @@ class ExpressionStrOperationReplace3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_old.isCompileTimeConstant()
             and self.subnode_new.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.replace(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_old.getCompileTimeConstant(),
-                    self.subnode_new.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.replace' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForReplace(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_old.getCompileTimeConstant(),
+                self.subnode_new.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.replace(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_old.getCompileTimeConstant(),
+                        self.subnode_new.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.replace' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -4436,6 +4808,8 @@ class ExpressionBytesOperationReplace4Base(
 ):
     """Base class for 'bytes.replace' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "old",
@@ -4454,24 +4828,46 @@ class ExpressionBytesOperationReplace4Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_old.isCompileTimeConstant()
             and self.subnode_new.isCompileTimeConstant()
             and self.subnode_count.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.replace(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_old.getCompileTimeConstant(),
-                    self.subnode_new.getCompileTimeConstant(),
-                    self.subnode_count.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.replace' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForReplace(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_old.getCompileTimeConstant(),
+                self.subnode_new.getCompileTimeConstant(),
+                self.subnode_count.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.replace(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_old.getCompileTimeConstant(),
+                        self.subnode_new.getCompileTimeConstant(),
+                        self.subnode_count.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.replace' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -4497,6 +4893,8 @@ class ExpressionBytesOperationReplace3Base(
 ):
     """Base class for 'bytes.replace' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "old",
@@ -4513,22 +4911,44 @@ class ExpressionBytesOperationReplace3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_old.isCompileTimeConstant()
             and self.subnode_new.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.replace(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_old.getCompileTimeConstant(),
-                    self.subnode_new.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.replace' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForReplace(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_old.getCompileTimeConstant(),
+                self.subnode_new.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.replace(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_old.getCompileTimeConstant(),
+                        self.subnode_new.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.replace' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -5225,6 +5645,8 @@ class ExpressionStrOperationRjust3Base(
 ):
     """Base class for 'str.rjust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -5241,22 +5663,43 @@ class ExpressionStrOperationRjust3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.rjust(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.rjust' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.rjust(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.rjust' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -5281,6 +5724,8 @@ class ExpressionStrOperationRjust2Base(
 ):
     """Base class for 'str.rjust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -5295,20 +5740,41 @@ class ExpressionStrOperationRjust2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.rjust(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.rjust' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.rjust(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.rjust' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -5334,6 +5800,8 @@ class ExpressionBytesOperationRjust3Base(
 ):
     """Base class for 'bytes.rjust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -5350,22 +5818,43 @@ class ExpressionBytesOperationRjust3Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
             and self.subnode_fillchar.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.rjust(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                    self.subnode_fillchar.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.rjust' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                self.subnode_fillchar.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.rjust(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                        self.subnode_fillchar.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.rjust' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -5390,6 +5879,8 @@ class ExpressionBytesOperationRjust2Base(
 ):
     """Base class for 'bytes.rjust' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -5404,20 +5895,41 @@ class ExpressionBytesOperationRjust2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.rjust(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.rjust' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.rjust(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.rjust' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -7309,6 +7821,8 @@ class ExpressionStrOperationTranslate2Base(
 ):
     """Base class for 'str.translate' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "table",
@@ -7323,20 +7837,40 @@ class ExpressionStrOperationTranslate2Base(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_table.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.translate(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_table.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.translate' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForTranslate(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_table.getCompileTimeConstant(),
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.translate(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_table.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.translate' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -7655,6 +8189,8 @@ class ExpressionStrOperationZfillBase(
 ):
     """Base class for 'str.zfill' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "str_arg",
         "width",
@@ -7669,20 +8205,41 @@ class ExpressionStrOperationZfillBase(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_str_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: str.zfill(
-                    self.subnode_str_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'str.zfill' with constant values.",
-                user_provided=self.subnode_str_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_str_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: str.zfill(
+                        self.subnode_str_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'str.zfill' with constant values.",
+                    user_provided=self.subnode_str_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)
@@ -7706,6 +8263,8 @@ class ExpressionBytesOperationZfillBase(
 ):
     """Base class for 'bytes.zfill' operation node."""
 
+    __slots__ = ("shape",)
+
     named_children = (
         "bytes_arg",
         "width",
@@ -7720,20 +8279,41 @@ class ExpressionBytesOperationZfillBase(
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            if self.mayRaiseExceptionOperation():
+                trace_collection.onExceptionRaiseExit(BaseException)
+
+            return self, None, None
+
         if (
             self.subnode_bytes_arg.isCompileTimeConstant()
             and self.subnode_width.isCompileTimeConstant()
         ):
-            return trace_collection.getCompileTimeComputationResult(
-                node=self,
-                computation=lambda: bytes.zfill(
-                    self.subnode_bytes_arg.getCompileTimeConstant(),
-                    self.subnode_width.getCompileTimeConstant(),
-                ),
-                description="Built-in 'bytes.zfill' with constant values.",
-                user_provided=self.subnode_bytes_arg.user_provided,
+            shape = getLargeConstantShapeForPadding(
+                self.subnode_bytes_arg.getCompileTimeConstant(),
+                self.subnode_width.getCompileTimeConstant(),
+                None,
+                self.getTypeShape(),
             )
+
+            if shape is None:
+                return trace_collection.getCompileTimeComputationResult(
+                    node=self,
+                    computation=lambda: bytes.zfill(
+                        self.subnode_bytes_arg.getCompileTimeConstant(),
+                        self.subnode_width.getCompileTimeConstant(),
+                    ),
+                    description="Built-in 'bytes.zfill' with constant values.",
+                    user_provided=self.subnode_bytes_arg.user_provided,
+                )
+
+            self.shape = shape
 
         if self.mayRaiseExceptionOperation():
             trace_collection.onExceptionRaiseExit(BaseException)

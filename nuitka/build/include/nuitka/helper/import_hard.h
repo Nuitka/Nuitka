@@ -22,11 +22,15 @@ extern PyObject *IMPORT_HARD__FROZEN_IMPORTLIB_EXTERNAL(void);
 
 extern PyObject *IMPORT_HARD__IO(void);
 
+#if PYTHON_VERSION >= 0x300
 extern PyObject *IMPORT_HARD_BUILTINS(void);
+#endif
 
 extern PyObject *IMPORT_HARD_CTYPES(void);
 
+#if PYTHON_VERSION >= 0x370
 extern PyObject *IMPORT_HARD_CTYPES___AIX(void);
+#endif
 
 extern PyObject *IMPORT_HARD_CTYPES___ENDIAN(void);
 
@@ -44,7 +48,9 @@ extern PyObject *IMPORT_HARD_FUNCTOOLS(void);
 extern PyObject *IMPORT_HARD_IMP(void);
 #endif
 
+#if PYTHON_VERSION >= 0x270
 extern PyObject *IMPORT_HARD_IMPORTLIB(void);
+#endif
 
 #if PYTHON_VERSION >= 0x380
 extern PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void);
@@ -52,6 +58,10 @@ extern PyObject *IMPORT_HARD_IMPORTLIB__METADATA(void);
 
 #if PYTHON_VERSION >= 0x370
 extern PyObject *IMPORT_HARD_IMPORTLIB__RESOURCES(void);
+#endif
+
+#if PYTHON_VERSION >= 0x300
+extern PyObject *IMPORT_HARD_IMPORTLIB__UTIL(void);
 #endif
 
 extern PyObject *IMPORT_HARD_IMPORTLIB_METADATA(void);
@@ -86,7 +96,9 @@ extern PyObject *IMPORT_HARD_SITE(void);
 
 extern PyObject *IMPORT_HARD_SYS(void);
 
+#if PYTHON_VERSION >= 0x270
 extern PyObject *IMPORT_HARD_SYSCONFIG(void);
+#endif
 
 extern PyObject *IMPORT_HARD_TENSORFLOW(void);
 

@@ -26,12 +26,11 @@ def counted_plugin_method(plugin_method):
                 include_sleep_time=False,
                 use_perf_counters=False,
             )
-            with timer_report:
-                result = plugin_method(*args, **kw)
-
-            counted_plugin_methods[name][1] += timer_report.getTimer().getDelta()
-
-            return result
+            try:
+                with timer_report:
+                    return plugin_method(*args, **kw)
+            finally:
+                counted_plugin_methods[name][1] += timer_report.getTimer().getDelta()
 
         return plugin_method(*args, **kw)
 

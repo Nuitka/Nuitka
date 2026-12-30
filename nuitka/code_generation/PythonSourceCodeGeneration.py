@@ -12,7 +12,13 @@ import os
 import re
 import types
 
-from nuitka.__past__ import GenericAlias, UnionType, frozendict, re_sub
+from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
+    GenericAlias,
+    UnionType,
+    frozendict,
+    re_sub,
+    xrange,
+)
 from nuitka.Constants import EllipsisType, NoneType, NotImplementedType
 from nuitka.Errors import NuitkaCodeDeficit
 from nuitka.nodes.AttributeNodesGenerated import (
@@ -77,19 +83,22 @@ def _isNameShadowedInLocalOrClosureScope(node, name):
     if current is None or not current.isExpressionFunctionBodyBase():
         return False
 
+    argument_name = None
+
     for parameter_name in current.getParameters().getParameterNames():
-        source_name = (
-            parameter_name if parameter_name.isidentifier() else _annotate_argument_name
-        )
+        if parameter_name.isidentifier():
+            source_name = parameter_name
+        else:
+            if argument_name is None:
+                argument_name = _getAnnotateArgumentName(current)
+            source_name = argument_name
+
         if source_name == name:
             return True
 
     for closure_variable in current.getClosureVariables():
         if getAnnotateSourceVariableName(closure_variable) == name:
             return True
-
-    if current.getClosureVariables() and current.getFunctionName() == name:
-        return True
 
     return False
 
@@ -146,12 +155,11 @@ def _generateConstantTypeRefSource(expression):
 
 
 def _formatConstantFloat(value, expression):
-    # pylint: disable=unused-argument
     # "repr" gives bare "inf", "-inf" and "nan", which are names, not literals.
     result = repr(value)
 
     if result in ("inf", "-inf", "nan"):
-        return 'float("%s")' % result
+        return '%s("%s")' % (_getBuiltinCallableSource(expression, "float"), result)
 
     return result
 
@@ -162,12 +170,21 @@ def _formatConstantComplex(value, expression):
     # "repr" of complex numbers with nan/inf components yields bare
     # "nan"/"inf" tokens (e.g. "(nan+1j)"), which are names, not literals.
     if repr(real) in ("inf", "-inf", "nan") or repr(imag) in ("inf", "-inf", "nan"):
-        return "complex(%s, %s)" % (
+        return "%s(%s, %s)" % (
+            _getBuiltinCallableSource(expression, "complex"),
             _formatConstantFloat(real, expression),
             _formatConstantFloat(imag, expression),
         )
 
     return repr(value)
+
+
+def _formatConstantBytearray(value, expression):
+    bytearray_source = _getBuiltinCallableSource(expression, "bytearray")
+    if not value:
+        return "%s()" % bytearray_source
+
+    return "%s(%r)" % (bytearray_source, bytes(value))
 
 
 def _formatConstantRepr(value, expression):
@@ -204,7 +221,26 @@ def _formatConstantSlice(value, expression):
     while len(parts) > 1 and parts[-1] == "None":
         parts.pop()
 
-    return "slice(%s)" % ", ".join(parts)
+    return "%s(%s)" % (
+        _getBuiltinCallableSource(expression, "slice"),
+        ", ".join(parts),
+    )
+
+
+def _formatConstantXrange(value, expression):
+    parts = [
+        _formatConstantElement(value.start, expression),
+        _formatConstantElement(value.stop, expression),
+    ]
+
+    step = _formatConstantElement(value.step, expression)
+    if step != "1":
+        parts.append(step)
+
+    return "%s(%s)" % (
+        _getBuiltinCallableSource(expression, "range"),
+        ", ".join(parts),
+    )
 
 
 def _formatConstantTuple(value, expression):
@@ -233,25 +269,28 @@ def _formatConstantDict(value, expression):
 
 def _formatConstantSet(value, expression):
     if not value:
-        return "set()"
+        return "%s()" % _getBuiltinCallableSource(expression, "set")
 
     return "{%s}" % ", ".join(_formatConstantElement(e, expression) for e in value)
 
 
 def _formatConstantFrozenset(value, expression):
+    frozenset_source = _getBuiltinCallableSource(expression, "frozenset")
     if not value:
-        return "frozenset()"
+        return "%s()" % frozenset_source
 
-    return "frozenset({%s})" % ", ".join(
-        _formatConstantElement(e, expression) for e in value
+    return "%s({%s})" % (
+        frozenset_source,
+        ", ".join(_formatConstantElement(e, expression) for e in value),
     )
 
 
 def _formatConstantFrozendict(value, expression):
+    frozendict_source = _getBuiltinCallableSource(expression, "frozendict")
     if not value:
-        return "frozendict()"
+        return "%s()" % frozendict_source
 
-    return "frozendict(%s)" % _formatConstantDict(value, expression)
+    return "%s(%s)" % (frozendict_source, _formatConstantDict(value, expression))
 
 
 # Dispatch by exact constant type. The 'GenericAlias', 'UnionType' and
@@ -262,13 +301,14 @@ _constant_formatters = {
     int: _formatConstantRepr,
     bool: _formatConstantRepr,
     bytes: _formatConstantRepr,
-    bytearray: _formatConstantRepr,
+    bytearray: _formatConstantBytearray,
     float: _formatConstantFloat,
     complex: _formatConstantComplex,
     NoneType: _formatConstantRepr,
     EllipsisType: _formatEllipsisValue,
     NotImplementedType: _formatNotImplementedValue,
     slice: _formatConstantSlice,
+    xrange: _formatConstantXrange,
     GenericAlias: _formatConstantStr,
     UnionType: _formatConstantStr,
     types.BuiltinFunctionType: _formatFunctionValue,
@@ -329,29 +369,16 @@ def _generateDictConstantSource(expression):
 
 
 def _generateFrozendictConstantSource(expression):
-    constant_value = expression.getCompileTimeConstant()
-
-    if not constant_value:
-        return "frozendict()", _PREC_POSTFIX
-
     return (
-        "frozendict(%s)" % _formatConstantDict(constant_value, expression),
+        _formatConstantFrozendict(expression.getCompileTimeConstant(), expression),
         _PREC_POSTFIX,
     )
 
 
 def _getImportedAttributePath(node):
     """Return dotted module/attribute path represented by an import node, or 'None'."""
-    if (
-        node.isExpressionImportModuleHard()
-        or node.isExpressionImportModuleFixed()
-        or node.isExpressionImportModuleBuiltin()
-    ):
-        value_name = (
-            node.getValueName()
-            if hasattr(node, "getValueName")
-            else node.getModuleName()
-        )
+    if node.isExpressionImportModule():
+        value_name = node.getValueName()
         return value_name.asString() if hasattr(value_name, "asString") else value_name
     elif node.isExpressionImportName():
         parent_path = _getImportedAttributePath(node.subnode_module)
@@ -562,7 +589,10 @@ def _generateConstantComplexRefSource(expression):
 
 
 def _generateConstantBytearrayRefSource(expression):
-    return repr(expression.getCompileTimeConstant()), _PREC_POSTFIX
+    return (
+        _formatConstantBytearray(expression.getCompileTimeConstant(), expression),
+        _PREC_POSTFIX,
+    )
 
 
 def _generateConstantSliceRefSource(expression):
@@ -573,18 +603,10 @@ def _generateConstantSliceRefSource(expression):
 
 
 def _generateConstantXrangeRefSource(expression):
-    value = expression.getCompileTimeConstant()
-
-    parts = [
-        _formatConstantElement(value.start, expression),
-        _formatConstantElement(value.stop, expression),
-    ]
-
-    step = _formatConstantElement(value.step, expression)
-    if step != "1":
-        parts.append(step)
-
-    return "range(%s)" % ", ".join(parts), _PREC_POSTFIX
+    return (
+        _formatConstantXrange(expression.getCompileTimeConstant(), expression),
+        _PREC_POSTFIX,
+    )
 
 
 def _generateConstantBoolRefSource(expression):
@@ -703,12 +725,11 @@ def _generateSubscriptArgumentSource(subscript):
                 for element in subscript.getCompileTimeConstant()
             ]
         )
-    elif subscript.isExpressionBuiltinTuple() and _isUnpackListCall(
-        subscript.subnode_value
-    ):
-        return _formatSubscriptTupleItems(
-            _formatSequenceUnpackItems(subscript.subnode_value.subnode_values[0])
-        )
+    elif subscript.isExpressionBuiltinTuple():
+        items = _getListUnpackingItemsSource(subscript.subnode_value)
+        if items is not None:
+            return _formatSubscriptTupleItems(items)
+        return _generateSubscriptItemSource(subscript)
     else:
         return _generateSubscriptItemSource(subscript)
 
@@ -909,14 +930,34 @@ def _formatSequenceUnpackItems(tuple_arg):
                 )
             else:
                 items.append("*" + _generateSubExpressionSource(item, _PREC_BIT_OR))
-    else:
+    elif (
+        tuple_arg.isCompileTimeConstant()
+        and type(tuple_arg.getCompileTimeConstant()) is tuple
+    ):
         for item in tuple_arg.getCompileTimeConstant():
             if type(item) is tuple and len(item) == 1:
                 items.append(_formatConstantElement(item[0], tuple_arg))
             else:
                 items.append("*" + _formatConstantElement(item, tuple_arg))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported sequence unpack argument for source generation: %s"
+            % tuple_arg.kind
+        )
 
     return items
+
+
+def _getListUnpackingItemsSource(expression):
+    if _isUnpackListCall(expression):
+        return _formatSequenceUnpackItems(expression.subnode_values[0])
+
+    if expression.isExpressionOutlineBody() and expression.name == "sequence_unpacking":
+        kind, items = _getSequenceUnpackingOutlineData(expression)
+        if kind == "list":
+            return items
+
+    return None
 
 
 def _formatDictUnpackItems(tuple_arg):
@@ -949,7 +990,10 @@ def _formatDictUnpackItems(tuple_arg):
                 )
             else:
                 items.append("**" + _generateSubExpressionSource(item, _PREC_BIT_OR))
-    else:
+    elif (
+        tuple_arg.isCompileTimeConstant()
+        and type(tuple_arg.getCompileTimeConstant()) is tuple
+    ):
         for item in tuple_arg.getCompileTimeConstant():
             if type(item) is dict and len(item) == 1:
                 key, value = next(iter(item.items()))
@@ -962,6 +1006,11 @@ def _formatDictUnpackItems(tuple_arg):
                 )
             else:
                 items.append("**" + _formatConstantElement(item, tuple_arg))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported dict unpack argument for source generation: %s"
+            % tuple_arg.kind
+        )
 
     return items
 
@@ -970,59 +1019,103 @@ def _appendPositionalCallArgs(argument_sources, args, context_node):
     if args.isExpressionMakeTuple():
         for element in args.subnode_elements:
             argument_sources.append(generateExpressionSource(element))
-    else:
+    elif args.isCompileTimeConstant() and type(args.getCompileTimeConstant()) is tuple:
         for element in args.getCompileTimeConstant():
             argument_sources.append(_formatConstantElement(element, context_node))
+    else:
+        raise PythonSourceGenerationError(
+            "Unsupported positional call arguments for source generation: %s"
+            % args.kind
+        )
+
+
+def _formatConstantDictKeywordArguments(value, context_node):
+    argument_sources = []
+
+    for key, item in value.items():
+        value_source = _formatConstantElement(item, context_node)
+        if isinstance(key, str) and key.isidentifier() and not keyword.iskeyword(key):
+            argument_sources.append("%s=%s" % (key, value_source))
+        else:
+            argument_sources.append(
+                "**{%s: %s}" % (_formatConstantElement(key, context_node), value_source)
+            )
+
+    return argument_sources
+
+
+def _formatDictUnpackingGroupSources(group):
+    if group.isExpressionConstantDictRef() and not group.getCompileTimeConstant():
+        return []
+
+    return ["**" + _generateSubExpressionSource(group, _PREC_BIT_OR)]
 
 
 def _appendKeywordCallArgs(argument_sources, kwargs, context_node):
     if kwargs.isExpressionMakeDict():
         argument_sources.extend(_formatKeywordPairsArguments(kwargs.subnode_pairs))
+    elif (
+        kwargs.isCompileTimeConstant() and type(kwargs.getCompileTimeConstant()) is dict
+    ):
+        argument_sources.extend(
+            _formatConstantDictKeywordArguments(
+                kwargs.getCompileTimeConstant(), context_node
+            )
+        )
     else:
-        for key, value in kwargs.getCompileTimeConstant().items():
-            value_source = _formatConstantElement(value, context_node)
-            if (
-                isinstance(key, str)
-                and key.isidentifier()
-                and not keyword.iskeyword(key)
-            ):
-                argument_sources.append("%s=%s" % (key, value_source))
-            else:
-                argument_sources.append(
-                    "**{%s: %s}"
-                    % (_formatConstantElement(key, context_node), value_source)
-                )
+        raise PythonSourceGenerationError(
+            "Unsupported keyword call arguments for source generation: %s" % kwargs.kind
+        )
 
 
-def _generateComplexCallHelperSource(expression, helper_body):
+def _appendStarArgListCallArgs(argument_sources, star_list):
+    if _isUnpackListCall(star_list):
+        list_items = _formatSequenceUnpackItems(star_list.subnode_values[0])
+    elif star_list.isExpressionBuiltinTuple():
+        list_items = _getListUnpackingItemsSource(star_list.subnode_value)
+    else:
+        list_items = None
+
+    if list_items is not None:
+        argument_sources.extend(list_items)
+    else:
+        argument_sources.append(
+            "*" + _generateSubExpressionSource(star_list, _PREC_BIT_OR)
+        )
+
+
+def _appendStarArgDictCallArgs(argument_sources, star_dict):
+    if star_dict.isExpressionOutlineBody() and star_dict.name == "dict_unpacking":
+        mode, keyword_groups = _getDictUnpackingOutlineData(star_dict)
+        if mode == "keywords":
+            for group in keyword_groups:
+                argument_sources.extend(_formatDictUnpackingGroupSources(group))
+            return
+
+    argument_sources.append(
+        "**" + _generateSubExpressionSource(star_dict, _PREC_BIT_OR)
+    )
+
+
+def _generateComplexCallHelperSource(expression, helper_body, called_source=None):
     param_names = helper_body.getParameters().getParameterNames()
     param_map = dict(zip(param_names, expression.subnode_values))
 
-    called_source = _generateSubExpressionSource(param_map["called"], _PREC_POSTFIX)
+    if called_source is None:
+        called_source = _generateSubExpressionSource(param_map["called"], _PREC_POSTFIX)
     argument_sources = []
 
     if "args" in param_map:
         _appendPositionalCallArgs(argument_sources, param_map["args"], expression)
 
     if "star_arg_list" in param_map:
-        star_list = param_map["star_arg_list"]
-        if _isUnpackListCall(star_list):
-            argument_sources.extend(
-                _formatSequenceUnpackItems(star_list.subnode_values[0])
-            )
-        else:
-            argument_sources.append(
-                "*" + _generateSubExpressionSource(star_list, _PREC_BIT_OR)
-            )
+        _appendStarArgListCallArgs(argument_sources, param_map["star_arg_list"])
 
     if "kw" in param_map:
         _appendKeywordCallArgs(argument_sources, param_map["kw"], expression)
 
     if "star_arg_dict" in param_map:
-        star_dict = param_map["star_arg_dict"]
-        argument_sources.append(
-            "**" + _generateSubExpressionSource(star_dict, _PREC_BIT_OR)
-        )
+        _appendStarArgDictCallArgs(argument_sources, param_map["star_arg_dict"])
 
     return "%s(%s)" % (called_source, ", ".join(argument_sources)), _PREC_POSTFIX
 
@@ -1061,6 +1154,14 @@ def _generateFunctionCallSource(expression):
         arg_sources.append(generateExpressionSource(arg))
 
     return "%s(%s)" % (called_source, ", ".join(arg_sources)), _PREC_POSTFIX
+
+
+def _generateCallSuper0Source(expression):
+    called_source = _generateSubExpressionSource(
+        expression.subnode_called, _PREC_POSTFIX
+    )
+
+    return "%s()" % called_source, _PREC_POSTFIX
 
 
 def _generateCallSource(expression):
@@ -1771,6 +1872,46 @@ def _generateConditionalSource(statement, indent):
         )
 
 
+_builtin_make_exception_kinds = frozenset(
+    (
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR",
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_NAME_ERROR",
+    )
+)
+
+
+def _getRaiseBuiltinExceptionClassSource(exception_name):
+    # annotationlib replaces globals with _StringifierDict for STRING and
+    # FORWARDREF fallback, which intercepts builtin exception names before
+    # builtins lookup; read the real exception class from function builtins.
+    return "(lambda: None).__builtins__[%r]" % exception_name
+
+
+def _generateRaiseExceptionTypeSource(exception_type_node, min_precedence):
+    if python_version >= 0x3E0:
+        if exception_type_node.isExpressionBuiltinExceptionRef():
+            return _getRaiseBuiltinExceptionClassSource(
+                exception_type_node.getExceptionName()
+            )
+
+        if exception_type_node.kind in _builtin_make_exception_kinds:
+            return _formatBuiltinMakeExceptionSource(
+                exception_type_node,
+                _getRaiseBuiltinExceptionClassSource(
+                    exception_type_node.getExceptionName()
+                ),
+            )
+
+    if min_precedence is None:
+        return generateExpressionSource(exception_type_node)
+
+    return _generateSubExpressionSource(exception_type_node, min_precedence)
+
+
 def _formatRaiseExceptionWithValueSource(
     statement, exception_type_node, exception_value
 ):
@@ -1780,7 +1921,9 @@ def _formatRaiseExceptionWithValueSource(
             generateExpressionSource(exception_value),
         )
 
-    exception_type = _generateSubExpressionSource(exception_type_node, _PREC_POSTFIX)
+    exception_type = _generateRaiseExceptionTypeSource(
+        exception_type_node, _PREC_POSTFIX
+    )
 
     if exception_value.isExpressionMakeTuple():
         arg_sources = [
@@ -1816,7 +1959,7 @@ def _generateRaiseExceptionSource(statement, indent):
         assert exception_trace is None
         return "%sraise %s from %s" % (
             indent,
-            generateExpressionSource(exception_type_node),
+            _generateRaiseExceptionTypeSource(exception_type_node, None),
             generateExpressionSource(exception_cause),
         )
 
@@ -1846,7 +1989,10 @@ def _generateRaiseExceptionSource(statement, indent):
             ),
         )
 
-    return "%sraise %s" % (indent, generateExpressionSource(exception_type_node))
+    return "%sraise %s" % (
+        indent,
+        _generateRaiseExceptionTypeSource(exception_type_node, None),
+    )
 
 
 def _generateStatementsFrameSource(statement, indent):
@@ -1877,11 +2023,63 @@ def %(factory_name)s(%(factory_parameters)s):
     return %(function_name)s"""
 
 
-# The ".0" argument of annotate functions is not a valid Python identifier,
-# and is replaced in generated source with this name. A user variable of that
-# name in an annotation falls back to compiled C code, where scopes are kept
-# apart.
+# The ".0" argument of annotate and evaluate functions is not a valid Python
+# identifier and is replaced with a synthetic name based on this prefix.
 _annotate_argument_name = "_annotate_argument"
+
+# Synthetic name for the inner function in generated Python source so it cannot
+# shadow closure variables, globals, or builtins (e.g. a TypeVar bound named
+# 'T' referencing 'T', or a recursive type alias). Replaced back via
+# CodeType.replace() after compiling.
+_annotate_inner_function_name = "__nuitka_source_fn__"
+
+
+def _getAnnotateArgumentName(function_body):
+    used_names = set(
+        getAnnotateSourceVariableName(variable)
+        for variable in function_body.getClosureVariables()
+    )
+
+    for parameter_name in function_body.getParameters().getParameterNames():
+        if parameter_name.isidentifier():
+            used_names.add(parameter_name)
+
+    if function_body.subnode_body is not None:
+        stack = [function_body.subnode_body]
+
+        while stack:
+            current = stack.pop()
+            if current is None:
+                continue
+
+            if (
+                current.isExpressionVariableRef()
+                or current.isExpressionVariableOrBuiltinRef()
+                or current.isExpressionTempVariableRef()
+            ):
+                variable = current.getVariable()
+                if not (
+                    variable.isParameterVariable()
+                    and not variable.getName().isidentifier()
+                ):
+                    used_names.add(getAnnotateSourceVariableName(variable))
+            elif current.isExpressionFunctionRef():
+                inner_body = current.getFunctionBody()
+                if inner_body.subnode_body is not None:
+                    stack.append(inner_body.subnode_body)
+                continue
+
+            stack.extend(current.getVisitableNodes())
+
+    if _annotate_argument_name not in used_names:
+        return _annotate_argument_name
+
+    index = 1
+    while True:
+        candidate = "%s_%d" % (_annotate_argument_name, index)
+        if candidate not in used_names:
+            return candidate
+        index += 1
 
 
 def getAnnotateSourceVariableName(variable):
@@ -1923,16 +2121,18 @@ def generateFunctionSourceFromBody(function_body):
     """
     closure_variables = getAnnotateClosureVariables(function_body)
 
-    function_name = function_body.getFunctionName()
-    parameter_names = function_body.getParameters().getParameterNames()
+    parameters = function_body.getParameters()
+    parameter_names = parameters.getParameterNames()
+    pos_only_count = parameters.getPosOnlyParameterCount()
 
     if closure_variables:
         indent = " " * 8
     else:
         indent = " " * 4
 
+    argument_name = _getAnnotateArgumentName(function_body)
     parameter_source_names = [
-        parameter_name if parameter_name.isidentifier() else _annotate_argument_name
+        parameter_name if parameter_name.isidentifier() else argument_name
         for parameter_name in parameter_names
     ]
 
@@ -1940,13 +2140,19 @@ def generateFunctionSourceFromBody(function_body):
         getAnnotateSourceVariableName(variable) for variable in closure_variables
     ]
 
-    if len(set(closure_source_names)) != len(closure_source_names) or set(
-        closure_source_names
-    ).intersection(parameter_source_names):
+    if (
+        len(set(closure_source_names)) != len(closure_source_names)
+        or set(closure_source_names).intersection(parameter_source_names)
+        or _annotate_inner_function_name in closure_source_names
+        or _annotate_inner_function_name in parameter_source_names
+    ):
         raise PythonSourceGenerationError(
             "Closure variable source names of annotate function '%s' collide"
             % function_body.getCodeName()
         )
+
+    if pos_only_count:
+        parameter_source_names.insert(pos_only_count, "/")
 
     parameter_spec = ", ".join(parameter_source_names)
 
@@ -1963,13 +2169,13 @@ def generateFunctionSourceFromBody(function_body):
                 getAnnotateSourceVariableName(variable)
                 for variable in closure_variables
             ),
-            "function_name": function_name,
+            "function_name": _annotate_inner_function_name,
             "parameters": parameter_spec,
             "body_source": body_source,
         }
     else:
         source = _annotate_function_source_template % {
-            "function_name": function_name,
+            "function_name": _annotate_inner_function_name,
             "parameters": parameter_spec,
             "body_source": body_source,
         }
@@ -1985,24 +2191,97 @@ def generateFunctionSourceFromBody(function_body):
     return source
 
 
+def _getNestedCodeQualnamePrefix(function_body):
+    provider = function_body.getParentVariableProvider()
+
+    while provider.isExpressionOutlineFunction() and not provider.hasFlag(
+        "type_params"
+    ):
+        provider = provider.getParentVariableProvider()
+
+    if provider.isExpressionOutlineFunction() and provider.hasFlag("type_params"):
+        owner_name = provider.getTypeParamsOwnerName()
+        assert owner_name is not None, provider
+
+        outer = provider.getParentVariableProvider()
+        while outer.isExpressionOutlineFunction():
+            outer = outer.getParentVariableProvider()
+
+        return outer.getChildQualname("<generic parameters of %s>" % owner_name) + "."
+
+    return provider.getChildQualname("")
+
+
+def _rewriteNestedCodeQualnames(code_object, old_prefix, new_prefix):
+    new_consts = None
+
+    for index, constant in enumerate(code_object.co_consts):
+        if type(constant) is types.CodeType:
+            updated = _rewriteNestedCodeQualnames(constant, old_prefix, new_prefix)
+
+            if updated.co_qualname.startswith(old_prefix):
+                updated_qualname = new_prefix + updated.co_qualname[len(old_prefix) :]
+                if updated_qualname != updated.co_qualname:
+                    updated = updated.replace(co_qualname=updated_qualname)
+
+            if updated is not constant:
+                if new_consts is None:
+                    new_consts = list(code_object.co_consts)
+                new_consts[index] = updated
+
+    if new_consts is not None:
+        return code_object.replace(co_consts=tuple(new_consts))
+
+    return code_object
+
+
 def getFunctionCodeObjectFromSource(function_body, compiled):
     """Extract the generated function code object (unwrapping closure factory if used)."""
     result = compiled.co_consts[0]
 
-    if not function_body.getClosureVariables():
-        return result
+    if function_body.getClosureVariables():
+        for constant in result.co_consts:
+            if (
+                isinstance(constant, types.CodeType)
+                and constant.co_name == _annotate_inner_function_name
+            ):
+                result = constant
+                break
+        else:
+            raise PythonSourceGenerationError(
+                "Could not find function code object in generated factory source for '%s'"
+                % function_body.getCodeName()
+            )
 
-    for constant in result.co_consts:
-        if (
-            isinstance(constant, types.CodeType)
-            and constant.co_name == function_body.getFunctionName()
-        ):
-            return constant
-
-    raise PythonSourceGenerationError(
-        "Could not find function code object in generated factory source for '%s'"
-        % function_body.getCodeName()
+    # CPython 3.14+ nests lambdas inside __annotate__ and PEP 749 evaluate_*
+    # directly under the enclosing lexical or generic-parameters scope rather
+    # than under the synthetic wrapper function name.
+    result = _rewriteNestedCodeQualnames(
+        code_object=result,
+        old_prefix=result.co_qualname + ".<locals>.",
+        new_prefix=_getNestedCodeQualnamePrefix(function_body),
     )
+
+    replace_kwargs = {
+        "co_name": function_body.getFunctionName(),
+        "co_qualname": function_body.getFunctionQualname(),
+    }
+
+    argument_name = _getAnnotateArgumentName(function_body)
+
+    if result.co_varnames and result.co_varnames[0] == argument_name:
+        if function_body.hasFlag("generic"):
+            # CPython names the single positional-only format parameter of PEP 695
+            # evaluate functions '.format', which inspect.signature() displays as 'format'.
+            replace_kwargs["co_varnames"] = (".format",) + result.co_varnames[1:]
+        elif (
+            function_body.hasFlag("annotate") and "format" not in result.co_varnames[1:]
+        ):
+            # CPython names the single positional-only format parameter of
+            # __annotate__ functions 'format'.
+            replace_kwargs["co_varnames"] = ("format",) + result.co_varnames[1:]
+
+    return result.replace(**replace_kwargs)
 
 
 def _generateBuiltinNext1Source(expression):
@@ -2053,8 +2332,8 @@ def _makeSingleArgBuiltinSourceHandler(builtin_name, child_attr="subnode_value")
 
 def _generateBuiltinTupleSource(expression):
     value = expression.subnode_value
-    if _isUnpackListCall(value):
-        items = _formatSequenceUnpackItems(value.subnode_values[0])
+    items = _getListUnpackingItemsSource(value)
+    if items is not None:
         if len(items) == 1:
             return "(%s,)" % items[0], _PREC_ATOM
         return "(%s)" % ", ".join(items), _PREC_ATOM
@@ -2419,10 +2698,7 @@ def _generateBuiltinSuper2Source(expression):
     )
 
 
-def _generateBuiltinMakeExceptionSource(expression):
-    callable_source = _getBuiltinCallableSource(
-        expression, expression.getExceptionName()
-    )
+def _formatBuiltinMakeExceptionSource(expression, callable_source):
     arguments = [generateExpressionSource(arg) for arg in expression.subnode_args]
 
     for kw_name in ("name", "path", "obj"):
@@ -2430,22 +2706,30 @@ def _generateBuiltinMakeExceptionSource(expression):
         if kw_node is not None:
             arguments.append("%s=%s" % (kw_name, generateExpressionSource(kw_node)))
 
-    return "%s(%s)" % (callable_source, ", ".join(arguments)), _PREC_POSTFIX
+    return "%s(%s)" % (callable_source, ", ".join(arguments))
+
+
+def _generateBuiltinMakeExceptionSource(expression):
+    callable_source = _getBuiltinCallableSource(
+        expression, expression.getExceptionName()
+    )
+    return _formatBuiltinMakeExceptionSource(expression, callable_source), _PREC_POSTFIX
 
 
 def _generateBuiltinCompileSource(expression):
     callable_source = _getBuiltinCallableSource(expression, "compile")
-    return _formatOptionalArgumentsCall(
-        callable_source,
-        (
-            ("source", expression.subnode_source),
-            ("filename", expression.subnode_filename),
-            ("mode", expression.subnode_mode),
-            ("flags", expression.subnode_flags),
-            ("dont_inherit", expression.subnode_dont_inherit),
-            ("optimize", expression.subnode_optimize),
-        ),
-    )
+    arg_specs = [
+        ("source", expression.subnode_source),
+        ("filename", expression.subnode_filename),
+        ("mode", expression.subnode_mode),
+        ("flags", expression.subnode_flags),
+        ("dont_inherit", expression.subnode_dont_inherit),
+    ]
+
+    if expression.isExpressionBuiltinCompileSince3():
+        arg_specs.append(("optimize", expression.subnode_optimize))
+
+    return _formatOptionalArgumentsCall(callable_source, tuple(arg_specs))
 
 
 def _generateBuiltinEvalExecSource(expression):
@@ -2613,31 +2897,376 @@ def _generateVariableRefSource(expression):
     variable = expression.variable
 
     if variable.isParameterVariable() and not variable.getName().isidentifier():
-        return _annotate_argument_name, _PREC_ATOM
-
-    if variable.getName() == _annotate_argument_name:
-        raise PythonSourceGenerationError(
-            "Variable name '%s' conflicts with the annotate function argument"
-            % _annotate_argument_name
-        )
+        return _getAnnotateArgumentName(variable.getOwner()), _PREC_ATOM
 
     return getAnnotateSourceVariableName(variable), _PREC_ATOM
 
 
 def _generateClassMappingVariableRefOrFallbackSource(expression):
+    assert (
+        expression.subnode_mapping.isExpressionVariableRef()
+    ), expression.subnode_mapping
+
     mapping = _generateSubExpressionSource(expression.subnode_mapping, _PREC_POSTFIX)
     fallback = generateExpressionSource(expression.subnode_fallback)
 
     variable_name = repr(expression.getVariableName())
 
+    # Under annotationlib Format.STRING (and FORWARDREF fallback), closure cells
+    # hold '_Stringifier' proxies whose 'in' check is truthy and whose subscript
+    # would stringify the internal class-dict name instead of the fallback name.
     return (
-        "(%(mapping)s[%(name)s] if %(name)s in %(mapping)s else %(fallback)s)"
+        """\
+(%(mapping)s[%(name)s] \
+if (%(mapping)s.__class__.__name__ != '_Stringifier' \
+or %(mapping)s.__class__.__module__ != 'annotationlib') \
+and %(name)s in %(mapping)s \
+else %(fallback)s)"""
         % {
             "mapping": mapping,
             "name": variable_name,
             "fallback": fallback,
         },
         _PREC_ATOM,
+    )
+
+
+def _isTempVariableRefTo(variable_ref, variable):
+    return (
+        variable_ref.isExpressionTempVariableRef()
+        and variable_ref.getVariable() is variable
+    )
+
+
+def _getOutlineBodyStatements(expression):
+    body = expression.subnode_body
+    if body is None or not body.isStatementsSequence():
+        raise PythonSourceGenerationError(
+            "Unsupported outline body '%s' for source generation" % expression.name
+        )
+
+    statements = body.subnode_statements
+    if not statements:
+        raise PythonSourceGenerationError(
+            "Empty outline body '%s' for source generation" % expression.name
+        )
+
+    return statements
+
+
+def _getOutlineTryStatements(statement):
+    tried = statement.subnode_tried
+    if tried.isStatementsSequence():
+        return tried.subnode_statements
+
+    return (tried,)
+
+
+def _getOutlineBodyAssignmentAndTriedStatements(expression):
+    statements = _getOutlineBodyStatements(expression)
+
+    if statements[0].isStatementTry():
+        tried_statements = list(_getOutlineTryStatements(statements[0]))
+        assignment = tried_statements[0] if tried_statements else None
+        tried_statements = tried_statements[1:]
+        for statement in statements[1:]:
+            if not statement.isStatementReleaseVariable():
+                tried_statements.append(statement)
+    else:
+        assignment = statements[0]
+        tried_statements = []
+        for statement in statements[1:]:
+            if statement.isStatementTry():
+                tried_statements.extend(_getOutlineTryStatements(statement))
+            elif not statement.isStatementReleaseVariable():
+                tried_statements.append(statement)
+
+    if assignment is None or not assignment.isStatementAssignmentVariable():
+        raise PythonSourceGenerationError(
+            "Unsupported outline body '%s' for source generation" % expression.name
+        )
+
+    return assignment.getVariable(), assignment.subnode_source, tried_statements
+
+
+def _getSequenceUnpackingInitialData(initial):
+    if initial.isExpressionConstantListRef():
+        return (
+            "list",
+            [
+                _formatConstantElement(element, initial)
+                for element in initial.getCompileTimeConstant()
+            ],
+        )
+    if initial.isExpressionMakeList():
+        return (
+            "list",
+            [generateExpressionSource(element) for element in initial.subnode_elements],
+        )
+    if initial.isExpressionConstantSetRef():
+        return (
+            "set",
+            [
+                _formatConstantElement(element, initial)
+                for element in initial.getCompileTimeConstant()
+            ],
+        )
+    if initial.isExpressionMakeSet() or initial.isExpressionMakeSetLiteral():
+        return (
+            "set",
+            [generateExpressionSource(element) for element in initial.subnode_elements],
+        )
+
+    raise PythonSourceGenerationError(
+        "Unsupported sequence unpacking outline initial value: %s" % initial.kind
+    )
+
+
+def _appendStarredSequenceItem(items, value):
+    items.append("*" + _generateSubExpressionSource(value, _PREC_BIT_OR))
+
+
+def _appendSequenceUnpackingOutlineUpdate(kind, target_variable, items, statement):
+    if statement.isStatementExpressionOnly():
+        op_expression = statement.subnode_expression
+        if (
+            op_expression.isExpressionListOperationExtendForUnpack()
+            and kind == "list"
+            and _isTempVariableRefTo(op_expression.subnode_list_arg, target_variable)
+        ):
+            _appendStarredSequenceItem(items, op_expression.subnode_value)
+            return
+        if (
+            op_expression.isExpressionSetOperationUpdate()
+            and kind == "set"
+            and _isTempVariableRefTo(op_expression.subnode_set_arg, target_variable)
+        ):
+            _appendStarredSequenceItem(items, op_expression.subnode_value)
+            return
+        raise PythonSourceGenerationError(
+            "Unsupported sequence unpacking outline expression: %s" % op_expression.kind
+        )
+
+    if (
+        statement.isStatementListOperationAppend()
+        and kind == "list"
+        and _isTempVariableRefTo(statement.subnode_list_arg, target_variable)
+    ):
+        items.append(generateExpressionSource(statement.subnode_value))
+        return
+
+    if (
+        statement.isStatementSetOperationAdd()
+        and kind == "set"
+        and _isTempVariableRefTo(statement.subnode_set_arg, target_variable)
+    ):
+        items.append(generateExpressionSource(statement.subnode_value))
+        return
+
+    raise PythonSourceGenerationError(
+        "Unsupported sequence unpacking outline statement: %s" % statement.kind
+    )
+
+
+def _getSequenceUnpackingOutlineData(expression):
+    target_variable, initial, tried_statements = (
+        _getOutlineBodyAssignmentAndTriedStatements(expression)
+    )
+    kind, items = _getSequenceUnpackingInitialData(initial)
+
+    for statement in tried_statements:
+        if statement.isStatementReturn() or statement.isStatementReleaseVariable():
+            continue
+
+        _appendSequenceUnpackingOutlineUpdate(kind, target_variable, items, statement)
+
+    return kind, items
+
+
+def _generateSequenceUnpackingOutlineSource(expression):
+    kind, items = _getSequenceUnpackingOutlineData(expression)
+
+    if kind == "list":
+        return "[%s]" % ", ".join(items), _PREC_ATOM
+
+    if not items:
+        return "%s()" % _getBuiltinCallableSource(expression, "set"), _PREC_POSTFIX
+
+    return "{%s}" % ", ".join(items), _PREC_ATOM
+
+
+def _getDictUnpackingOutlineData(expression):
+    target_variable, initial, tried_statements = (
+        _getOutlineBodyAssignmentAndTriedStatements(expression)
+    )
+
+    mode = None
+    groups = [initial]
+
+    for statement in tried_statements:
+        if statement.isStatementReturn() or statement.isStatementReleaseVariable():
+            continue
+
+        if statement.isStatementDictOperationUpdate():
+            if mode not in (None, "display"):
+                raise PythonSourceGenerationError(
+                    "Mixed dict unpacking outline operation modes"
+                )
+            if not _isTempVariableRefTo(statement.subnode_dict_arg, target_variable):
+                raise PythonSourceGenerationError(
+                    "Unsupported dict unpacking outline update"
+                )
+            mode = "display"
+            groups.append(statement.subnode_value)
+            continue
+
+        if statement.isStatementExpressionOnly():
+            op_expression = statement.subnode_expression
+            if op_expression.isExpressionFunctionCall():
+                helper_body = _getInternalHelperFunctionBody(op_expression)
+                if (
+                    helper_body is not None
+                    and helper_body.getFunctionName()
+                    == "complex_call_helper_dict_merge"
+                ):
+                    values = op_expression.subnode_values
+                    if (
+                        mode not in (None, "keywords")
+                        or len(values) != 3
+                        or not _isTempVariableRefTo(values[1], target_variable)
+                    ):
+                        raise PythonSourceGenerationError(
+                            "Unsupported keyword unpacking outline update"
+                        )
+                    mode = "keywords"
+                    groups.append(values[2])
+                    continue
+
+            raise PythonSourceGenerationError(
+                "Unsupported dict unpacking outline expression: %s" % op_expression.kind
+            )
+
+        raise PythonSourceGenerationError(
+            "Unsupported dict unpacking outline statement: %s" % statement.kind
+        )
+
+    if mode is None:
+        raise PythonSourceGenerationError(
+            "Dict unpacking outline '%s' has no updates" % expression.name
+        )
+
+    return mode, groups
+
+
+def _generateDictUnpackingOutlineSource(expression):
+    _mode, groups = _getDictUnpackingOutlineData(expression)
+    items = []
+
+    for group in groups:
+        items.extend(_formatDictUnpackingGroupSources(group))
+
+    return "{%s}" % ", ".join(items), _PREC_ATOM
+
+
+def _getDictUnpackingCallOutlineData(expression):
+    statements = _getOutlineBodyStatements(expression)
+    if not statements[0].isStatementAssignmentVariable():
+        raise PythonSourceGenerationError(
+            "Unsupported call unpacking outline for source generation"
+        )
+
+    called_expression = statements[0].subnode_source
+    call_expression = None
+
+    for statement in statements[1:]:
+        if statement.isStatementReturn():
+            call_expression = statement.subnode_expression
+        elif statement.isStatementReleaseVariable():
+            continue
+        elif statement.isStatementTry():
+            tried = statement.subnode_tried
+            tried_statements = (
+                tried.subnode_statements if tried.isStatementsSequence() else (tried,)
+            )
+            for tried_statement in tried_statements:
+                if tried_statement.isStatementReturn():
+                    call_expression = tried_statement.subnode_expression
+                elif tried_statement.isStatementReleaseVariable():
+                    continue
+                else:
+                    raise PythonSourceGenerationError(
+                        "Unsupported call unpacking outline statement: %s"
+                        % tried_statement.kind
+                    )
+        else:
+            raise PythonSourceGenerationError(
+                "Unsupported call unpacking outline statement: %s" % statement.kind
+            )
+
+    if call_expression is None:
+        raise PythonSourceGenerationError(
+            "Call unpacking outline without call expression for source generation"
+        )
+
+    return called_expression, call_expression
+
+
+def _generateOutlineBodySource(expression):
+    if expression.name == "sequence_unpacking":
+        return _generateSequenceUnpackingOutlineSource(expression)
+
+    if expression.name == "dict_unpacking":
+        return _generateDictUnpackingOutlineSource(expression)
+
+    if expression.name == "dict_unpacking_call":
+        called_expression, call_expression = _getDictUnpackingCallOutlineData(
+            expression
+        )
+        called_source = _generateSubExpressionSource(called_expression, _PREC_POSTFIX)
+
+        if call_expression.isExpressionFunctionCall():
+            helper_body = _getInternalHelperFunctionBody(call_expression)
+            if helper_body is not None and helper_body.getFunctionName().startswith(
+                "complex_call_helper_"
+            ):
+                return _generateComplexCallHelperSource(
+                    call_expression,
+                    helper_body,
+                    called_source=called_source,
+                )
+
+        raise PythonSourceGenerationError(
+            "Unsupported call in outline body '%s' for source generation"
+            % expression.name
+        )
+
+    if (
+        expression.name == "unpack_typevar_tuple_default"
+        and expression.subnode_body is not None
+        and expression.subnode_body.subnode_statements
+    ):
+        first_statement = expression.subnode_body.subnode_statements[0]
+        if first_statement.isStatementAssignmentVariable():
+            source = first_statement.subnode_source
+            if source.isExpressionBuiltinIterForUnpack():
+                unpacked_value = source.subnode_value
+            elif first_statement.getVariableName().endswith("__iterated_value"):
+                unpacked_value = source
+            else:
+                unpacked_value = None
+
+            if unpacked_value is not None:
+                # Single-element unpack without global lookups so Format.STRING
+                # iterates '_Stringifier' into '*...' and invalid values raise the
+                # same unpack error messages as CPython.
+                return (
+                    "(lambda _v: [e for (e,) in (_v,)][0])(%s)"
+                    % generateExpressionSource(unpacked_value),
+                    _PREC_POSTFIX,
+                )
+
+    raise PythonSourceGenerationError(
+        "Unsupported outline body '%s' for source generation" % expression.name
     )
 
 
@@ -2921,6 +3550,19 @@ def _generateImportlibImportModuleCallSource(expression):
     )
 
 
+def _generateImportlibUtilFindSpecCallSource(expression):
+    callable_source, _precedence = _formatHardImportRefSource(
+        expression, "importlib.util", "find_spec"
+    )
+    return _formatOptionalArgumentsCall(
+        callable_source,
+        (
+            ("name", expression.subnode_name),
+            ("package", expression.subnode_package),
+        ),
+    )
+
+
 def _generateImportlibMetadataDistributionValueRefSource(expression):
     addDistributionMetadataValue(
         distribution_name=expression.original_name,
@@ -3038,8 +3680,12 @@ def _generateSideEffectsSource(expression):
 
 def _generateRaiseExpressionSource(expression):
     return (
-        "(lambda _e: _e if _e.__class__.__name__ == '_Stringifier' else (_ for _ in ()).throw(_e))(%s)"
-        % generateExpressionSource(expression.subnode_exception_type),
+        """\
+(lambda _e: _e \
+if (_e.__class__.__name__ == '_Stringifier' \
+and _e.__class__.__module__ == 'annotationlib') \
+else (_ for _ in ()).throw(_e))(%s)"""
+        % _generateRaiseExceptionTypeSource(expression.subnode_exception_type, None),
         _PREC_POSTFIX,
     )
 
@@ -3085,6 +3731,8 @@ _expression_source_dispatch = {
     "EXPRESSION_IMPORTLIB_RELOAD_CALL": _generateImportlibReloadCallSource,
     "EXPRESSION_IMPORTLIB_IMPORT_MODULE_REF": _generateImportModuleNameHardSource,
     "EXPRESSION_IMPORTLIB_IMPORT_MODULE_CALL": _generateImportlibImportModuleCallSource,
+    "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF": _generateImportModuleNameHardSource,
+    "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL": _generateImportlibUtilFindSpecCallSource,
     "EXPRESSION_SYS_MODULES_REF": _generateSysModulesRefSource,
     "EXPRESSION_SYS_MODULES_LOOKUP": _generateSubscriptLookupSource,
     "EXPRESSION_SYS_MODULES_GET2": _generateSysModulesCallSource,
@@ -3111,6 +3759,7 @@ _expression_source_dispatch = {
     "EXPRESSION_CALL_NO_KEYWORDS": _generateCallSource,
     "EXPRESSION_CALL_KEYWORDS_ONLY": _generateCallSource,
     "EXPRESSION_CALL_EMPTY": _generateCallSource,
+    "EXPRESSION_CALL_SUPER0": _generateCallSuper0Source,
     "EXPRESSION_MAKE_TUPLE": _generateTupleSource,
     "EXPRESSION_MAKE_LIST": _generateListSource,
     "EXPRESSION_MAKE_SET": _generateMakeSetSource,
@@ -3144,7 +3793,8 @@ _expression_source_dispatch = {
     "EXPRESSION_BUILTIN_BYTES3": _generateBuiltinBytes3Source,
     "EXPRESSION_BUILTIN_CHR": _makeSingleArgBuiltinSourceHandler("chr"),
     "EXPRESSION_BUILTIN_CLASSMETHOD": _makeSingleArgBuiltinSourceHandler("classmethod"),
-    "EXPRESSION_BUILTIN_COMPILE": _generateBuiltinCompileSource,
+    "EXPRESSION_BUILTIN_COMPILE_BEFORE3": _generateBuiltinCompileSource,
+    "EXPRESSION_BUILTIN_COMPILE_SINCE3": _generateBuiltinCompileSource,
     "EXPRESSION_BUILTIN_COMPLEX1": _makeSingleArgBuiltinSourceHandler("complex"),
     "EXPRESSION_BUILTIN_COMPLEX2": _generateBuiltinComplex2Source,
     "EXPRESSION_BUILTIN_DELATTR": _generateBuiltinDelattrSource,
@@ -3184,6 +3834,7 @@ _expression_source_dispatch = {
     ),
     "EXPRESSION_BUILTIN_LONG2": _generateBuiltinInt2Source,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION": _generateBuiltinMakeExceptionSource,
+    "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR": _generateBuiltinMakeExceptionSource,
     "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR": _generateBuiltinMakeExceptionSource,
@@ -3533,12 +4184,14 @@ _expression_source_dispatch = {
     "EXPRESSION_OPERATION_UNARY_REPR": _generateUnaryOperationSource,
     "EXPRESSION_YIELD": _generateYieldSource,
     "EXPRESSION_YIELD_FROM": _generateYieldFromSource,
+    "EXPRESSION_OUTLINE_BODY": _generateOutlineBodySource,
     "EXPRESSION_FUNCTION_CREATION": _generateLambdaSource,
     "EXPRESSION_BUILTIN_REF": _generateBuiltinRefSource,
     "EXPRESSION_BUILTIN_WITH_CONTEXT_REF": _generateBuiltinRefSource,
     "EXPRESSION_BUILTIN_ANONYMOUS_REF": _generateBuiltinAnonymousRefSource,
     "EXPRESSION_BUILTIN_PATCHABLE_TYPE_REF": _generateBuiltinPatchableTypeRefSource,
     "EXPRESSION_BUILTIN_EXCEPTION_REF": _generateBuiltinRefSource,
+    "EXPRESSION_BUILTIN_EXCEPTION_NOT_IMPLEMENTED_REF": _generateBuiltinRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_DUNDER_COMPILED_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_FILE_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_MODULE_ATTRIBUTE_NAME_REF": _generateModuleAttributeRefSource,
@@ -3547,8 +4200,10 @@ _expression_source_dispatch = {
     "EXPRESSION_MODULE_ATTRIBUTE_SPEC_REF": _generateModuleAttributeRefSource,
     "EXPRESSION_RUNTIME_PATH": _generateRuntimePathSource,
     "EXPRESSION_IMPORT_NAME": _generateImportNameSource,
+    "EXPRESSION_IMPORT_NAME_LAZY": _generateImportNameSource,
     "EXPRESSION_IMPORT_MODULE_HARD": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_FIXED": _generateImportModuleHardSource,
+    "EXPRESSION_IMPORT_MODULE_FIXED_LAZY": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_BUILTIN": _generateImportModuleHardSource,
     "EXPRESSION_IMPORT_MODULE_NAME_HARD_EXISTS": _generateImportModuleNameHardSource,
     "EXPRESSION_IMPORT_MODULE_NAME_HARD_MAYBE_EXISTS": _generateImportModuleNameHardSource,
@@ -3595,6 +4250,7 @@ _expression_source_dispatch = {
     "EXPRESSION_IMPORTLIB_METADATA_ENTRY_POINTS_VALUE_REF": _generateImportlibMetadataEntryPointsValueRefSource,
     "EXPRESSION_IMPORTLIB_METADATA_BACKPORT_ENTRY_POINTS_VALUE_REF": _generateImportlibMetadataEntryPointsValueRefSource,
     "EXPRESSION_OS_UNAME_CALL": _generateHardImportSpecCallSource,
+    "EXPRESSION_OS_FSPATH_CALL": _generateHardImportSpecCallSource,
     "EXPRESSION_OS_PATH_EXISTS_CALL": _generateHardImportSpecCallSource,
     "EXPRESSION_OS_PATH_ISFILE_CALL": _generateHardImportSpecCallSource,
     "EXPRESSION_OS_PATH_ISDIR_CALL": _generateHardImportSpecCallSource,

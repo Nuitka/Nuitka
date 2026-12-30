@@ -72,6 +72,7 @@ from nuitka.PythonPrefixes import (
     getSystemPrefixPath,
 )
 from nuitka.PythonVersions import (
+    isFreeThreadedPython,
     isPythonWithGil,
     python_version,
     python_version_full_str,
@@ -87,6 +88,7 @@ from nuitka.utils.Distributions import (
     isDistributionVendored,
 )
 from nuitka.utils.FileOperations import (
+    getFilenameNextTo,
     getFileSize,
     getNormalizedPath,
     getReportPath,
@@ -265,6 +267,7 @@ def _getReportInputData(aborted):
     arch_name = getArchitecture()
 
     gil = isPythonWithGil()
+    free_threaded = isFreeThreadedPython()
 
     # Record system encoding, spell-checker: ignore getfilesystemencoding
     filesystem_encoding = sys.getfilesystemencoding()
@@ -458,7 +461,7 @@ def _getReportInputData(aborted):
             performance_totals["code_generation"]["time"] += _timing_info.time_used
             performance_totals["code_generation"]["count"] += 1
 
-            if getattr(_timing_info, "cpu_instr_count", None) is not None:
+            if _timing_info.cpu_instr_count is not None:
                 if performance_totals["code_generation"]["cpu_instr"] is None:
                     performance_totals["code_generation"]["cpu_instr"] = 0
                     performance_totals["code_generation"]["cpu_cycles"] = 0
@@ -661,9 +664,9 @@ def _addModulesToReport(root, report_input_data, diffable):
                 timing_xml_node.attrib["max_branch_merge"] = str(max_merge_size)
                 timing_xml_node.attrib["merged_total"] = str(merged_total)
 
-            if timing_info.cpu_instr_count is not None:
+            if not diffable and timing_info.cpu_instr_count is not None:
                 timing_xml_node.attrib["cpu_instr"] = str(timing_info.cpu_instr_count)
-            if timing_info.cpu_cycles_count is not None:
+            if not diffable and timing_info.cpu_cycles_count is not None:
                 timing_xml_node.attrib["cpu_cycles"] = str(timing_info.cpu_cycles_count)
 
             module_xml_node.append(timing_xml_node)
@@ -680,9 +683,9 @@ def _addModulesToReport(root, report_input_data, diffable):
                 "volatile" if diffable else "%.4f" % timing_info.time_used
             )
 
-            if timing_info.cpu_instr_count is not None:
+            if not diffable and timing_info.cpu_instr_count is not None:
                 timing_xml_node.attrib["cpu_instr"] = str(timing_info.cpu_instr_count)
-            if timing_info.cpu_cycles_count is not None:
+            if not diffable and timing_info.cpu_cycles_count is not None:
                 timing_xml_node.attrib["cpu_cycles"] = str(timing_info.cpu_cycles_count)
 
             module_xml_node.append(timing_xml_node)
@@ -1380,6 +1383,9 @@ Error, plugin '%s' report value for key '%s' is not a string or boolean."""
 
     if python_version >= 0x3D0:
         python_xml_node.attrib["gil"] = "yes" if report_input_data["gil"] else "no"
+        python_xml_node.attrib["free_threaded"] = (
+            "yes" if report_input_data["free_threaded"] else "no"
+        )
 
     search_path = getPackageSearchPath(None)
 
@@ -1541,7 +1547,7 @@ def writeCompilationReports(aborted):
                 not os.path.exists(template_filename)
                 and os.path.sep not in template_filename
             ):
-                candidate = os.path.join(os.path.dirname(__file__), template_filename)
+                candidate = getFilenameNextTo(path=__file__, filename=template_filename)
 
                 if not candidate.endswith(".rst.j2"):
                     candidate += ".rst.j2"

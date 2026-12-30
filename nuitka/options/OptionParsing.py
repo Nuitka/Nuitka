@@ -29,6 +29,7 @@ from nuitka.PythonVersions import (
 from nuitka.utils.FileOperations import (
     getFileContentByLine,
     getUserInputNormalizedPath,
+    stripFileContentsBOM,
 )
 from nuitka.utils.InlineCopies import importFromInlineCopy
 from nuitka.utils.Utils import (
@@ -164,7 +165,8 @@ except on macOS where it creates an app bundle. "app-dist" is
 "standalone" except on macOS where it creates an app bundle.
 "module" makes an extension module from a single module and
 "package" compiles a whole package into an extension module.
-"dll" is currently under development and not for users yet.
+"dll" creates a folder with a shared library contained to load
+and run from a host program.
 Default is 'accelerated'.""",
 )
 
@@ -188,7 +190,7 @@ parser.add_option(
 
 parser.add_option(
     "--python-flag",
-    action="append",
+    action="append_comma",
     dest="python_flags",
     metavar="FLAG",
     default=[],
@@ -375,7 +377,7 @@ include_group = parser.add_option_group(
 
 include_group.add_option(
     "--include-package",
-    action="append",
+    action="append_shell_pattern",
     dest="include_packages",
     metavar="PACKAGE",
     default=[],
@@ -389,7 +391,7 @@ this "--nofollow-import-to=*.tests". Default empty.""",
 
 include_group.add_option(
     "--include-module",
-    action="append",
+    action="append_shell_pattern",
     dest="include_modules",
     metavar="MODULE",
     default=[],
@@ -401,7 +403,7 @@ it creates, and make it available for import by the code. Default empty.""",
 
 include_group.add_option(
     "--include-plugin-directory",
-    action="append",
+    action="append_shell_pattern",
     dest="include_extra",
     metavar="DIRECTORY",
     default=[],
@@ -416,7 +418,7 @@ be given multiple times. Default empty.""",
 
 include_group.add_option(
     "--include-plugin-files",
-    action="append",
+    action="append_shell_pattern",
     dest="include_extra_files",
     metavar="PATTERN",
     default=[],
@@ -470,7 +472,7 @@ Descend into all imported modules. Defaults to on in standalone mode, otherwise 
 
 follow_group.add_option(
     "--follow-import-to",
-    action="append",
+    action="append_shell_pattern",
     dest="follow_modules",
     metavar="MODULE_PATTERN",
     default=[],
@@ -481,7 +483,7 @@ multiple times. Default empty.""",
 
 follow_group.add_option(
     "--nofollow-import-to",
-    action="append",
+    action="append_shell_pattern",
     dest="follow_not_modules",
     metavar="MODULE_PATTERN",
     default=[],
@@ -607,7 +609,7 @@ data_group = parser.add_option_group("Data files")
 
 data_group.add_option(
     "--include-package-data",
-    action="append",
+    action="append_shell_pattern",
     dest="package_data",
     metavar="PACKAGE",
     default=[],
@@ -714,7 +716,7 @@ metadata_group = parser.add_option_group("Metadata support")
 
 metadata_group.add_option(
     "--include-distribution-metadata",
-    action="append",
+    action="append_shell_pattern",
     dest="include_distribution_metadata",
     metavar="DISTRIBUTION",
     default=[],
@@ -827,6 +829,18 @@ from nul device, e.g. "</dev/null" or "<NUL:". Default is to prompt.""",
 )
 
 warnings_group.add_option(
+    "--allow-download-checksum-mismatch",
+    action="store_true",
+    dest="allow_download_checksum_mismatch",
+    default=False,
+    help="""\
+Allow newly downloaded tools to be used even when their SHA256 checksum does
+not match the expected value. This disables an integrity check and should
+only be used when the changed download is trusted. Default is to reject it.""",
+)
+
+
+warnings_group.add_option(
     "--update-check",
     action="store",
     type="choice",
@@ -845,7 +859,7 @@ controlled with the environment variable 'NUITKA_UPDATE_CHECK'.""",
 
 warnings_group.add_option(
     "--nowarn-mnemonic",
-    action="append",
+    action="append_shell_pattern",
     dest="nowarn_mnemonics",
     metavar="MNEMONIC",
     default=[],
@@ -907,6 +921,16 @@ container_group.add_option(
 Run the compilation inside the named container, building or updating the container if necessary.
 The name selects the container file, e.g. "CentOS8". Container files can be provided by plugins.
 Only an alternative command is run if '--container-command' is given. Defaults to off.""",
+)
+
+container_group.add_option(
+    "--list-containers",
+    action="store_true",
+    dest="list_containers",
+    default=False,
+    require_compiling=False,
+    github_action=False,
+    help="List the names of available containers and exit.",
 )
 
 container_group.add_option(
@@ -1187,6 +1211,19 @@ output_group.add_option(
 Do not use stubgen when creating a '.pyi' file for extension modules
 created by Nuitka. They expose your API, but stubgen may cause issues.
 Defaults to off.""",
+)
+
+output_group.add_option(
+    "--dll-header-language",
+    action="append_comma",
+    dest="dll_header_languages",
+    metavar="LANGUAGE_LIST",
+    default=[],
+    help="""\
+Comma separated list of host binding languages to generate alongside
+'--mode=dll' builds. Supported values are "c" (C/C++ '.h' header, also
+usable from Zig '@cImport'), "rust" ('.rs' module), and "none".
+Defaults to "c".""",
 )
 
 
@@ -1528,8 +1565,9 @@ development_group.add_option(
     default=False,
     github_action=False,
     help="""\
-Forbid fallback from bytecode backed annotate functions to compiled code when \
-source regeneration fails. Instead abort compilation with an error. Defaults to off.""",
+Forbid fallback from bytecode backed annotation functions, such as '__annotate__' \
+and PEP 749 'evaluate_*', to compiled code when source regeneration fails. \
+Instead abort compilation with an error. Defaults to off.""",
 )
 
 development_group.add_option(
@@ -1700,11 +1738,10 @@ c_compiler_group.add_option(
     default="auto",
     choices=("auto", "full", "branch", "return", "none", "check"),
     help="""\
-This option is gcc specific. For the gcc compiler, select the
-"cf-protection" mode. Default "auto" is to use the gcc default
-value, but you can override it, e.g. to disable it with "none"
-value. Refer to gcc documentation for "-fcf-protection" for the
-details.""",
+Select control-flow protection mode for the backend C compiler. Default "auto"
+uses the compiler default. Refer to gcc documentation for "-fcf-protection"
+for the modes; on Windows with MSVC/ClangCL, "branch" enables Control Flow
+Guard, "return" enables CET Shadow Stack, and "full" enables both.""",
 )
 
 c_compiler_group.add_option(
@@ -1719,10 +1756,10 @@ cross-compilation (which requires Python of that architecture). It
 controls the baseline ISA level for the backend C compiler via
 '-march'. When not given, gcc and clang use their default (already
 portable), and zig defaults to the baseline ISA for the target
-architecture (e.g. "x86_64" on x86_64, "armv8-a" on arm64) to
-produce portable binaries. Set to an explicit value like
-"x86-64-v3" to require a higher ISA level. Check compiler docs
-for allowed values. If you choose wrong, build errors will occur.""",
+architecture ("baseline") to produce portable binaries. Set to an
+explicit value like "x86-64-v3" to require a higher ISA level. Check
+compiler docs for allowed values. If you choose wrong, build errors
+will occur.""",
 )
 
 del c_compiler_group
@@ -2677,7 +2714,7 @@ plugin_group = parser.add_option_group("Plugin control")
 plugin_group.add_option(
     "--enable-plugins",
     "--plugin-enable",
-    action="append",
+    action="append_comma",
     dest="plugins_enabled",
     metavar="PLUGIN_NAME",
     default=[],
@@ -2689,7 +2726,7 @@ full list and exit. Default empty.""",
 plugin_group.add_option(
     "--disable-plugins",
     "--plugin-disable",
-    action="append",
+    action="append_comma",
     dest="plugins_disabled",
     metavar="PLUGIN_NAME",
     default=[],
@@ -2967,9 +3004,13 @@ def getNuitkaProjectOptions(logger, filename_arg, module_mode):
 
     # The file specified may not exist, let the later parts of Nuitka handle this.
     try:
+        # TODO: Use the Python source file encoding here, including its BOM handling.
         contents_by_line = getFileContentByLine(filename_arg, "rb")
     except (OSError, IOError):
         return []
+
+    if contents_by_line:
+        contents_by_line[0], _bom = stripFileContentsBOM(contents_by_line[0])
 
     def sysexit(count, message):
         return logger.sysexit("%s:%d %s" % (filename_arg, count + 1, message))
@@ -3462,6 +3503,17 @@ def runSpecialCommandsFromOptions(options):
         )
 
         generateHeader()
+        sys.exit(0)
+
+    if options.list_containers:
+        from nuitka.plugins.Plugins import activatePlugins
+        from nuitka.tools.podman.Container import getAvailableContainerNames
+
+        activatePlugins()
+
+        for container_name in getAvailableContainerNames():
+            print(container_name)
+
         sys.exit(0)
 
 

@@ -32,8 +32,11 @@ del sys.path[0]
 # We expect `uv_build` to be installed in the environment running this script.
 try:
     import uv_build
-except ImportError:
-    sys.exit("Error, 'uv_build' not installed in this environment.")
+except ImportError as e:
+    sys.exit("""\
+Error, 'uv_build' could not be imported in the Python environment running Nuitka: %s
+For '--project', the build requirements from '[build-system].requires' must be \
+installed in that environment; Nuitka does not install them automatically.""" % e)
 
 
 # uv_build requires 'uv-build' or 'uv' executable to be in PATH.

@@ -5,6 +5,7 @@
 
 import os
 
+from nuitka.__past__ import unicode
 from nuitka.options.Options import (
     getFileReferenceMode,
     getModuleForceNamespace,
@@ -12,11 +13,11 @@ from nuitka.options.Options import (
 )
 
 from .ConstantRefNodes import makeConstantRefNode
-from .ExpressionBases import ExpressionBase
+from .ExpressionBases import ExpressionBase, ExpressionNoSideEffectsMixin
 from .RuntimePathNodes import ExpressionRuntimePath
 
 
-class ExpressionModuleAttributeBase(ExpressionBase):
+class ExpressionModuleAttributeBase(ExpressionNoSideEffectsMixin, ExpressionBase):
     # pylint: disable=abstract-method
 
     __slots__ = ("variable",)
@@ -40,10 +41,6 @@ class ExpressionModuleAttributeBase(ExpressionBase):
         assert variable.isModuleVariable(), variable
 
         self.variable = variable
-
-    @staticmethod
-    def mayRaiseException(exception_type):
-        return False
 
 
 class ExpressionModuleAttributeDunderCompiledRef(ExpressionModuleAttributeBase):
@@ -83,17 +80,24 @@ class ExpressionModuleAttributeNameRef(ExpressionModuleAttributeBase):
     kind = "EXPRESSION_MODULE_ATTRIBUTE_NAME_REF"
 
     def computeExpressionRaw(self, trace_collection):
+        module = self.variable.getModule()
+
+        if not module.isInternalModule() and (
+            getModuleNameMode() != "runtime" or getModuleForceNamespace() is not None
+        ):
+            return (
+                makeConstantRefNode(
+                    constant=module.getRuntimeNameValue(),
+                    source_ref=self.source_ref,
+                ),
+                "new_constant",
+                "Using constant '__name__' value.",
+            )
+
         return self, None, None
 
 
 def makeExpressionModuleAttributeNameRef(variable, source_ref):
-    """Create a constant or runtime node for a module '__name__' reference."""
-    if getModuleNameMode() != "runtime" or getModuleForceNamespace() is not None:
-        return makeConstantRefNode(
-            constant=variable.getModule().getRuntimeNameValue(),
-            source_ref=source_ref,
-        )
-
     return ExpressionModuleAttributeNameRef(variable=variable, source_ref=source_ref)
 
 
@@ -101,18 +105,57 @@ class ExpressionModuleAttributePackageRef(ExpressionModuleAttributeBase):
     kind = "EXPRESSION_MODULE_ATTRIBUTE_PACKAGE_REF"
 
     def computeExpressionRaw(self, trace_collection):
+        module = self.variable.getModule()
+
+        if not module.isInternalModule() and (
+            getModuleNameMode() != "runtime" or getModuleForceNamespace() is not None
+        ):
+            return (
+                makeConstantRefNode(
+                    constant=module.getRuntimePackageValue(),
+                    source_ref=self.source_ref,
+                ),
+                "new_constant",
+                "Using constant '__package__' value.",
+            )
+
         return self, None, None
 
 
 def makeExpressionModuleAttributePackageRef(variable, source_ref):
-    """Create a constant or runtime node for a module '__package__' reference."""
-    if getModuleNameMode() != "runtime" or getModuleForceNamespace() is not None:
-        return makeConstantRefNode(
-            constant=variable.getModule().getRuntimePackageValue(),
-            source_ref=source_ref,
-        )
-
     return ExpressionModuleAttributePackageRef(variable=variable, source_ref=source_ref)
+
+
+def getCompileTimeModuleOrPackageName(node):
+    """Resolve a module attribute ref or constant node to a module/package string, or None."""
+    if node is None:
+        return None
+
+    if node.isExpressionModuleAttributeNameRef():
+        return node.getVariable().getModule().getFullName().asString()
+
+    if node.isExpressionModuleAttributePackageRef():
+        module = node.getVariable().getModule()
+
+        if module.isCompiledPythonPackage():
+            return module.getFullName().asString()
+
+        package_name = module.getFullName().getPackageName()
+        return "" if package_name is None else package_name.asString()
+
+    if node.isCompileTimeConstant():
+        value = node.getCompileTimeConstant()
+
+        if str is not unicode and type(value) is unicode:
+            try:
+                value = str(value)
+            except UnicodeEncodeError:
+                value = None
+
+        if type(value) is str:
+            return value
+
+    return None
 
 
 class ExpressionModuleAttributeLoaderRef(ExpressionModuleAttributeBase):

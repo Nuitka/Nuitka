@@ -37,8 +37,14 @@ from .ComplexCallHelperFunctions import (
     getFunctionCallHelperStarList,
     getFunctionCallHelperStarListStarDict,
 )
-from .ReformulationDictionaryCreation import buildDictionaryUnpackingArgs
-from .ReformulationSequenceCreation import buildListUnpacking
+from .ReformulationDictionaryCreation import (
+    buildDictionaryUnpackingArgs,
+    buildKeywordUnpacking,
+)
+from .ReformulationSequenceCreation import (
+    buildListUnpacking,
+    buildTupleUnpacking,
+)
 from .ReformulationTryFinallyStatements import makeTryFinallyReleaseStatement
 from .SyntaxErrors import checkDebugNameAssignment
 from .TreeHelpers import (
@@ -57,107 +63,151 @@ def _checkDebugKeywordArguments(keywords, source_ref):
         checkDebugNameAssignment(name=keyword.arg, source_ref=source_ref)
 
 
-def buildCallNode(provider, node, source_ref):
-    _checkDebugKeywordArguments(keywords=node.keywords, source_ref=source_ref)
+def _buildCallPositionalArgs(provider, node, source_ref):
+    # A single bare '*arg' must remain unconverted until CALL_FUNCTION_EX.
+    # A longer argument list is built eagerly in 3.9 and newer.
+    list_star_arg = None
 
-    called = buildNode(provider, node.func, source_ref)
-
-    if python_version >= 0x350:
-        list_star_arg = None
-        dict_star_arg = None
-
-    positional_args = []
-
-    # In Python 3.5+, a single trailing *args/**kwargs keeps pre-3.5 error
-    # handling; general unpacking is only used when unpacking precedes other
-    # arguments.
     for node_arg in node.args[:-1]:
         if getKind(node_arg) == "Starred":
             assert python_version >= 0x350
-            list_star_arg = buildListUnpacking(provider, node.args, source_ref)
+            if python_version >= 0x390:
+                list_star_arg = buildTupleUnpacking(provider, node.args, source_ref)
+            else:
+                list_star_arg = buildListUnpacking(provider, node.args, source_ref)
             positional_args = ()
             break
     else:
         if node.args and getKind(node.args[-1]) == "Starred":
             assert python_version >= 0x350
 
-            list_star_arg = buildNode(provider, node.args[-1].value, source_ref)
-            positional_args = buildNodeTuple(provider, node.args[:-1], source_ref)
+            if python_version >= 0x390 and len(node.args) > 1:
+                list_star_arg = buildTupleUnpacking(provider, node.args, source_ref)
+                positional_args = ()
+            else:
+                list_star_arg = buildNode(provider, node.args[-1].value, source_ref)
+                positional_args = buildNodeTuple(provider, node.args[:-1], source_ref)
         else:
             positional_args = buildNodeTuple(provider, node.args, source_ref)
+
+    return positional_args, list_star_arg
+
+
+def _makeDictionaryUnpackingCall(
+    provider, node, called, positional_args, list_star_arg, source_ref
+):
+
+    outline_body = ExpressionOutlineBody(
+        provider=provider, name="dict_unpacking_call", source_ref=source_ref
+    )
+    tmp_called = outline_body.allocateTempVariable(
+        temp_scope=None, name="called", temp_type="object"
+    )
+
+    def makeCalledRef():
+        return ExpressionTempVariableRef(variable=tmp_called, source_ref=source_ref)
+
+    if python_version >= 0x390:
+        dict_star_arg = buildKeywordUnpacking(
+            provider=provider,
+            called=makeCalledRef(),
+            keys=(keyword.arg for keyword in node.keywords),
+            values=(keyword.value for keyword in node.keywords),
+            source_ref=source_ref,
+            check_strings=False,
+        )
+    else:
+        helper_args = [
+            ExpressionTempVariableRef(variable=tmp_called, source_ref=source_ref),
+            makeExpressionMakeTuple(
+                elements=buildDictionaryUnpackingArgs(
+                    provider=provider,
+                    keys=(keyword.arg for keyword in node.keywords),
+                    values=(keyword.value for keyword in node.keywords),
+                    source_ref=source_ref,
+                ),
+                source_ref=source_ref,
+            ),
+        ]
+
+        dict_star_arg = makeExpressionFunctionCall(
+            function=makeExpressionFunctionCreation(
+                function_ref=ExpressionFunctionRef(
+                    function_body=getFunctionCallHelperDictionaryUnpacking(),
+                    source_ref=source_ref,
+                ),
+                defaults=(),
+                kw_defaults=None,
+                annotations=None,
+                type_params=None,
+                source_ref=source_ref,
+            ),
+            values=helper_args,
+            source_ref=source_ref,
+        )
+
+    outline_body.setChildBody(
+        makeStatementsSequenceFromStatements(
+            makeStatementAssignmentVariable(
+                variable=tmp_called, source=called, source_ref=source_ref
+            ),
+            makeTryFinallyReleaseStatement(
+                provider=outline_body,
+                tried=StatementReturn(
+                    expression=_makeCallNode(
+                        called=makeCalledRef(),
+                        positional_args=positional_args,
+                        keys=(),
+                        values=(),
+                        list_star_arg=list_star_arg,
+                        dict_star_arg=dict_star_arg,
+                        source_ref=source_ref,
+                    ),
+                    source_ref=source_ref,
+                ),
+                variables=(tmp_called,),
+                source_ref=source_ref,
+            ),
+        )
+    )
+
+    return outline_body
+
+
+def buildCallNode(provider, node, source_ref):
+    _checkDebugKeywordArguments(keywords=node.keywords, source_ref=source_ref)
+
+    called = buildNode(provider, node.func, source_ref)
+    positional_args, list_star_arg = _buildCallPositionalArgs(
+        provider=provider, node=node, source_ref=source_ref
+    )
+    dict_star_arg = None
 
     keys = []
     values = []
 
-    for keyword in node.keywords[:-1]:
-        if keyword.arg is None:
-            assert python_version >= 0x350
+    if python_version >= 0x390:
+        # A single '**' operand does not need merging, unless a bare '*'
+        # operand can still execute code while being converted to a tuple.
+        if len(node.keywords) == 1 and (list_star_arg is None or len(node.args) > 1):
+            unpacked_keywords = ()
+        else:
+            # DICT_MERGE is interleaved with evaluation of the operands.
+            unpacked_keywords = node.keywords
+    else:
+        unpacked_keywords = node.keywords[:-1]
 
-            outline_body = ExpressionOutlineBody(
-                provider=provider, name="dict_unpacking_call", source_ref=source_ref
-            )
+    if any(keyword.arg is None for keyword in unpacked_keywords):
+        assert python_version >= 0x350
 
-            tmp_called = outline_body.allocateTempVariable(
-                temp_scope=None, name="called", temp_type="object"
-            )
-
-            helper_args = [
-                ExpressionTempVariableRef(variable=tmp_called, source_ref=source_ref),
-                makeExpressionMakeTuple(
-                    elements=buildDictionaryUnpackingArgs(
-                        provider=provider,
-                        keys=(keyword.arg for keyword in node.keywords),
-                        values=(keyword.value for keyword in node.keywords),
-                        source_ref=source_ref,
-                    ),
-                    source_ref=source_ref,
-                ),
-            ]
-
-            dict_star_arg = makeExpressionFunctionCall(
-                function=makeExpressionFunctionCreation(
-                    function_ref=ExpressionFunctionRef(
-                        function_body=getFunctionCallHelperDictionaryUnpacking(),
-                        source_ref=source_ref,
-                    ),
-                    defaults=(),
-                    kw_defaults=None,
-                    annotations=None,
-                    type_params=None,
-                    source_ref=source_ref,
-                ),
-                values=helper_args,
-                source_ref=source_ref,
-            )
-
-            outline_body.setChildBody(
-                makeStatementsSequenceFromStatements(
-                    makeStatementAssignmentVariable(
-                        variable=tmp_called, source=called, source_ref=source_ref
-                    ),
-                    makeTryFinallyReleaseStatement(
-                        provider=outline_body,
-                        tried=StatementReturn(
-                            expression=_makeCallNode(
-                                called=ExpressionTempVariableRef(
-                                    variable=tmp_called, source_ref=source_ref
-                                ),
-                                positional_args=positional_args,
-                                keys=keys,
-                                values=values,
-                                list_star_arg=list_star_arg,
-                                dict_star_arg=dict_star_arg,
-                                source_ref=source_ref,
-                            ),
-                            source_ref=source_ref,
-                        ),
-                        variables=(tmp_called,),
-                        source_ref=source_ref,
-                    ),
-                )
-            )
-
-            return outline_body
+        return _makeDictionaryUnpackingCall(
+            provider=provider,
+            node=node,
+            called=called,
+            positional_args=positional_args,
+            list_star_arg=list_star_arg,
+            source_ref=source_ref,
+        )
 
     if node.keywords and node.keywords[-1].arg is None:
         assert python_version >= 0x350

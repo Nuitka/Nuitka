@@ -202,7 +202,7 @@ return NULL;
         }
     else:
         yield_code = """\
-generator->m_yield_from = %(yield_from)s;
+Nuitka_Generator_SwapYieldFrom(generator, %(yield_from)s);
 return NULL;
 """ % {"yield_from": value_name}
 
@@ -242,8 +242,8 @@ return NULL;
         }
     else:
         yield_code = """\
-%(object_name)s->m_yield_from = %(yield_from)s;
-%(object_name)s->m_awaiting = true;
+Nuitka_SwapYieldFrom((PyObject *)%(object_name)s, &%(object_name)s->m_yield_from, %(yield_from)s);
+FT_ATOMIC_STORE_UINT8_RELAXED(%(object_name)s->m_awaiting, true);
 return NULL;
 """ % {
             "object_name": context.getContextObjectName(),
@@ -251,7 +251,7 @@ return NULL;
         }
 
     resume_code = """\
-%(object_name)s->m_awaiting = false;
+FT_ATOMIC_STORE_UINT8_RELAXED(%(object_name)s->m_awaiting, false);
 """ % {"object_name": context.getContextObjectName()}
 
     getReferenceExportCode(awaited_name, emit, context)

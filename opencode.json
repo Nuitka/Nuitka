@@ -8,6 +8,9 @@
     "ignore": [
       "tests/scratch/**",
       "tests/CPython*/**",
+      "Mini*.py",
+      "**/*.xml",
+      "**/node_modules/**",
       "**/*.build",
       "**/*.build/**",
       "**/*.dist",

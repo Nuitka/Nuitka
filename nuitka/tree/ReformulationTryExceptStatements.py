@@ -23,6 +23,7 @@ from nuitka.nodes.ExceptionNodes import (
     ExpressionExceptionGroupPrepareReraise,
     StatementPublishExceptionValue,
     StatementRaiseException,
+    StatementReraiseExceptionImplicit,
 )
 from nuitka.nodes.ListOperationNodes import ExpressionListOperationAppend
 from nuitka.nodes.StatementNodes import (
@@ -48,7 +49,6 @@ from .SyntaxErrors import checkExceptStarHandlerBody, raiseSyntaxError
 from .TreeHelpers import (
     buildNode,
     buildStatementsNode,
-    makeReraiseExceptionStatement,
     makeStatementsSequenceFromStatement,
     makeStatementsSequenceFromStatements,
     makeStatementsSequenceWithNone,
@@ -148,7 +148,7 @@ def _makeTryExceptSingleHandlerNode(
                 source_ref=source_ref,
             ),
             yes_branch=handler_body,
-            no_branch=makeReraiseExceptionStatement(source_ref=source_ref),
+            no_branch=StatementReraiseExceptionImplicit(source_ref=source_ref),
             source_ref=source_ref,
         )
     )
@@ -293,7 +293,7 @@ def buildTryExceptionNode(provider, node, source_ref):
 
         handlers.append((exception_types, handler_body))
 
-    exception_handling = makeReraiseExceptionStatement(source_ref=source_ref)
+    exception_handling = StatementReraiseExceptionImplicit(source_ref=source_ref)
 
     for exception_type, handler in reversed(handlers):
         if exception_type is None:

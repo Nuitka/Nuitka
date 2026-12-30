@@ -8,7 +8,7 @@ from abc import abstractmethod
 
 from nuitka.PythonVersions import needsSetLiteralReverseInsertion
 
-from .ChildrenHavingMixins import ChildHavingElementsTupleMixin
+from .ChildrenHavingMixins import ChildrenExpressionMakeSequenceBaseMixin
 from .ConstantRefNodes import (
     ExpressionConstantListEmptyRef,
     ExpressionConstantSetEmptyRef,
@@ -91,7 +91,7 @@ Removed %s creation for unused sequence.""" % self.getSequenceName(),
 class ExpressionMakeSequenceBase(
     SideEffectsFromChildrenMixin,
     ExpressionMakeSequenceMixin,
-    ChildHavingElementsTupleMixin,
+    ChildrenExpressionMakeSequenceBaseMixin,
     ExpressionBase,
 ):
     named_children = ("elements|tuple",)
@@ -99,7 +99,7 @@ class ExpressionMakeSequenceBase(
     def __init__(self, elements, source_ref):
         assert elements
 
-        ChildHavingElementsTupleMixin.__init__(
+        ChildrenExpressionMakeSequenceBaseMixin.__init__(
             self,
             elements=elements,
         )
@@ -285,6 +285,8 @@ class ExpressionMakeSet(ExpressionSetShapeExactMixin, ExpressionMakeSequenceBase
         return 1
 
     def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+
         are_constants = True
         are_hashable = True
 
@@ -299,6 +301,9 @@ class ExpressionMakeSet(ExpressionSetShapeExactMixin, ExpressionMakeSequenceBase
                 break
 
         if not are_constants:
+            if self._mayHaveOwnSideEffects():
+                trace_collection.onControlFlowEscape(self)
+
             if not are_hashable:
                 trace_collection.onExceptionRaiseExit(BaseException)
 
@@ -314,6 +319,43 @@ class ExpressionMakeSet(ExpressionSetShapeExactMixin, ExpressionMakeSequenceBase
             ),
             description="%s with constant arguments." % simulator.__name__.capitalize(),
             user_provided=True,
+        )
+
+    def _mayHaveOwnSideEffects(self):
+        elements = self.subnode_elements
+
+        if len(elements) >= 2:
+            for element in elements:
+                if not element.isCompileTimeConstant():
+                    return True
+
+        for element in elements:
+            if (
+                element.isKnownToBeHashable() is not True
+                or element.getTypeShape().hasShapeSlotHashCode() is not False
+            ):
+                return True
+
+        return False
+
+    def mayHaveSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return True
+
+        return ExpressionMakeSequenceBase.mayHaveSideEffects(self)
+
+    def extractSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return (self,)
+
+        return ExpressionMakeSequenceBase.extractSideEffects(self)
+
+    def computeExpressionDrop(self, statement, trace_collection):
+        if self._mayHaveOwnSideEffects():
+            return statement, None, None
+
+        return ExpressionMakeSequenceBase.computeExpressionDrop(
+            self, statement=statement, trace_collection=trace_collection
         )
 
     def mayRaiseException(self, exception_type):

@@ -22,7 +22,6 @@ from nuitka.nodes.ClassNodes import (
     ExpressionCallClassPrepareKnownStartValueDictException,
     ExpressionCallClassPrepareKnownStartValueDictIgnored,
     ExpressionCallMetaclass,
-    ExpressionClassDictFromClass,
     ExpressionClassMappingBody,
     ExpressionSelectMetaclass,
 )
@@ -48,8 +47,8 @@ from nuitka.nodes.DictionaryNodes import (
     StatementDictOperationRemove,
 )
 from nuitka.nodes.ExceptionNodes import (
-    ExpressionBuiltinMakeException,
     StatementRaiseException,
+    makeExpressionBuiltinMakeException,
 )
 from nuitka.nodes.FunctionAttributeNodes import ExpressionFunctionQualnameRef
 from nuitka.nodes.FunctionNodes import (
@@ -78,10 +77,7 @@ from nuitka.nodes.OutlineNodes import (
     ExpressionOutlineBody,
     ExpressionOutlineFunction,
 )
-from nuitka.nodes.ReturnNodes import (
-    StatementReturn,
-    makeStatementReturnConstant,
-)
+from nuitka.nodes.ReturnNodes import StatementReturn
 from nuitka.nodes.shapes.BuiltinTypeShapes import (
     getTypeShapeFromValue,
     tshape_dict,
@@ -94,11 +90,13 @@ from nuitka.nodes.TypeNodes import (
     ExpressionSubtypeCheck,
     ExpressionTypeCheck,
     ExpressionTypeMakeGeneric,
+    makeExpressionTypeCheckMapping,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableNameNodes import StatementAssignmentVariableName
 from nuitka.nodes.VariableRefNodes import (
     ExpressionTempVariableRef,
+    ExpressionVariableCellRef,
     ExpressionVariableRef,
 )
 from nuitka.options.Experimental import isExperimental
@@ -111,6 +109,7 @@ from nuitka.States import states
 
 from .ComplexCallHelperFunctions import (
     getFunctionCallHelperDictionaryUnpacking,
+    getFunctionCallHelperDictionaryUnpackingNoIntersection,
 )
 from .FutureSpecState import getFutureSpec
 from .InternalModule import (
@@ -121,6 +120,7 @@ from .InternalModule import (
 from .ReformulationDictionaryCreation import (
     buildDictionaryUnpacking,
     buildDictionaryUnpackingArgs,
+    buildKeywordUnpacking,
 )
 from .ReformulationFunctionStatements import (
     makeDeferredAnnotateFunctionBody,
@@ -166,6 +166,24 @@ def _needsOrigBases(_static_qualname):
     return python_version >= 0x370
 
 
+def _countKeywordUnpackingGroups(keys):
+    """Count compiler_call_helper's BUILD_MAP_UNPACK_WITH_CALL groups."""
+    result = 0
+    seen_star = False
+    in_explicit_run = False
+
+    for key in keys:
+        if key is None:
+            seen_star = True
+            result += 1
+            in_explicit_run = False
+        elif seen_star and not in_explicit_run:
+            result += 1
+            in_explicit_run = True
+
+    return result
+
+
 def _makeClassKeywordsDict(provider, keys, values, source_ref):
     """Create class keywords dict with call argument semantics.
 
@@ -175,32 +193,54 @@ def _makeClassKeywordsDict(provider, keys, values, source_ref):
         the '__build_class__' name.
     """
 
-    return makeExpressionFunctionCall(
-        function=makeExpressionFunctionCreation(
-            function_ref=ExpressionFunctionRef(
-                function_body=getFunctionCallHelperDictionaryUnpacking(),
-                source_ref=source_ref,
+    if python_version >= 0x390:
+        return buildKeywordUnpacking(
+            provider=provider,
+            called=ExpressionBuiltinRef(
+                builtin_name="__build_class__", source_ref=source_ref
             ),
-            defaults=(),
-            kw_defaults=None,
-            annotations=None,
-            type_params=None,
+            keys=keys,
+            values=values,
             source_ref=source_ref,
-        ),
-        values=(
-            ExpressionBuiltinRef(builtin_name="__build_class__", source_ref=source_ref),
-            makeExpressionMakeTuple(
-                elements=buildDictionaryUnpackingArgs(
-                    provider=provider,
-                    keys=keys,
-                    values=values,
+            check_strings=True,
+        )
+    else:
+        # Python 3.5 only emits BUILD_MAP_UNPACK_WITH_CALL for multiple groups
+        # starting at the first '**'; a single such group has no duplicate
+        # intersection that iterates each operand.
+        if python_version < 0x360 and _countKeywordUnpackingGroups(keys) <= 1:
+            function_body = getFunctionCallHelperDictionaryUnpackingNoIntersection()
+        else:
+            function_body = getFunctionCallHelperDictionaryUnpacking()
+
+        return makeExpressionFunctionCall(
+            function=makeExpressionFunctionCreation(
+                function_ref=ExpressionFunctionRef(
+                    function_body=function_body,
                     source_ref=source_ref,
                 ),
+                defaults=(),
+                kw_defaults=None,
+                annotations=None,
+                type_params=None,
                 source_ref=source_ref,
             ),
-        ),
-        source_ref=source_ref,
-    )
+            values=(
+                ExpressionBuiltinRef(
+                    builtin_name="__build_class__", source_ref=source_ref
+                ),
+                makeExpressionMakeTuple(
+                    elements=buildDictionaryUnpackingArgs(
+                        provider=provider,
+                        keys=keys,
+                        values=values,
+                        source_ref=source_ref,
+                    ),
+                    source_ref=source_ref,
+                ),
+            ),
+            source_ref=source_ref,
+        )
 
 
 def makeExpressionClassPrepareCall(
@@ -266,12 +306,6 @@ def buildClassNode3(provider, node, source_ref):
 
     onClassBodyParsing(provider=provider, class_name=node.name, node=node)
 
-    helper_name = "class_container"
-
-    outline_body = ExpressionOutlineBody(
-        provider=provider, name=helper_name, source_ref=source_ref
-    )
-
     class_statement_nodes, class_doc = extractDocFromBody(
         node=node, module=provider.getParentModule()
     )
@@ -280,14 +314,24 @@ def buildClassNode3(provider, node, source_ref):
 
     if has_type_params:
         type_params_scope = ExpressionOutlineFunction(
-            provider=provider, name="class_type_params", source_ref=source_ref
+            provider=provider,
+            name="class_type_params",
+            flags=frozenset(("type_params",)),
+            type_param_mangling=(
+                node.name,
+                frozenset(type_param.name for type_param in node.type_params),
+            ),
+            type_params_owner_name=node.name,
+            source_ref=source_ref,
         )
         class_provider = type_params_scope
         class_body = type_params_scope
     else:
         type_params_scope = None
         class_provider = provider
-        class_body = outline_body
+        class_body = ExpressionOutlineBody(
+            provider=provider, name="class_container", source_ref=source_ref
+        )
 
     temp_scope = class_body.allocateTempScope(name="class_creation")
 
@@ -305,7 +349,7 @@ def buildClassNode3(provider, node, source_ref):
     if type_params_scope is not None:
         for type_param in node.type_params:
             type_var = type_params_scope.getVariableForAssignment(
-                variable_name=type_param.name
+                variable_name=mangleName(type_param.name, type_params_scope)
             )
             data = (type_param, type_var)
             type_variables.append(data)
@@ -324,10 +368,6 @@ def buildClassNode3(provider, node, source_ref):
     )
 
     class_locals_scope.registerProvidedVariable(class_variable)
-
-    class_variable_ref = ExpressionVariableRef(
-        variable=class_variable, source_ref=source_ref
-    )
 
     # Conditional annotations, mirroring CPython, where annotations in
     # conditional blocks (e.g. under "if TYPE_CHECKING:") register an index at
@@ -448,6 +488,21 @@ def buildClassNode3(provider, node, source_ref):
             )
         )
 
+    if has_type_params:
+        tmp_type_params = class_body.allocateTempVariable(
+            temp_scope=temp_scope, name="type_params", temp_type="object"
+        )
+        statements.append(
+            StatementAssignmentVariableName(
+                provider=class_dict_creation_function,
+                variable_name="__type_params__",
+                source=ExpressionTempVariableRef(
+                    variable=tmp_type_params, source_ref=source_ref
+                ),
+                source_ref=source_ref,
+            )
+        )
+
     if (
         python_version >= 0x3E0
         and not isExperimental("no-deferred-annotation")
@@ -470,6 +525,10 @@ def buildClassNode3(provider, node, source_ref):
 
             outer_body, return_statement = makeDeferredAnnotateFunctionBody(
                 provider=class_dict_creation_function,
+                ast_nodes=[
+                    ast_node
+                    for _, ast_node, _ in class_dict_creation_function.deferred_annotations
+                ],
                 source_ref=source_ref,
             )
 
@@ -531,12 +590,13 @@ def buildClassNode3(provider, node, source_ref):
             )
         )
 
-    if class_dict_creation_function.deferred_class_dict is not None:
+    class_dict_variable = class_dict_creation_function.deferred_class_dict
+    if class_dict_variable is not None:
         # Annotation scopes in the class body resolve names against the class
         # namespace, so capture it before code in the class body runs.
         statements.append(
             makeStatementAssignmentVariable(
-                variable=class_dict_creation_function.deferred_class_dict,
+                variable=class_dict_variable,
                 source=ExpressionClassDictRef(
                     locals_scope=locals_scope, source_ref=source_ref
                 ),
@@ -612,9 +672,6 @@ def buildClassNode3(provider, node, source_ref):
 
     new_statements = []
     if has_type_params:
-        tmp_type_params = class_body.allocateTempVariable(
-            temp_scope=temp_scope, name="type_params", temp_type="object"
-        )
         new_statements.append(
             makeStatementAssignmentVariable(
                 variable=tmp_type_params,
@@ -630,77 +687,49 @@ def buildClassNode3(provider, node, source_ref):
                 source_ref=source_ref,
             )
         )
-        statements.append(
-            StatementAssignmentVariableName(
-                provider=class_dict_creation_function,
-                variable_name="__type_params__",
-                source=ExpressionTempVariableRef(
-                    variable=tmp_type_params, source_ref=source_ref
-                ),
-                source_ref=source_ref,
-            )
-        )
 
-    statements.append(
-        makeStatementAssignmentVariable(
-            variable=class_variable,
-            source=ExpressionCallMetaclass(
-                metaclass=ExpressionTempVariableRef(
-                    variable=tmp_metaclass, source_ref=source_ref
-                ),
-                name=makeConstantRefNode(
-                    constant=node.name,
-                    source_ref=source_ref,
-                    user_provided=True,
-                ),
-                bases=makeBasesRef(),
-                dict_arg=ExpressionLocalsDictRef(
-                    locals_scope=locals_scope, source_ref=source_ref
-                ),
-                class_decl_dict=ExpressionTempVariableRef(
-                    variable=tmp_class_decl_dict, source_ref=source_ref
-                ),
-                class_variable=class_variable,
-                source_ref=source_ref,
-            ),
+    if class_dict_variable is not None:
+        # A separate operand keeps the namespace eligible for constant folding.
+        class_dict_cell = ExpressionVariableCellRef(
+            variable=class_dict_variable, source_ref=source_ref
+        )
+    else:
+        class_dict_cell = None
+
+    class_result = ExpressionCallMetaclass(
+        metaclass=ExpressionTempVariableRef(
+            variable=tmp_metaclass, source_ref=source_ref
+        ),
+        name=makeConstantRefNode(
+            constant=node.name,
             source_ref=source_ref,
-        )
+            user_provided=True,
+        ),
+        bases=makeBasesRef(),
+        dict_arg=ExpressionLocalsDictRef(
+            locals_scope=locals_scope, source_ref=source_ref
+        ),
+        class_decl_dict=ExpressionTempVariableRef(
+            variable=tmp_class_decl_dict, source_ref=source_ref
+        ),
+        class_dict_cell=class_dict_cell,
+        class_variable=class_variable,
+        source_ref=source_ref,
     )
 
-    if class_dict_creation_function.deferred_class_dict is not None:
-        # Deferred scopes are to resolve against the class dictionary, not
-        # the prepared namespace, once the class exists, but the metaclass
-        # may return something that is not a class, in which case the class
-        # namespace remains in use.
+    # Since Python 3.6 type.__new__ fills __classcell__. A metaclass can
+    # return an unrelated object without ever calling type.__new__.
+    if python_version < 0x360:
         statements.append(
-            makeStatementConditional(
-                condition=ExpressionTypeCheck(
-                    cls=ExpressionVariableRef(
-                        variable=class_variable, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                yes_branch=makeStatementAssignmentVariable(
-                    variable=class_dict_creation_function.deferred_class_dict,
-                    source=ExpressionClassDictFromClass(
-                        variable=class_variable, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                no_branch=makeStatementAssignmentVariable(
-                    variable=class_dict_creation_function.deferred_class_dict,
-                    source=ExpressionClassDictRef(
-                        locals_scope=locals_scope, source_ref=source_ref
-                    ),
-                    source_ref=source_ref,
-                ),
-                source_ref=source_ref,
+            makeStatementAssignmentVariable(
+                variable=class_variable, source=class_result, source_ref=source_ref
             )
         )
+        class_result = ExpressionVariableRef(
+            variable=class_variable, source_ref=source_ref
+        )
 
-    statements.append(
-        StatementReturn(expression=class_variable_ref, source_ref=source_ref)
-    )
+    statements.append(StatementReturn(expression=class_result, source_ref=source_ref))
 
     body = makeStatementsSequenceFromStatement(
         statement=makeTryFinallyStatement(
@@ -714,20 +743,6 @@ def buildClassNode3(provider, node, source_ref):
     )
 
     class_dict_creation_function.setChildBody(body)
-
-    decorated_body = class_dict_creation_function
-
-    for decorator in buildNodeTuple(
-        provider, reversed(node.decorator_list), source_ref
-    ):
-        decorated_body = makeExpressionCall(
-            called=decorator,
-            args=makeExpressionMakeTuple(
-                elements=(decorated_body,), source_ref=source_ref
-            ),
-            kw=None,
-            source_ref=decorator.getSourceReference(),
-        )
 
     statements = new_statements
 
@@ -798,14 +813,14 @@ def buildClassNode3(provider, node, source_ref):
         # mode can use the cheaper dictionary unpacking.
         if states.is_full_compat:
             make_keywords_dict = _makeClassKeywordsDict(
-                provider=provider,
+                provider=class_provider,
                 keys=keyword_keys,
                 values=keyword_values,
                 source_ref=source_ref,
             )
         else:
             make_keywords_dict = buildDictionaryUnpacking(
-                provider,
+                class_provider,
                 keys=keyword_keys,
                 values=keyword_values,
                 source_ref=source_ref,
@@ -813,7 +828,7 @@ def buildClassNode3(provider, node, source_ref):
     else:
         make_keywords_dict = makeDictCreationOrConstant2(
             keys=keyword_keys,
-            values=buildNodeTuple(provider, keyword_values, source_ref),
+            values=buildNodeTuple(class_provider, keyword_values, source_ref),
             source_ref=source_ref,
         )
 
@@ -879,11 +894,10 @@ def buildClassNode3(provider, node, source_ref):
         call_prepare = makeStatementsSequenceFromStatements(
             call_prepare,
             makeStatementConditional(
-                condition=ExpressionAttributeCheck(
-                    expression=ExpressionTempVariableRef(
+                condition=makeExpressionTypeCheckMapping(
+                    value=ExpressionTempVariableRef(
                         variable=tmp_prepared, source_ref=source_ref
                     ),
-                    attribute_name="__getitem__",
                     source_ref=source_ref,
                 ),
                 yes_branch=None,
@@ -1010,19 +1024,21 @@ def buildClassNode3(provider, node, source_ref):
     if has_type_params:
         tmp_variables.append(tmp_type_params)
 
+    statements.append(
+        StatementReturn(
+            expression=class_dict_creation_function,
+            source_ref=source_ref,
+        )
+    )
+
+    class_try_finally = makeTryFinallyReleaseStatement(
+        provider=class_body,
+        tried=statements,
+        variables=tmp_variables,
+        source_ref=source_ref,
+    )
+
     if has_type_params:
-        tmp_class = class_body.allocateTempVariable(
-            temp_scope=temp_scope, name="class", temp_type="object"
-        )
-
-        statements.append(
-            makeStatementAssignmentVariable(
-                variable=tmp_class,
-                source=decorated_body,
-                source_ref=source_ref,
-            )
-        )
-
         type_variable_assignments = [
             makeStatementAssignmentVariable(
                 variable=type_param_var,
@@ -1035,61 +1051,34 @@ def buildClassNode3(provider, node, source_ref):
         type_params_scope.setChildBody(
             makeStatementsSequenceFromStatements(
                 type_variable_assignments,
-                makeTryFinallyReleaseStatement(
-                    provider=type_params_scope,
-                    tried=statements,
-                    variables=tmp_variables,
-                    source_ref=source_ref,
-                ),
-                makeTryFinallyReleaseStatement(
-                    provider=type_params_scope,
-                    tried=makeStatementsSequenceFromStatement(
-                        StatementReturn(
-                            expression=ExpressionTempVariableRef(
-                                variable=tmp_class, source_ref=source_ref
-                            ),
-                            source_ref=source_ref,
-                        )
-                    ),
-                    variables=[tmp_class],
-                    source_ref=source_ref,
-                ),
-            )
-        )
-
-        outline_body.setChildBody(
-            makeStatementsSequenceFromStatements(
-                StatementAssignmentVariableName(
-                    provider=provider,
-                    variable_name=mangleName(node.name, provider),
-                    source=type_params_scope,
-                    source_ref=source_ref,
-                ),
-                makeStatementReturnConstant(constant=None, source_ref=source_ref),
+                class_try_finally,
             )
         )
     else:
-        statements.append(
-            StatementAssignmentVariableName(
-                provider=provider,
-                variable_name=mangleName(node.name, provider),
-                source=decorated_body,
-                source_ref=source_ref,
-            )
+        class_body.setChildBody(
+            makeStatementsSequenceFromStatement(statement=class_try_finally)
         )
 
-        body = makeStatementsSequenceFromStatements(
-            makeTryFinallyReleaseStatement(
-                provider=outline_body,
-                tried=statements,
-                variables=tmp_variables,
-                source_ref=source_ref,
+    decorated_class = class_body
+
+    for decorator in buildNodeTuple(
+        provider, reversed(node.decorator_list), source_ref
+    ):
+        decorated_class = makeExpressionCall(
+            called=decorator,
+            args=makeExpressionMakeTuple(
+                elements=(decorated_class,), source_ref=source_ref
             ),
-            makeStatementReturnConstant(constant=None, source_ref=source_ref),
+            kw=None,
+            source_ref=decorator.getSourceReference(),
         )
-        outline_body.setChildBody(body)
 
-    return StatementExpressionOnly(expression=outline_body, source_ref=source_ref)
+    return StatementAssignmentVariableName(
+        provider=provider,
+        variable_name=mangleName(node.name, provider),
+        source=decorated_class,
+        source_ref=source_ref,
+    )
 
 
 # Note: This emulates "Python/bltinmodule.c/update_bases" function. We have it
@@ -1179,7 +1168,7 @@ def getClassBasesMroConversionHelper():
             ),
             yes_branch=extend_result_statement,
             no_branch=StatementRaiseException(
-                exception_type=ExpressionBuiltinMakeException(
+                exception_type=makeExpressionBuiltinMakeException(
                     exception_name="TypeError",
                     args=(
                         makeConstantRefNode(
@@ -1341,7 +1330,7 @@ def makeExpressionSelectMetaclass(metaclass, bases, source_ref):
 
 def _makeRaiseExceptionMetaclassConflict():
     return StatementRaiseException(
-        exception_type=ExpressionBuiltinMakeException(
+        exception_type=makeExpressionBuiltinMakeException(
             exception_name="TypeError",
             args=(
                 makeConstantRefNode(

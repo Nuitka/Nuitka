@@ -14,7 +14,9 @@ from nuitka.tree.TreeHelpers import (
 )
 
 from .CallNodes import makeExpressionCall
-from .ChildrenHavingMixins import ChildHavingFallbackMixin
+from .ChildrenHavingMixins import (
+    ChildrenExpressionLocalsVariableRefOrFallbackMixin,
+)
 from .ConditionalNodes import ExpressionConditional, makeStatementConditional
 from .ContainerMakingNodes import makeExpressionMakeTuple
 from .DictionaryNodes import makeExpressionMakeDict
@@ -44,7 +46,9 @@ from .VariableReleaseNodes import (
 )
 
 
-class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, ExpressionBase):
+class ExpressionLocalsVariableRefOrFallback(
+    ChildrenExpressionLocalsVariableRefOrFallbackMixin, ExpressionBase
+):
     kind = "EXPRESSION_LOCALS_VARIABLE_REF_OR_FALLBACK"
 
     named_children = ("fallback",)
@@ -54,7 +58,9 @@ class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, Expression
     def __init__(self, locals_scope, variable_name, fallback, source_ref):
         assert locals_scope is not None
 
-        ChildHavingFallbackMixin.__init__(self, fallback=fallback)
+        ChildrenExpressionLocalsVariableRefOrFallbackMixin.__init__(
+            self, fallback=fallback
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -64,7 +70,7 @@ class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, Expression
         self.variable_trace = None
 
     def finalize(self):
-        ChildHavingFallbackMixin.finalize(self)
+        ChildrenExpressionLocalsVariableRefOrFallbackMixin.finalize(self)
 
         del self.locals_scope
         del self.variable
@@ -230,11 +236,8 @@ class ExpressionLocalsVariableRefOrFallback(ChildHavingFallbackMixin, Expression
 
         return call_node, None, None
 
-    # TODO: Specialize for Python3 maybe to save attribute for Python2.
-    may_raise_access = python_version >= 0x300
-
     def mayRaiseException(self, exception_type):
-        if self.may_raise_access or not self.locals_scope.hasShapeDictionaryExact():
+        if not self.locals_scope.hasShapeDictionaryExact():
             return True
 
         return self.subnode_fallback.mayRaiseException(exception_type)
@@ -502,14 +505,14 @@ def _describeUncertainLocalsDictCallOutline(new_node):
 class ExpressionClassMappingVariableRefOrFallback(
     ExpressionClassMappingVariableRefOrFallbackBase, ExpressionBase
 ):
-    """Lookup of a name in a class namespace with global fallback.
+    """Lookup of a name in a class namespace with closure or global fallback.
 
-    This mirrors the 'LOAD_FROM_DICT_OR_GLOBALS' used by CPython for
-    annotation scopes that are nested inside a class body.
+    Mirrors CPython's 'LOAD_FROM_DICT_OR_GLOBALS' and 'LOAD_FROM_DICT_OR_DEREF'
+    for annotation scopes nested inside a class body.
 
     Notes:
         The mapping child is the class namespace, and the fallback child is
-        the module level variable reference for the same name.
+        either a closure or module variable reference for the same name.
     """
 
     kind = "EXPRESSION_CLASS_MAPPING_VARIABLE_REF_OR_FALLBACK"
@@ -520,22 +523,34 @@ class ExpressionClassMappingVariableRefOrFallback(
     def getVariableName(self):
         return self.variable_name
 
-    def computeExpression(self, trace_collection):
+    def computeExpressionRaw(self, trace_collection):
+        mapping = trace_collection.onExpression(self.subnode_mapping)
+
+        if mapping.willRaiseAnyException():
+            return (
+                mapping,
+                "new_raise",
+                "Class mapping lookup base raises exception.",
+            )
+
         trace_collection.onExceptionRaiseExit(BaseException)
 
+        branch_fallback = TraceCollectionBranch(
+            parent=trace_collection, name="class mapping fallback"
+        )
+
+        branch_fallback.onExpression(self.subnode_fallback)
+        trace_collection.mergeBranches(branch_fallback, None)
+
         return self, None, None
+
+    def computeExpression(self, trace_collection):
+        assert False, self
 
     def mayRaiseException(self, exception_type):
         # The mapping lookup can raise for custom mappings, and the fallback
         # can raise a name error.
         return True
-
-
-# TODO: Why is this unused.
-class ExpressionLocalsMappingVariableRefOrFallback(
-    ExpressionLocalsVariableRefOrFallback
-):
-    kind = "EXPRESSION_LOCALS_MAPPING_VARIABLE_REF_OR_FALLBACK"
 
 
 class ExpressionLocalsVariableRef(ExpressionBase):
@@ -671,6 +686,10 @@ class ExpressionLocalsVariableCheck(ExpressionBase):
 
         assert not self.locals_scope.isMarkedForPropagation()
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class StatementLocalsDictOperationSet(StatementLocalsDictOperationSetBase):

@@ -5,6 +5,7 @@
 
 import ast
 
+from nuitka.plugins.Hooks import onFrozenModuleAst
 from nuitka.PythonVersions import python_version
 from nuitka.tree.TreeHelpers import getKind
 
@@ -26,7 +27,12 @@ def _removeDocFromBody(node):
             node.body[0].value.value = ""
 
 
-def _removeLineNumbersFromTree(tree):
+def removeLineNumbersFromTree(tree):
+    """Normalize AST line numbers to 1 and strip PEP 657 column spans on Python 3.11+."""
+    # Python 3.11+ encodes col_offset=-1 as PY_CODE_LOCATION_INFO_NO_COLUMNS;
+    # using 0 emits empty (0, 0) spans that print blank caret lines in tracebacks.
+    column_value = -1 if python_version >= 0x3B0 else 0
+
     for node in ast.walk(tree):
         if hasattr(node, "lineno"):
             node.lineno = 1
@@ -35,10 +41,26 @@ def _removeLineNumbersFromTree(tree):
             node.end_lineno = 1
 
         if hasattr(node, "col_offset"):
-            node.col_offset = 0
+            node.col_offset = column_value
 
         if hasattr(node, "end_col_offset"):
-            node.end_col_offset = 0
+            node.end_col_offset = column_value
+
+
+def _removeColumnNumbersFromTree(tree):
+    assert python_version >= 0x3B0
+
+    # Python 3.11+ AST validator rejects None for integer location fields on
+    # some nodes, while -1 emits compact PY_CODE_LOCATION_INFO_NO_COLUMNS.
+    for node in ast.walk(tree):
+        if hasattr(node, "col_offset"):
+            node.col_offset = -1
+
+        if hasattr(node, "end_col_offset"):
+            node.end_col_offset = -1
+
+        if hasattr(node, "end_lineno") and hasattr(node, "lineno"):
+            node.end_lineno = node.lineno
 
 
 def removeDocStringsFromTree(tree):
@@ -52,25 +74,39 @@ def removeDocStringsFromTree(tree):
 
 
 def compileSourceToBytecode(
-    source_code, filename, remove_doc_strings, remove_asserts, remove_line_numbers
+    module_name,
+    source_code,
+    filename,
+    source_filename,
+    is_package,
+    remove_doc_strings,
+    remove_asserts,
+    remove_line_numbers,
+    remove_column_numbers,
 ):
     """Compile given source code into bytecode.
 
     Args:
+        module_name: Name of the module being compiled.
         source_code: Source code to compile.
-        filename: Filename to use for the compilation.
+        filename: Filename to embed in the compiled code object.
+        source_filename: Compile-time source filename passed to AST hooks.
+        is_package: Whether the module is a package.
         remove_doc_strings: Whether to remove docstrings from the source tree.
         remove_asserts: Whether to remove assertions from the compiled code.
-        remove_line_numbers: Whether to normalize source line numbers to 1.
+        remove_line_numbers: Whether to normalize source line numbers to 1;
+            also removes PEP 657 column spans on Python 3.11+.
+        remove_column_numbers: Whether to omit PEP 657 column spans on
+            Python 3.11+ (implied when 'remove_line_numbers' is True).
     """
-
-    # Prepare compile call with AST tree.
     tree = ast.parse(source_code, filename)
 
     if remove_line_numbers:
-        _removeLineNumbersFromTree(tree)
+        removeLineNumbersFromTree(tree)
+    elif remove_column_numbers:
+        _removeColumnNumbersFromTree(tree)
 
-    # For Python2, we need to do this manually.
+    # Python 2 compile() has no optimize argument, so strip __debug__ and asserts in the AST.
     remove_asserts_from_tree = remove_asserts and str is bytes
 
     if remove_doc_strings:
@@ -93,6 +129,13 @@ def compileSourceToBytecode(
                 node.test.lineno = node.lineno
                 node.test.col_offset = node.col_offset
                 node.msg = None
+
+    onFrozenModuleAst(
+        module_name=module_name,
+        source_filename=source_filename,
+        is_package=is_package,
+        tree=tree,
+    )
 
     if str is bytes:
         bytecode = compile(

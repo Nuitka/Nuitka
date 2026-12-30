@@ -44,8 +44,24 @@ static PyObject *LOOKUP_INSTANCE(PyThreadState *tstate, PyObject *source, PyObje
 
     PyInstanceObject *source_instance = (PyInstanceObject *)source;
 
-    assert(attr_name != const_str_plain___dict__);
-    assert(attr_name != const_str_plain___class__);
+    // Python2 classic instances provide these attributes outside of both the
+    // instance and class dictionaries, and CPython handles them before those
+    // lookups in 'instance_getattr1'.
+    char const *attr_name_str = Nuitka_String_AsString_Unchecked(attr_name);
+
+    if (attr_name_str[0] == '_' && attr_name_str[1] == '_') {
+        if (strcmp(attr_name_str, "__class__") == 0) {
+            PyObject *result = (PyObject *)source_instance->in_class;
+
+            Py_INCREF(result);
+            return result;
+        } else if (strcmp(attr_name_str, "__dict__") == 0) {
+            PyObject *result = source_instance->in_dict;
+
+            Py_INCREF(result);
+            return result;
+        }
+    }
 
     PyObject *result = GET_STRING_DICT_VALUE((PyDictObject *)source_instance->in_dict, (PyStringObject *)attr_name);
 
@@ -347,15 +363,15 @@ static int Nuitka_StoreManagedDictAttribute(PyTypeObject *type, PyObject *target
 static void setAttributeKeyErrorConverted(PyThreadState *tstate, PyTypeObject *type, PyObject *target,
                                           PyObject *attr_name) {
 #if PYTHON_VERSION < 0x3b0
-    (void)type;
-    (void)target;
+    NUITKA_UNREFERENCED_PARAMETER(type);
+    NUITKA_UNREFERENCED_PARAMETER(target);
     SET_CURRENT_EXCEPTION_TYPE0_VALUE0(tstate, PyExc_AttributeError, attr_name);
 #else
     PyErr_Format(PyExc_AttributeError, "'%s' object has no attribute '%U'", type->tp_name, attr_name);
 #if PYTHON_VERSION >= 0x3d0
     SET_ATTRIBUTE_ERROR_CONTEXT(tstate, target, attr_name);
 #else
-    (void)target;
+    NUITKA_UNREFERENCED_PARAMETER(target);
 #endif
 #endif
 }
@@ -518,6 +534,19 @@ bool SET_ATTRIBUTE(PyThreadState *tstate, PyObject *target, PyObject *attr_name,
         return SET_INSTANCE(tstate, target, attr_name, value);
     }
 #endif
+#if defined(Py_GIL_DISABLED) && PYTHON_VERSION < 0x3e0
+    // CPython 3.13t does not serialize __traceback__ assignments with
+    // concurrent exception propagation. Keep descriptor dispatch intact.
+    if (unlikely(PyExceptionInstance_Check(target)) && type->tp_setattro == PyObject_GenericSetAttr_resolved &&
+        PyUnicode_CheckExact(attr_name) && Nuitka_Unicode_CompareWithASCIIString(attr_name, "__traceback__") == 0) {
+        int status;
+        Py_BEGIN_CRITICAL_SECTION(target);
+        status = PyObject_GenericSetAttr_resolved(target, attr_name, value);
+        Py_END_CRITICAL_SECTION();
+        return status == 0;
+    }
+#endif
+
     if (type->tp_setattro != NULL) {
         int status = (*type->tp_setattro)(target, attr_name, value);
 
@@ -748,16 +777,6 @@ PyObject *LOOKUP_SPECIAL_NO_ERROR(PyObject *source, PyObject *attr_name) {
     return func(descr, source, (PyObject *)type);
 }
 #endif
-
-PyObject *LOOKUP_MODULE_VALUE(PyDictObject *module_dict, PyObject *var_name) {
-    PyObject *result = GET_STRING_DICT_VALUE(module_dict, (Nuitka_StringObject *)var_name);
-
-    if (unlikely(result == NULL)) {
-        result = GET_STRING_DICT_VALUE(dict_builtin, (Nuitka_StringObject *)var_name);
-    }
-
-    return result;
-}
 
 //     Part of "Nuitka", an optimizing Python compiler that is compatible and
 //     integrates with CPython, but also works on its own.

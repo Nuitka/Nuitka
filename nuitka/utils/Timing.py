@@ -19,6 +19,14 @@ has_perf_counters = hasPerfProfilingSupport()
 
 
 class StopWatchWallClockBase(object):
+    """Single-use stopwatch with optional Linux hardware performance counters.
+
+    Notes:
+        When 'use_perf_counters' is enabled, 'end' / 'stop' stops, reads, and
+        closes the underlying counter file descriptors; call 'getPerfCounters'
+        only after stopping (or call 'close' on abort before 'end').
+    """
+
     __slots__ = ("start_time", "end_time", "perf_counters")
 
     # For overload
@@ -35,9 +43,6 @@ class StopWatchWallClockBase(object):
             self.perf_counters.start()
         self.start_time = self.timer()
 
-    def restart(self):
-        self.start()
-
     def end(self):
         self.end_time = self.timer()
 
@@ -46,6 +51,10 @@ class StopWatchWallClockBase(object):
 
     stop = end
 
+    def close(self):
+        if self.perf_counters is not None:
+            self.perf_counters.close()
+
     def getDelta(self):
         if self.end_time is not None:
             return self.end_time - self.start_time
@@ -53,6 +62,7 @@ class StopWatchWallClockBase(object):
             return self.timer() - self.start_time
 
     def getPerfCounters(self):
+        """Return '(instr_count, cycle_count)' after 'end', or '(None, None)'."""
         if self.perf_counters is not None:
             return self.perf_counters.getValues()
         else:
@@ -68,9 +78,14 @@ class StopWatchProcessClock(StopWatchWallClockBase):
 
 
 class TimerReport(object):
-    """Timer that reports how long things took.
+    """Context manager that measures and optionally logs elapsed time.
 
-    Mostly intended as a wrapper for external process calls.
+    Args:
+        include_sleep_time: Use wall-clock time when 'True', process CPU time
+            when 'False'.
+        use_perf_counters: Opt-in Linux hardware performance counter capture
+            (default 'False'). When enabled, call 'getPerfCounters' on the
+            yielded stopwatch only after exiting the 'with' block.
     """
 
     __slots__ = (
@@ -90,7 +105,7 @@ class TimerReport(object):
         decider=True,
         min_report_time=None,
         include_sleep_time=True,
-        use_perf_counters=None,
+        use_perf_counters=False,
     ):
         self.message = message
 
@@ -110,9 +125,6 @@ class TimerReport(object):
         self.timer = None
         self.include_sleep_time = include_sleep_time
 
-        if use_perf_counters is None:
-            use_perf_counters = not self.include_sleep_time
-
         if use_perf_counters and not has_perf_counters:
             if isDevelPerformanceCounts():
                 # spell-checker: ignore wslconfig
@@ -122,7 +134,6 @@ To enable them on Linux, use 'sysctl -w kernel.perf_event_paranoid=1' or lower. 
 Note: When using WSL2, you must do this AND additionally set \
 'hardwarePerformanceCounters=true' in your '.wslconfig' file on the Windows host.""")
 
-        # They might not be allowed.
         self.use_perf_counters = use_perf_counters and has_perf_counters
 
     def getTimer(self):
@@ -134,22 +145,30 @@ Note: When using WSL2, you must do this AND additionally set \
         )
         self.timer = stop_stop_class(self.use_perf_counters)
 
-        self.timer.start()
+        try:
+            self.timer.start()
+        except BaseException:
+            self.timer.close()
+            raise
 
         return self.timer
 
     def __exit__(self, exception_type, exception_value, exception_tb):
-        self.timer.end()
+        try:
+            self.timer.end()
+        except (IOError, OSError):
+            if exception_type is None:
+                raise
 
-        delta_time = self.timer.getDelta()
+        if exception_type is None:
+            delta_time = self.timer.getDelta()
 
-        # Check if its above the provided limit.
-        above_threshold = (
-            self.min_report_time is None or delta_time >= self.min_report_time
-        )
+            above_threshold = (
+                self.min_report_time is None or delta_time >= self.min_report_time
+            )
 
-        if exception_type is None and above_threshold and self.decider():
-            self.logger.info(self.message % self.timer.getDelta(), keep_format=True)
+            if above_threshold and self.decider():
+                self.logger.info(self.message % delta_time, keep_format=True)
 
 
 @contextmanager
@@ -163,12 +182,13 @@ def withProfiling(name, logger, enabled):
         pr = cProfile.Profile(timer=process_time)
         pr.enable()
 
-        yield
-
-        pr.disable()
+        try:
+            yield
+        finally:
+            pr.disable()
 
         s = StringIO()
-        ps = pstats.Stats(pr, stream=s).sort_stats(pstats.SortKey.CUMULATIVE)
+        ps = pstats.Stats(pr, stream=s).sort_stats("cumulative")
 
         ps.print_stats()
         for line in s.getvalue().splitlines():

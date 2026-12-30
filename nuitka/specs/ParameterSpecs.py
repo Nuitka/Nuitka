@@ -145,14 +145,16 @@ class ParameterSpec(object):
         return cls(**details)
 
     def checkParametersValid(self):
-        arg_names = self.getParameterNames()
+        seen_arg_names = set()
 
-        for arg_name in arg_names:
-            if arg_names.count(arg_name) != 1:
+        for arg_name in self.getParameterNames():
+            if arg_name in seen_arg_names:
                 if python_version >= 0x3F0:
                     return "duplicate parameter '%s' in function definition" % arg_name
                 else:
                     return "duplicate argument '%s' in function definition" % arg_name
+
+            seen_arg_names.add(arg_name)
 
         return None
 

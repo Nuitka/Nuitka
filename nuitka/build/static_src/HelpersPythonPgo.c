@@ -111,11 +111,13 @@ static uint32_t PGO_getStringID(char const *value, uint32_t length, bool *is_new
     if (pgo_string_entries_used == pgo_string_entries_size) {
         pgo_string_entries_size += 1024;
         pgo_string_entries = realloc(pgo_string_entries, pgo_string_entries_size * sizeof(struct PGO_StringEntry));
+        assert(pgo_string_entries != NULL);
     }
 
     uint32_t result = pgo_string_entries_used;
 
     pgo_string_entries[result].value = (char *)malloc(length + 1);
+    assert(pgo_string_entries[result].value != NULL);
     memcpy(pgo_string_entries[result].value, value, length);
     pgo_string_entries[result].value[length] = 0;
     pgo_string_entries[result].length = length;
@@ -145,6 +147,7 @@ static uint32_t PGO_getKeyID(uint32_t scope_kind, uint32_t string_id, bool *is_n
     if (pgo_key_entries_used == pgo_key_entries_size) {
         pgo_key_entries_size += 1024;
         pgo_key_entries = realloc(pgo_key_entries, pgo_key_entries_size * sizeof(struct PGO_KeyEntry));
+        assert(pgo_key_entries != NULL);
     }
 
     uint32_t result = pgo_key_entries_used;
@@ -182,6 +185,7 @@ static void PGO_valueOpsAppendRaw(uint8_t const *data, uint32_t length) {
         }
 
         pgo_value_ops = realloc(pgo_value_ops, pgo_value_ops_size);
+        assert(pgo_value_ops != NULL);
     }
 
     memcpy(pgo_value_ops + pgo_value_ops_used, data, length);
@@ -293,7 +297,7 @@ static bool PGO_getStringIDFromTextObject(PyObject *value, uint32_t *string_id) 
 // decimal string, so the value is preserved exactly, and a py2 "long" and a
 // py3 big "int" produce the same output.
 static bool PGO_serializeBigInt(PyThreadState *tstate, PyObject *value) {
-    PyObject *decimal = PyObject_Str(value);
+    PyObject *decimal = BUILTIN_STR_OR_UNICODE1(value);
 
     if (decimal == NULL) {
         DROP_ERROR_OCCURRED(tstate);
@@ -345,18 +349,27 @@ static bool PGO_serializeGlobal(PyThreadState *tstate, PyObject *value) {
     }
 
     uint32_t module_id;
-    uint32_t qualname_id;
-    bool result =
-        PGO_getStringIDFromTextObject(module, &module_id) && PGO_getStringIDFromTextObject(qualname, &qualname_id);
 
-    Py_DECREF(module);
-    Py_DECREF(qualname);
-
-    if (!result) {
+    if (!PGO_getStringIDFromTextObject(module, &module_id)) {
+        Py_DECREF(module);
+        Py_DECREF(qualname);
         DROP_ERROR_OCCURRED(tstate);
 
         return false;
     }
+
+    uint32_t qualname_id;
+
+    if (!PGO_getStringIDFromTextObject(qualname, &qualname_id)) {
+        Py_DECREF(module);
+        Py_DECREF(qualname);
+        DROP_ERROR_OCCURRED(tstate);
+
+        return false;
+    }
+
+    Py_DECREF(module);
+    Py_DECREF(qualname);
 
     PGO_valueOpsAppendByte(PGO_VALUE_OP_TAG);
     PGO_valueOpsAppendByte(NUITKA_PGO_VALUE_TAG_GLOBAL);
@@ -769,6 +782,7 @@ static uint32_t PGO_registerValue(uint32_t ops_start) {
     if (pgo_value_entries_used == pgo_value_entries_size) {
         pgo_value_entries_size += 1024;
         pgo_value_entries = realloc(pgo_value_entries, pgo_value_entries_size * sizeof(struct PGO_ValueEntry));
+        assert(pgo_value_entries != NULL);
     }
 
     uint32_t result_id = pgo_value_entries_used;
@@ -942,12 +956,15 @@ void PGO_Initialize(void) {
 
     pgo_string_entries_size = 1024;
     pgo_string_entries = malloc(pgo_string_entries_size * sizeof(struct PGO_StringEntry));
+    assert(pgo_string_entries != NULL);
 
     pgo_key_entries_size = 1024;
     pgo_key_entries = malloc(pgo_key_entries_size * sizeof(struct PGO_KeyEntry));
+    assert(pgo_key_entries != NULL);
 
     pgo_value_entries_size = 1024;
     pgo_value_entries = malloc(pgo_value_entries_size * sizeof(struct PGO_ValueEntry));
+    assert(pgo_value_entries != NULL);
 }
 
 void PGO_Finalize(void) {
@@ -1083,6 +1100,7 @@ void PGO_onProbeClassPrepareResult(PyThreadState *tstate, char const *code_name,
         pgo_class_observations_size += 1024;
         pgo_class_observations =
             realloc(pgo_class_observations, pgo_class_observations_size * sizeof(struct PGO_ClassObservation));
+        assert(pgo_class_observations != NULL);
     }
 
     pgo_class_observations[pgo_class_observations_used].key_id = key_id;

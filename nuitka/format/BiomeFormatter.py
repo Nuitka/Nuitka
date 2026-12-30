@@ -7,7 +7,10 @@ import os
 
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
 from nuitka.utils.Execution import check_call, getNullOutput
-from nuitka.utils.FileOperations import addFileExecutablePermission
+from nuitka.utils.FileOperations import (
+    addFileExecutablePermission,
+    getFilenameNextTo,
+)
 from nuitka.utils.Utils import getArchitecture, getOS
 
 _biome_path = None
@@ -93,9 +96,11 @@ def _getBiomeBinaryPath(assume_yes_for_downloads):
         message="Nuitka will make use of 'biome' to format JSON files.",
         reject=None,
         download_mode=getDownloadMode(assume_yes_for_downloads),
+        allow_download_checksum_mismatch=False,
     )
 
-    addFileExecutablePermission(_biome_path)
+    if _biome_path is not None:
+        addFileExecutablePermission(_biome_path)
 
     return _biome_path
 
@@ -119,7 +124,8 @@ def formatJsonFile(filename, assume_yes_for_downloads):
             "--json-formatter-expand=always",
             "--json-formatter-indent-style=space",
             "--log-level=warn",
-            "--config-path=%s" % os.path.join(os.path.dirname(__file__), "biome.json"),
+            "--config-path=%s"
+            % getFilenameNextTo(path=__file__, filename="biome.json"),
             "--",
             filename,
         )

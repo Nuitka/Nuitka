@@ -7,8 +7,6 @@ export PYBUILD_NAME = nuitka
 # set PYBUILD_VERSIONS too, but it seemed that way.
 export PYBUILD_INTERPRETERS = python{version}
 
-# Do not use Python2 for Debian 11 or higher, need to find a way for Ubuntu
-# to cover, Debian 11 inheritance.
 DEB_VENDOR=$(shell dpkg-vendor --query vendor)
 ifeq ($(DEB_VENDOR), Debian)
 BUILD_ONLY_PYTHON3 := $(shell [ `lsb_release -r -s | sed -e s/unstable/11/ -e 's/n\/a/11/' -e s/testing/11/ -e s/buildd-// -e 's/\..*//'` -ge 11 ] && echo true)
@@ -37,6 +35,19 @@ endif
 
 override_dh_auto_build:
 	cp Developer_Manual.rst Developer_Manual.txt
+
+override_dh_install:
+	dh_install
+	if [ -d debian/nuitka/usr/lib/python2.7/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1 ]; then \
+		mkdir -p debian/nuitka/usr/share/python/bcep; \
+		printf 'dir|-3.0|/usr/lib/python2.7/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1/|\n' \
+			> debian/nuitka/usr/share/python/bcep/nuitka; \
+	fi
+	if ls -d debian/nuitka/usr/lib/python3*/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1 >/dev/null 2>&1; then \
+		mkdir -p debian/nuitka/usr/share/python3/bcep; \
+		printf 'dir|-3.7|/usr/lib/python3/dist-packages/nuitka/build/inline_copy/lib/scons-4.10.1/|\n' \
+			> debian/nuitka/usr/share/python3/bcep/nuitka; \
+	fi
 
 override_dh_auto_test:
 	# The RUN_TEST_PYTHON is not the one to execute tests, just the for the

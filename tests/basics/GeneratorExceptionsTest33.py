@@ -4,6 +4,7 @@
 """Tests for exception state with "yield from" delegation."""
 
 import sys
+import threading
 
 
 def current_exception():
@@ -99,14 +100,165 @@ except RuntimeError as e:
     print("Yield from close context: %r" % (e.__context__,))
 
 
-# Throwing through a compiled generator delegating to an uncompiled generator
-# that itself delegates via yield from to an iterator without a .throw method.
 class PlainIter:
     def __iter__(self):
         return self
 
     def __next__(self):
         return "plain"
+
+
+class ThrowIter(PlainIter):
+    def throw(self, *args):
+        return args
+
+    def close(self):
+        print("Delegate closed")
+
+
+def catch_delegated_error(child):
+    try:
+        yield from child
+    except TypeError as error:
+        yield str(error)
+
+
+child = inner_plain()
+g = catch_delegated_error(child)
+print("Delegated generator first:", next(g))
+print("Delegated invalid throw:", g.throw(42))
+print("Child after invalid throw:", next(child))
+g.close()
+
+g = catch_delegated_error(ThrowIter())
+print("Delegated iterator first:", next(g))
+print("Delegated throw class:", g.throw(ValueError))
+instance = ValueError()
+forwarded = g.throw(instance)
+assert len(forwarded) == 1 and forwarded[0] is instance
+print("Delegated throw arguments:", g.throw(42, None, None))
+try:
+    g.throw(GeneratorExit(), 1, None)
+except TypeError as error:
+    print("Invalid delegated exit:", error)
+else:
+    raise AssertionError("Invalid GeneratorExit accepted")
+print("After invalid delegated exit:", next(g))
+g.close()
+
+
+def testDelegatedExit():
+    class Exit(GeneratorExit):
+        def __init__(self):
+            try:
+                if close:
+                    print("Close during exit:", generator.close())
+                else:
+                    print("Resume during exit:", next(generator, "finished"))
+            except ValueError as error:
+                print("Exit reentry rejected:", error)
+
+    for close in (False, True):
+        generator = catch_delegated_error(inner_plain())
+        next(generator)
+        try:
+            generator.throw(Exit)
+        except Exit:
+            print("Delegated exit propagated")
+        else:
+            raise AssertionError("Delegated exit lost")
+
+
+testDelegatedExit()
+
+
+def testDelegateDuringThrow():
+    def generate():
+        yield "start"
+        try:
+            yield from ThrowIter()
+        except Reenter:
+            yield "caught in parent"
+
+    def resume():
+        try:
+            print("Resume during throw:", next(generator))
+        except ValueError as error:
+            print("Resume rejected:", error)
+
+    class Reenter(Exception):
+        def __init__(self):
+            if threaded:
+                thread = threading.Thread(target=resume)
+                thread.start()
+                thread.join(10)
+                assert not thread.is_alive()
+            else:
+                resume()
+
+    for threaded in (False, True):
+        generator = generate()
+        next(generator)
+        try:
+            print("Throw during transition:", generator.throw(Reenter))
+        except Reenter:
+            print("Exception propagated at first yield")
+        generator.close()
+
+
+testDelegateDuringThrow()
+
+
+def testBusyThrowInstance():
+    checks = []
+
+    class Meta(type):
+        def __subclasscheck__(cls, other):
+            checks.append(other)
+            return True
+
+    class Error(Exception, metaclass=Meta):
+        pass
+
+    def generate():
+        try:
+            generator.throw(Error())
+        except ValueError as error:
+            yield str(error)
+        else:
+            raise AssertionError("Busy throw accepted")
+
+    generator = generate()
+    print("Busy throw:", next(generator))
+    assert not checks
+    generator.close()
+
+
+testBusyThrowInstance()
+
+
+def testDelegateFinalizer():
+    class Delegate(PlainIter):
+        def __del__(self):
+            try:
+                print("Finalizer resumed generator:", next(generator, "finished"))
+            except ValueError as error:
+                print("Finalizer reentry rejected:", error)
+
+    def generate():
+        yield from Delegate()
+
+    generator = generate()
+    next(generator)
+    try:
+        generator.throw(GeneratorExit)
+    except GeneratorExit:
+        print("Exit after finalizer")
+    else:
+        raise AssertionError("Exit lost in finalizer")
+
+
+testDelegateFinalizer()
 
 
 class BadThrowAttrIter:
@@ -122,6 +274,8 @@ class BadThrowAttrIter:
         raise AttributeError(name)
 
 
+# A native generator between the compiled generator and the iterator handles
+# a missing throw method differently from a failing attribute lookup.
 _uncomp_ns = {}
 exec(
     """
@@ -130,6 +284,12 @@ def uncomp_delegator(it):
         yield from it
     except Exception as e:
         yield ("caught", type(e).__name__, e.args)
+
+def uncomp_suspended(error):
+    try:
+        raise error
+    except LookupError:
+        yield
 """,
     _uncomp_ns,
 )
@@ -149,6 +309,52 @@ try:
     g.throw(ValueError("boom"))
 except RuntimeError as e:
     print("Uncompiled yf bad attr throw:", type(e).__name__, e.args)
+
+
+def testCyclicContext():
+    def suspended(error):
+        try:
+            raise error
+        except LookupError:
+            yield
+
+    def delegating(error):
+        yield from _uncomp_ns["uncomp_suspended"](error)
+
+    for generate in (None, suspended, delegating):
+        for length in (1, 2, 6, 7):
+            handled = LookupError()
+            chain = [handled] + [RuntimeError() for _ in range(length - 1)]
+            for index in range(length - 1):
+                chain[index].__context__ = chain[index + 1]
+
+            for closes_cycle in (False, True):
+                raised = ValueError()
+                if generate is not None:
+                    generator = generate(handled)
+                    next(generator)
+
+                target = raised if closes_cycle else chain[length // 2]
+                chain[-1].__context__ = target
+                try:
+                    if generate is None:
+                        try:
+                            raise handled
+                        except LookupError:
+                            raise raised
+                    else:
+                        generator.throw(raised)
+                except ValueError as caught:
+                    assert caught is raised
+                    assert caught.__context__ is handled
+                    assert chain[-1].__context__ is (None if closes_cycle else target)
+                else:
+                    raise AssertionError("Exception lost")
+
+
+# Older CPython versions can loop forever on a pre-existing context cycle.
+if sys.version_info >= (3, 11):
+    testCyclicContext()
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

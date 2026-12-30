@@ -7,112 +7,172 @@ from nuitka.PythonVersions import python_version
 
 from .AttributeCodes import getAttributeLookupCode
 from .CodeHelpers import (
+    decideConversionCheckNeeded,
+    generateChildExpressionCode,
     generateChildExpressionsCode,
     generateExpressionCode,
+    promoteBorrowedValueForControlFlowEscape,
+    withBorrowedValueScope,
     withObjectCodeTemporaryAssignment,
 )
 from .ErrorCodes import getErrorExitCode, getReleaseCode
+from .LineNumberCodes import emitLineNumberUpdateCode
 from .LocalsDictCodes import assignDictOrMappingItem
 from .PgoCodes import checkPGOValueShape
-from .VariableCodes import getLocalVariableDeclaration
+from .PythonAPICodes import (
+    CArg,
+    generateCAPIObjectCode,
+    getCAPIObjectCode,
+    makeArgDescFromExpression,
+)
+from .VariableCodes import (
+    generateVariableReferenceCodeForSuperArgument,
+    getLocalVariableDeclaration,
+)
 
 
 def generateSelectMetaclassCode(to_name, expression, emit, context):
-    metaclass_name, bases_name = generateChildExpressionsCode(
-        expression=expression, emit=emit, context=context
-    )
-
     assert python_version >= 0x300
 
-    arg_names = [metaclass_name, bases_name]
-
-    with withObjectCodeTemporaryAssignment(
-        to_name, "metaclass_result", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = SELECT_METACLASS(tstate, %s);"
-            % (value_name, ", ".join(str(arg_name) for arg_name in arg_names))
-        )
-
-        getErrorExitCode(
-            check_name=value_name, release_names=arg_names, emit=emit, context=context
-        )
-
-        context.addCleanupTempName(value_name)
-
-
-def generateClassDictFromClassCode(to_name, expression, emit, context):
-    class_declaration = getLocalVariableDeclaration(context, expression.variable, None)
-
-    with withObjectCodeTemporaryAssignment(
-        to_name, "class_dict_value", expression, emit, context
-    ) as value_name:
-        class_name = class_declaration.getCType().emitValueAccessCode(
-            value_name=class_declaration, emit=emit, context=context
-        )
-
-        emit("""\
-%(to_name)s = (PyObject *)(((PyTypeObject *)%(class_name)s)->tp_dict);
-CHECK_OBJECT(%(to_name)s);
-Py_INCREF(%(to_name)s);""" % {"to_name": value_name, "class_name": class_name})
-
-        context.addCleanupTempName(value_name)
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi="SELECT_METACLASS",
+        tstate=True,
+        arg_desc=makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
+    )
 
 
 def generateBuiltinSuper1Code(to_name, expression, emit, context):
-    (type_name,) = generateChildExpressionsCode(
-        expression=expression, emit=emit, context=context
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi="BUILTIN_SUPER2",
+        tstate=True,
+        arg_desc=(CArg(context.getModuleDictCodeName()),)
+        + makeArgDescFromExpression(expression)
+        + (CArg("NULL"),),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        none_null=True,
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
     )
-
-    with withObjectCodeTemporaryAssignment(
-        to_name, "super_value", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = BUILTIN_SUPER2(tstate, moduledict_%s, %s, NULL);"
-            % (
-                value_name,
-                context.getModuleCodeName(),
-                type_name if type_name is not None else "NULL",
-            )
-        )
-
-        getErrorExitCode(
-            check_name=value_name,
-            release_name=type_name,
-            emit=emit,
-            context=context,
-        )
-
-        context.addCleanupTempName(value_name)
 
 
 def generateBuiltinSuperCode(to_name, expression, emit, context):
-    type_name, object_name = generateChildExpressionsCode(
-        expression=expression, emit=emit, context=context
+    generateCAPIObjectCode(
+        to_name=to_name,
+        capi=(
+            "BUILTIN_SUPER2"
+            if expression.isExpressionBuiltinSuper2()
+            else "BUILTIN_SUPER0"
+        ),
+        tstate=True,
+        arg_desc=(CArg(context.getModuleDictCodeName()),)
+        + makeArgDescFromExpression(expression),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        none_null=True,
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
     )
 
-    with withObjectCodeTemporaryAssignment(
-        to_name, "super_value", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = BUILTIN_SUPER%d(tstate, moduledict_%s, %s, %s);"
-            % (
-                value_name,
-                2 if expression.isExpressionBuiltinSuper2() else 0,
-                context.getModuleCodeName(),
-                type_name if type_name is not None else "NULL",
-                object_name if object_name is not None else "NULL",
-            )
-        )
 
-        getErrorExitCode(
-            check_name=value_name,
-            release_names=(type_name, object_name),
+def _generateSuperImplicitArgumentCode(expression, error_message, emit, context):
+    argument_name = context.allocateTempName("super_argument")
+
+    if (
+        expression.isExpressionVariableRefOrTempVariableRef()
+        and not expression.getVariable().isModuleVariable()
+        and expression.mayRaiseException(BaseException)
+    ):
+        generateVariableReferenceCodeForSuperArgument(
+            to_name=argument_name,
+            expression=expression,
+            error_message=error_message,
             emit=emit,
             context=context,
         )
+    else:
+        generateExpressionCode(
+            to_name=argument_name, expression=expression, emit=emit, context=context
+        )
 
-        context.addCleanupTempName(value_name)
+    return argument_name
+
+
+def generateCallSuper0Code(to_name, expression, emit, context):
+    with withBorrowedValueScope(context):
+        called_name = generateChildExpressionCode(
+            expression=expression.subnode_called, emit=emit, context=context
+        )
+        promoteBorrowedValueForControlFlowEscape(
+            value_name=called_name, emit=emit, context=context
+        )
+
+        emitLineNumberUpdateCode(expression, emit, context)
+
+        with withObjectCodeTemporaryAssignment(
+            to_name, "super_call_result", expression, emit, context
+        ) as result_name:
+            emit("if (Nuitka_IsSuperCallable(%s)) {" % called_name)
+
+            if expression.error_message is not None:
+                emit(
+                    "%s = CALL_SUPER0_ERROR(tstate, %s);"
+                    % (
+                        result_name,
+                        context.getConstantCode(expression.error_message),
+                    )
+                )
+            else:
+                object_name = _generateSuperImplicitArgumentCode(
+                    expression=expression.subnode_object_arg,
+                    error_message="super(): arg[0] deleted",
+                    emit=emit,
+                    context=context,
+                )
+                type_name = _generateSuperImplicitArgumentCode(
+                    expression=expression.subnode_type_arg,
+                    error_message="super(): empty __class__ cell",
+                    emit=emit,
+                    context=context,
+                )
+
+                promoteBorrowedValueForControlFlowEscape(
+                    value_name=object_name, emit=emit, context=context
+                )
+                promoteBorrowedValueForControlFlowEscape(
+                    value_name=type_name, emit=emit, context=context
+                )
+
+                emit(
+                    "%s = CALL_SUPER0(tstate, %s, %s, %s);"
+                    % (result_name, called_name, type_name, object_name)
+                )
+
+                getReleaseCode(object_name, emit, context)
+                getReleaseCode(type_name, emit, context)
+
+            emit("} else {")
+            emit("%s = CALL_FUNCTION_NO_ARGS(tstate, %s);" % (result_name, called_name))
+            emit("}")
+
+            getErrorExitCode(
+                check_name=result_name,
+                release_name=called_name,
+                needs_check=expression.mayRaiseExceptionOperation(),
+                emit=emit,
+                context=context,
+            )
+
+            context.addCleanupTempName(result_name)
 
 
 def generateTypeOperationPrepareCode(to_name, expression, emit, context):
@@ -131,29 +191,55 @@ def generateTypeOperationPrepareCode(to_name, expression, emit, context):
         context=context,
     )
 
-    with withObjectCodeTemporaryAssignment(
-        to_name, "prepare_value", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = CALL_FUNCTION(tstate, %s, %s, %s);"
-            % (
-                value_name,
-                prepare_func_name,
-                "const_tuple_empty" if args_name is None else args_name,
-                "NULL" if kwargs_name is None else kwargs_name,
-            )
+    getCAPIObjectCode(
+        to_name=to_name,
+        capi="CALL_FUNCTION",
+        arg_names=(
+            "tstate",
+            prepare_func_name,
+            "const_tuple_empty" if args_name is None else args_name,
+            "NULL" if kwargs_name is None else kwargs_name,
+        ),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        ref_count=1,
+        release_names=(prepare_func_name, type_name, args_name, kwargs_name),
+        emit=emit,
+        context=context,
+    )
+
+
+def _generateClassCellAssignments(
+    expression, dict_name, class_dict_cell_name, emit, context
+):
+    if python_version >= 0x360 and expression.class_variable.isSharedTechnically():
+        class_cell = getLocalVariableDeclaration(
+            context, expression.class_variable, None
         )
+        assert class_cell.c_type == "PyCellObject *"
+        class_cell_name = "(PyObject *)%s" % class_cell
+    else:
+        class_cell_name = None
 
-        getReleaseCode(release_name=prepare_func_name, emit=emit, context=context)
+    # A custom namespace can observe the order of the two cell assignments.
+    for key, cell_name in (
+        ("__classdictcell__", class_dict_cell_name),
+        ("__classcell__", class_cell_name),
+    ):
+        if cell_name is None:
+            continue
 
-        getErrorExitCode(
-            check_name=value_name,
-            release_names=(type_name, args_name, kwargs_name),
+        assignDictOrMappingItem(
+            target_name=dict_name,
+            key_name=context.getConstantCode(constant=key),
+            value_name=cell_name,
+            is_dict_shape=expression.subnode_dict_arg.hasShapeDictionaryExact(),
+            may_raise=expression.mayRaiseExceptionOperation(),
             emit=emit,
             context=context,
         )
 
-        context.addCleanupTempName(value_name)
+    return class_cell_name
 
 
 def generateCallMetaclassCode(to_name, expression, emit, context):
@@ -163,26 +249,16 @@ def generateCallMetaclassCode(to_name, expression, emit, context):
         bases_name,
         dict_name,
         class_decl_dict_name,
+        class_dict_cell_name,
     ) = generateChildExpressionsCode(expression=expression, emit=emit, context=context)
 
-    class_var_name = getLocalVariableDeclaration(
-        context, expression.class_variable, None
+    class_cell_name = _generateClassCellAssignments(
+        expression=expression,
+        dict_name=dict_name,
+        class_dict_cell_name=class_dict_cell_name,
+        emit=emit,
+        context=context,
     )
-
-    if python_version >= 0x360 and expression.class_variable.isSharedTechnically():
-        # In Python 3.6+, type.__new__ requires "__classcell__" to be populated in the class dictionary
-        # if there are methods capturing it. The class namespace can be a custom mapping from the
-        # "__prepare__" of the metaclass though, and then it has to be set via the mapping interface,
-        # just like the class body does it.
-        assignDictOrMappingItem(
-            target_name=dict_name,
-            key_name=context.getConstantCode(constant="__classcell__"),
-            value_name="(PyObject *)%s" % class_var_name,
-            is_dict_shape=expression.subnode_dict_arg.hasShapeDictionaryExact(),
-            may_raise=True,
-            emit=emit,
-            context=context,
-        )
 
     args_name = context.allocateTempName("metaclass_args")
     emit(
@@ -191,31 +267,36 @@ def generateCallMetaclassCode(to_name, expression, emit, context):
     )
     context.addCleanupTempName(args_name)
 
-    with withObjectCodeTemporaryAssignment(
-        to_name, "metaclass_result", expression, emit, context
-    ) as value_name:
-        emit(
-            "%s = CALL_FUNCTION(tstate, %s, %s, %s);"
-            % (
-                value_name,
-                metaclass_name,
-                args_name,
-                "NULL" if class_decl_dict_name is None else class_decl_dict_name,
-            )
-        )
+    arg_names = (
+        "tstate",
+        metaclass_name,
+        args_name,
+        "NULL" if class_decl_dict_name is None else class_decl_dict_name,
+    )
+    if class_cell_name is None:
+        capi = "CALL_FUNCTION"
+    else:
+        capi = "CALL_METACLASS_WITH_CLASS_CELL"
+        arg_names += (class_cell_name,)
 
-        release_names = [metaclass_name, name_name, bases_name, dict_name, args_name]
-        if class_decl_dict_name is not None:
-            release_names.append(class_decl_dict_name)
-
-        getErrorExitCode(
-            check_name=value_name,
-            release_names=release_names,
-            emit=emit,
-            context=context,
-        )
-
-        context.addCleanupTempName(value_name)
+    getCAPIObjectCode(
+        to_name=to_name,
+        capi=capi,
+        arg_names=arg_names,
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        ref_count=1,
+        release_names=(
+            metaclass_name,
+            name_name,
+            bases_name,
+            dict_name,
+            args_name,
+            class_decl_dict_name,
+        ),
+        emit=emit,
+        context=context,
+    )
 
 
 def _shallUseClassPrepareResultOnce(expression, context):

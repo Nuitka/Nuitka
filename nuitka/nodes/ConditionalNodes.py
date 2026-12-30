@@ -13,8 +13,8 @@ from nuitka.optimizations.TraceCollections import TraceCollectionBranch
 from .BuiltinTypeNodes import ExpressionBuiltinBool
 from .Checkers import checkStatementsSequenceOrNone
 from .ChildrenHavingMixins import (
-    ChildrenHavingConditionExpressionYesExpressionNoMixin,
-    ChildrenHavingLeftRightMixin,
+    ChildrenExpressionConditionalBoolBaseMixin,
+    ChildrenExpressionConditionalMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .NodeMakingHelpers import (
@@ -56,7 +56,7 @@ class ConditionalValueComputeMixin(object):
 
 class ExpressionConditional(
     ConditionalValueComputeMixin,
-    ChildrenHavingConditionExpressionYesExpressionNoMixin,
+    ChildrenExpressionConditionalMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_CONDITIONAL"
@@ -64,7 +64,7 @@ class ExpressionConditional(
     named_children = ("condition", "expression_yes", "expression_no")
 
     def __init__(self, condition, expression_yes, expression_no, source_ref):
-        ChildrenHavingConditionExpressionYesExpressionNoMixin.__init__(
+        ChildrenExpressionConditionalMixin.__init__(
             self,
             condition=condition,
             expression_yes=expression_yes,
@@ -295,7 +295,9 @@ Convert conditional expression with unused result into conditional statement."""
             return None
 
 
-class ExpressionConditionalBoolBase(ChildrenHavingLeftRightMixin, ExpressionBase):
+class ExpressionConditionalBoolBase(
+    ChildrenExpressionConditionalBoolBaseMixin, ExpressionBase
+):
     named_children = ("left", "right")
 
     @staticmethod
@@ -303,7 +305,9 @@ class ExpressionConditionalBoolBase(ChildrenHavingLeftRightMixin, ExpressionBase
         return True
 
     def __init__(self, left, right, source_ref):
-        ChildrenHavingLeftRightMixin.__init__(self, left=left, right=right)
+        ChildrenExpressionConditionalBoolBaseMixin.__init__(
+            self, left=left, right=right
+        )
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -383,67 +387,55 @@ branches.""" % self.conditional_kind,
         return False
 
     def computeExpressionBool(self, trace_collection):
-        truth_value = self.subnode_right.getTruthValue()
-
         if not self.mayRaiseException(BaseException) and self.mayRaiseExceptionBool(
             BaseException
         ):
             trace_collection.onExceptionRaiseExit(BaseException)
 
+        right = self.subnode_right
+        truth_value = right.getTruthValue()
+
         if truth_value is None:
-            pass
-        elif truth_value is True:
-            if self.isExpressionConditionalOr():
-                result = wrapExpressionWithSideEffects(
-                    new_node=makeConstantReplacementNode(
-                        constant=True, node=self.subnode_right, user_provided=False
-                    ),
-                    old_node=self,
-                    side_effects=(
-                        ExpressionBuiltinBool(
-                            value=self.subnode_left, source_ref=self.source_ref
-                        ),
-                    ),
-                )
+            return None, None, None
 
-                return True, result, "Predicted right hand side of 'or' to be true."
-            else:
-                # TODO: There are no side effects after something else, which
-                # would be needed, but for constant values, this works well.
-                if not self.subnode_right.mayHaveSideEffects():
-                    return (
-                        self.subnode_left.getTruthValue(),
-                        self.subnode_left,
-                        "Predicted right hand side of 'and' to be true.",
-                    )
-        elif truth_value is False:
-            if self.isExpressionConditionalAnd():
-                result = wrapExpressionWithSideEffects(
-                    new_node=makeConstantReplacementNode(
-                        constant=False, node=self.subnode_right, user_provided=False
-                    ),
-                    old_node=self,
-                    side_effects=(
-                        ExpressionBuiltinBool(
-                            value=self.subnode_left, source_ref=self.source_ref
-                        ),
-                    ),
-                )
+        right_is_pure = (
+            not right.mayHaveSideEffects()
+            and not right.mayRaiseException(BaseException)
+            and not right.mayRaiseExceptionBool(BaseException)
+        )
 
-                return False, result, "Predicted right hand side of 'and' to be false."
-            else:
-                # TODO: There are no side effects after something else, which
-                # would be needed, but for constant values, this works well.
-                if not self.subnode_right.mayHaveSideEffects():
-                    return (
-                        self.subnode_left.getTruthValue(),
-                        self.subnode_left,
-                        "Predicted right hand side of 'or' to be false.",
-                    )
-                else:
-                    truth_value = self.subnode_left.getTruthValue()
+        if not right_is_pure:
+            return None, None, None
 
-        return truth_value, None, None
+        if truth_value is self.isExpressionConditionalOr():
+            result = wrapExpressionWithSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=truth_value, node=right, user_provided=False
+                ),
+                old_node=self,
+                side_effects=(
+                    ExpressionBuiltinBool(
+                        value=self.subnode_left,
+                        source_ref=self.subnode_left.getSourceReference(),
+                    ),
+                ),
+            )
+
+            return (
+                truth_value,
+                result,
+                "Predicted right hand side of '%s' to be %s."
+                % (self.conditional_kind, "true" if truth_value else "false"),
+            )
+
+        # TODO: There are no side effects after something else, which
+        # would be needed, but for constant values, this works well.
+        return (
+            self.subnode_left.getTruthValue(),
+            self.subnode_left,
+            "Predicted right hand side of '%s' to be %s."
+            % (self.conditional_kind, "true" if truth_value else "false"),
+        )
 
     def mayRaiseExceptionBool(self, exception_type):
         if self.subnode_left.mayRaiseExceptionBool(exception_type):

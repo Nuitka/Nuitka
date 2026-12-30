@@ -16,7 +16,7 @@ from nuitka.options.Options import (
 )
 from nuitka.Tracing import postprocessing_logger
 
-from .Execution import executeToolChecked
+from .Execution import executeToolBatchChecked, executeToolChecked
 from .FileOperations import (
     copyFile,
     getExternalUsePath,
@@ -466,12 +466,14 @@ def addMacOSCodeSignature(filenames, entitlements_filename):
             command.append("--options=runtime")
 
         assert type(filenames) is not str
-        command.extend(filenames)
 
         with withMadeWritableFileMode(filenames):
-            executeToolChecked(
+            # Large standalone programs can have more files than fit on one
+            # command line, so sign in batches, keeping the given order.
+            executeToolBatchChecked(
                 logger=postprocessing_logger,
                 command=command,
+                batch_arguments=filenames,
                 absence_message=_macos_codesign_usage,
                 stderr_filter=_filterCodesignErrorOutput,
                 context={

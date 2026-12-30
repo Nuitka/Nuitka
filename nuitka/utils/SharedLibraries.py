@@ -15,20 +15,24 @@ from nuitka.__past__ import (  # pylint: disable=I0021,redefined-builtin
 from nuitka.containers.OrderedDicts import OrderedDict
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.options.Options import (
+    assumeYesForDownloads,
     getCompilationMode,
     getMacOSTargetArch,
     isShowInclusion,
     isUnstripped,
 )
+from nuitka.PythonFlavors import isMonolithPy
 from nuitka.PythonVersions import python_version
 from nuitka.targets.Targets import isElfTarget, isMachOTarget
 from nuitka.Tracing import inclusion_logger, postprocessing_logger
 
 from .Execution import (
     NuitkaCalledProcessError,
+    check_call,
     check_output,
     executeToolChecked,
     filterOutputByLine,
+    getExecutablePath,
 )
 from .FileOperations import (
     addFileExecutablePermission,
@@ -36,8 +40,10 @@ from .FileOperations import (
     copyFile,
     copyFileWithPermissions,
     getFileList,
+    getFilenameNextTo,
     getNormalizedAbsolutePath,
     getNormalizedPathJoin,
+    listDir,
     makeContainingPath,
     putBinaryFileContents,
     replaceFileAtomic,
@@ -47,19 +53,18 @@ from .FileOperations import (
     withTemporaryFilename,
 )
 from .InlineCopies import importFromInlineCopy
-from .PrivatePipSpace import getPatchElfBinaryPath
+from .PrivatePipSpace import downloadPatchElfBinaryPath, getPatchElfBinaryPath
 from .Utils import (
     getOS,
     isAlpineLinux,
     isAndroidBasedLinux,
     isBSD,
     isCoffUsingPlatform,
-    isDebianBasedLinux,
     isElfUsingPlatform,
-    isFedoraBasedLinux,
     isLinux,
     isMacOS,
-    isSuseBasedLinux,
+    isPosixWindows,
+    isWin32OrPosixWindows,
     isWin32Windows,
     raiseWindowsError,
 )
@@ -77,6 +82,23 @@ def locateDLLFromFilesystem(name, paths):
         for root, _dirs, files in os.walk(path):
             if name in files:
                 return os.path.join(root, name)
+
+
+def _locateDLLOnPath(dll_name):
+    search_dirs = [
+        path_dir for path_dir in os.getenv("PATH", "").split(os.pathsep) if path_dir
+    ]
+
+    for fallback_dir in ("/usr/bin", "/usr/local/bin"):
+        if fallback_dir not in search_dirs:
+            search_dirs.append(fallback_dir)
+
+    for path_dir in search_dirs:
+        candidate = os.path.join(path_dir, dll_name)
+        if os.path.isfile(candidate):
+            return getNormalizedAbsolutePath(candidate)
+
+    return None
 
 
 _ldconfig_usage = "The 'ldconfig' is used to analyze dependencies on ELF using systems and required to be found."
@@ -105,7 +127,7 @@ def locateDLL(dll_name):
         so_name = ctypes.util._get_soname(dll_name)
 
         if so_name is not None:
-            return os.path.join(os.path.dirname(dll_name), so_name)
+            return getFilenameNextTo(path=dll_name, filename=so_name)
         else:
             return dll_name
 
@@ -113,6 +135,9 @@ def locateDLL(dll_name):
         return locateDLLFromFilesystem(
             name=dll_name, paths=["/lib", "/usr/lib", "/usr/local/lib"]
         )
+
+    if isPosixWindows():
+        return _locateDLLOnPath(dll_name)
 
     # TODO: Could and probably should cache "ldconfig -p" output to avoid forks
     output = executeToolChecked(
@@ -948,33 +973,48 @@ def getPatchElfVersion(logger):
     return result
 
 
-def _isPatchElfVersionUsable(version_tuple):
-    # These distributions have backports or a safe enough package build by now.
-    return not (
-        version_tuple == (0, 18, 0)
-        and not isDebianBasedLinux()
-        and not isAndroidBasedLinux()
-        and not isFedoraBasedLinux()
-        and not isSuseBasedLinux()
-    )
-
-
-def _checkPatchElfBinaryForQt(logger, binary_path):
+def _getPatchElfVersionOfBinary(binary_path):
     try:
         output = check_output((binary_path, "--version"))
     except (OSError, NuitkaCalledProcessError):
+        return None, None
+
+    return _parsePatchElfVersionOutput(output)
+
+
+def _checkPatchElfBinaryForStandalone(logger, binary_path):
+    version, version_tuple = _getPatchElfVersionOfBinary(binary_path)
+    if version is None:
         return False, None
 
-    version, version_tuple = _parsePatchElfVersionOutput(output)
+    # Patchelf 0.18.0 corrupts some small ELF shared libraries when adding an
+    # RPATH. Ubuntu's 0.18.0-1.4build1 package is affected.
+    if version_tuple == (0, 18, 0):
+        logger.info(
+            "Rejecting 'patchelf' binary '%s' with version '%s' for standalone mode."
+            % (binary_path, version)
+        )
+
+        return (
+            False,
+            "patchelf version %s corrupts some ELF shared libraries." % version,
+        )
+
+    return True, None
+
+
+def _checkPatchElfBinaryForQt(logger, binary_path):
+    version, version_tuple = _getPatchElfVersionOfBinary(binary_path)
+    if version is None:
+        return False, None
 
     # Qt reads plugin metadata from ELF notes, which patchelf before 0.12
     # can move out of the note segment when rewriting the RPATH.
-    if version_tuple < (0, 12) or not _isPatchElfVersionUsable(version_tuple):
-        if logger is not None:
-            logger.info(
-                "Rejecting 'patchelf' binary '%s' with version '%s' for Qt plugins."
-                % (binary_path, version)
-            )
+    if version_tuple < (0, 12) or version_tuple == (0, 18, 0):
+        logger.info(
+            "Rejecting 'patchelf' binary '%s' with version '%s' for Qt plugins."
+            % (binary_path, version)
+        )
 
         return False, "patchelf version %s is not usable for Qt plugins." % version
 
@@ -1002,8 +1042,8 @@ def getPatchElfPathForQt(logger, assume_yes_for_downloads):
             check_binary=_checkPatchElfBinaryForQt,
             assume_yes_for_downloads=assume_yes_for_downloads,
             reject_message="""\
-Error, needs 'patchelf' version 0.12 or newer for Qt plugin support, and \
-downloading it into the private pip space was not allowed. Use patchelf \
+Error, needs 'patchelf' version 0.12 or newer for Qt plugin support, and
+downloading it into the private pip space was not allowed. Use patchelf
 0.12 or newer, or downgrade to patchelf 0.9.""",
         )
 
@@ -1017,13 +1057,68 @@ downloading it into the private pip space was not allowed. Use patchelf \
 def checkPatchElfPresenceAndUsability(logger):
     """Checks if patchelf is present and usable."""
 
-    version, version_tuple = getPatchElfVersion(logger)
+    # Singleton, pylint: disable=global-statement
+    global _patch_elf_path, _patch_elf_version
 
-    if not _isPatchElfVersionUsable(version_tuple):
-        return logger.sysexit(
-            "Error, patchelf version %s is a known buggy release and cannot be used. Please upgrade or downgrade it."
-            % version
+    fallback_binary_path = None
+    fallback_version = None
+
+    system_binary_path = getExecutablePath("patchelf")
+    if system_binary_path is not None:
+        system_version, system_version_tuple = _getPatchElfVersionOfBinary(
+            system_binary_path
         )
+
+        if system_version is not None:
+            if system_version_tuple != (0, 18, 0):
+                _patch_elf_path = system_binary_path
+                _patch_elf_version = (system_version, system_version_tuple)
+                return
+
+            logger.info(
+                "Rejecting 'patchelf' binary '%s' with version '%s' for standalone mode."
+                % (system_binary_path, system_version)
+            )
+
+            fallback_binary_path = system_binary_path
+            fallback_version = system_version
+
+    assume_yes = assumeYesForDownloads()
+
+    _patch_elf_path = downloadPatchElfBinaryPath(
+        logger=logger,
+        check_binary=_checkPatchElfBinaryForStandalone,
+        assume_yes_for_downloads=assume_yes,
+        reject_message=(
+            None
+            if fallback_binary_path is not None
+            else """\
+Error, needs 'patchelf' on your system, to modify 'RPATH' settings that
+need to be updated. Please install 'patchelf', or allow downloading one with
+'--assume-yes-for-downloads'."""
+        ),
+    )
+    _patch_elf_version = None
+
+    if _patch_elf_path is None and fallback_binary_path is not None:
+        if assume_yes:
+            logger.warning("""\
+Using system 'patchelf' version '%s' ('%s') because downloading a newer \
+version failed, which may cause ELF corruption bugs. Consider upgrading \
+'patchelf'.""" % (fallback_version, fallback_binary_path))
+        else:
+            logger.warning("""\
+Using system 'patchelf' version '%s' ('%s'), which may cause ELF corruption \
+bugs. Consider upgrading 'patchelf' or allowing downloads with \
+'--assume-yes-for-downloads'.""" % (fallback_version, fallback_binary_path))
+
+        _patch_elf_path = fallback_binary_path
+        _patch_elf_version = (fallback_version, (0, 18, 0))
+
+    if _patch_elf_path is None:
+        return logger.sysexit("""\
+Error, no usable 'patchelf' binary found. Please install one, or allow \
+downloading it with '--assume-yes-for-downloads'.""")
 
 
 def _setSharedLibraryRPATHElf(filename, rpath):
@@ -1153,6 +1248,88 @@ def callInstallNameTool(filename, mapping, id_path, rpath):
                 stderr_filter=_filterInstallNameToolErrorOutput,
             )
             clearOtoolOutputCache(filename)
+
+
+def _findMacOSLlvmObjcopy():
+    llvm_objcopy_path = getExecutablePath("llvm-objcopy")
+    if llvm_objcopy_path is not None:
+        return llvm_objcopy_path
+
+    # Homebrew's 'llvm' and versioned 'llvm@<N>' formulas are keg-only and not
+    # linked onto default PATH.
+    for opt_dir in ("/opt/homebrew/opt", "/usr/local/opt"):
+        unversioned = getNormalizedPathJoin(opt_dir, "llvm", "bin", "llvm-objcopy")
+        if os.path.isfile(unversioned):
+            return unversioned
+
+        if not os.path.isdir(opt_dir):
+            continue
+
+        versioned_candidates = []
+        for entry_path, entry_name in listDir(opt_dir):
+            if entry_name.startswith("llvm@"):
+                version_str = entry_name[5:]
+                if version_str.isdigit():
+                    candidate = getNormalizedPathJoin(entry_path, "bin", "llvm-objcopy")
+                    if os.path.isfile(candidate):
+                        versioned_candidates.append((int(version_str), candidate))
+
+        if versioned_candidates:
+            versioned_candidates.sort(reverse=True)
+            return versioned_candidates[0][1]
+
+    return None
+
+
+def shallRemoveMacOSUnwindTableSections():
+    # TODO: Re-evaluate MonolithPy once its static package closure's C++
+    # unwind requirements are known.
+    return isMachOTarget() and not isUnstripped() and not isMonolithPy()
+
+
+def removeMacOSUnwindTableSections(filename):
+    """Remove residual Mach-O unwind sections from a stripped binary."""
+    assert shallRemoveMacOSUnwindTableSections()
+
+    otool_output = getOtoolListing(filename=filename, cached=False)
+    if str is not bytes and type(otool_output) is bytes:
+        otool_output = otool_output.decode("utf-8", "replace")
+
+    # spell-checker: ignore sectname,segname
+    sections_to_remove = []
+    if re.search(r"sectname\s+__eh_frame\b\s+segname\s+__TEXT\b", otool_output):
+        sections_to_remove.append("__TEXT,__eh_frame")
+    if re.search(r"sectname\s+__unwind_info\b\s+segname\s+__TEXT\b", otool_output):
+        sections_to_remove.append("__TEXT,__unwind_info")
+
+    if not sections_to_remove:
+        return
+
+    llvm_objcopy_path = _findMacOSLlvmObjcopy()
+    if llvm_objcopy_path is None:
+        postprocessing_logger.warning(
+            """\
+Residual unwind sections (%s) remain in '%s', but 'llvm-objcopy' was not found. \
+Install Homebrew 'llvm' (or 'llvm@NN'), rebuild static Python with \
+'-fno-asynchronous-unwind-tables -fno-unwind-tables', or pass '--unstripped'."""
+            % (", ".join(sections_to_remove), filename)
+        )
+        return
+
+    with withMadeWritableFileMode(filename):
+        with withTemporaryFilename(
+            prefix="nuitka-unwind-",
+            temp_path=os.path.dirname(filename) or ".",
+        ) as temp_filename:
+            command = [llvm_objcopy_path]
+            for section in sections_to_remove:
+                command.append("--remove-section=%s" % section)
+            command.extend((filename, temp_filename))
+
+            check_call(command, shell=False, logger=postprocessing_logger)
+            replaceFileAtomic(source_path=temp_filename, dest_path=filename)
+
+        clearOtoolOutputCache(filename)
 
 
 def getPyWin32Dir():
@@ -1595,6 +1772,39 @@ def stripBinarySymbols(filename):
         assert False, filename
 
 
+def _getLlvmStripTool():
+    llvm_strip = getExecutablePath("llvm-strip")
+
+    if llvm_strip is not None:
+        return llvm_strip
+
+    if isMacOS():
+        for llvm_bin_path in ("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin"):
+            candidate = getNormalizedPathJoin(llvm_bin_path, "llvm-strip")
+
+            if os.path.isfile(candidate):
+                return candidate
+
+    return None
+
+
+def stripMacOSBinarySymbols(filename):
+    """Strip a Mach-O binary, preserving an appended zip overlay.
+
+    Notes:
+        Zig's Mach-O linker leaves range-extension thunk and private external
+        symbols that Apple 'strip' cannot remove, so LLVM's 'llvm-strip' is
+        preferred when available.
+    """
+    with withPreservedZipFileOverlay(filename):
+        llvm_strip = _getLlvmStripTool()
+
+        if llvm_strip is not None:
+            _executeStripTool(filename, (llvm_strip, "-S", "-x", filename))
+        else:
+            _executeStripTool(filename, ("strip", "-S", "-x", filename))
+
+
 def _isSymlinkTargetEntryPoint(
     source_path, target_filename, dist_dir, other_entry_points
 ):
@@ -1631,7 +1841,7 @@ def copyDllFile(source_path, dist_dir, dest_path, executable, other_entry_points
     makeContainingPath(target_filename)
 
     if (
-        not isWin32Windows()
+        not isWin32OrPosixWindows()
         and os.path.islink(source_path)
         and _isSymlinkTargetEntryPoint(
             source_path=source_path,
@@ -1692,7 +1902,9 @@ def copyDllFile(source_path, dist_dir, dest_path, executable, other_entry_points
 
                     setSharedLibraryRPATH(target_filename, ":".join(rpaths))
 
-    if executable:
+    # On Cygwin/MSYS2 POSIX, NTFS ACLs derived from POSIX mode bits require
+    # execute permission for Windows 'LoadLibrary' to map copied DLLs.
+    if executable or isPosixWindows():
         addFileExecutablePermission(target_filename)
 
 
@@ -1907,7 +2119,7 @@ def getPEFileUsedDllNames(filename):
 
 
 def getDllExportedSymbols(logger, filename):
-    if isWin32Windows():
+    if isWin32OrPosixWindows():
         pefile = importFromInlineCopy("pefile", must_exist=True)
 
         try:
@@ -1947,7 +2159,7 @@ def getDllExportedSymbols(logger, filename):
 
 
 def getDllSuffix():
-    if isWin32Windows():
+    if isWin32OrPosixWindows():
         return ".dll"
     elif isMacOS():
         return ".dylib"

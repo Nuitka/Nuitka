@@ -13,11 +13,11 @@ dedicated node to save a bit of memory.
 
 from nuitka.PythonVersions import python_version
 
-from .ChildrenHavingMixins import ChildHavingExpressionMixin
+from .ChildrenHavingMixins import ChildrenExpressionYieldBaseMixin
 from .ExpressionBases import ExpressionBase
 
 
-class ExpressionYieldBase(ChildHavingExpressionMixin, ExpressionBase):
+class ExpressionYieldBase(ChildrenExpressionYieldBaseMixin, ExpressionBase):
     named_children = ("expression",)
 
     if python_version >= 0x300:
@@ -26,7 +26,7 @@ class ExpressionYieldBase(ChildHavingExpressionMixin, ExpressionBase):
         __slots__ = ()
 
     def __init__(self, expression, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionYieldBaseMixin.__init__(self, expression=expression)
 
         ExpressionBase.__init__(self, source_ref)
 

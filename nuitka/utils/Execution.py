@@ -11,21 +11,22 @@ import errno
 import os
 import select
 import shlex
-import sys
 import threading
 from contextlib import contextmanager
 
 from nuitka.__past__ import iterItems, selectors, subprocess
 from nuitka.containers.Namedtuples import makeNamedtupleClass
-from nuitka.options.Experimental import isExperimental
-from nuitka.Tracing import general
+from nuitka.Tracing import flushStandardOutputs, general
 
-from .Download import getCachedDownloadedMinGW64, getDownloadMode
-from .FileOperations import getExternalUsePath, hasFilenameExtension
+from .FileOperations import (
+    getExternalUsePath,
+    getFilesystemEncodedSize,
+    hasFilenameExtension,
+)
 from .Utils import (
     getArchCommandPrefix,
-    getArchitecture,
     isMacOS,
+    isPosixWindows,
     isWin32OrPosixWindows,
     isWin32Windows,
 )
@@ -45,11 +46,17 @@ _executable_command_cache = {}
 
 
 def _getExecutablePath(filename, search_path):
-    # Append ".exe" suffix  on Windows if not already present.
+    # Append ".exe" suffix on Windows if not already present; on POSIX Windows
+    # check both with and without ".exe" to also find extensionless scripts.
     if isWin32OrPosixWindows() and not filename.lower().endswith(
         (".exe", ".cmd", ".bat")
     ):
-        filename += ".exe"
+        if isPosixWindows():
+            filenames = (filename + ".exe", filename)
+        else:
+            filenames = (filename + ".exe",)
+    else:
+        filenames = (filename,)
 
     # Now check in each path element, much like the shell will.
     path_elements = search_path.split(os.pathsep)
@@ -58,21 +65,24 @@ def _getExecutablePath(filename, search_path):
         path_element = path_element.strip('"')
         path_element = os.path.expanduser(path_element)
 
-        candidate = None
+        is_file = os.path.isfile(path_element)
 
-        if os.path.isfile(path_element):
-            if os.path.normcase(os.path.basename(path_element)) == os.path.normcase(
-                filename
-            ):
-                candidate = path_element
-        else:
-            full = os.path.join(path_element, filename)
+        for candidate_filename in filenames:
+            candidate = None
 
-            if os.path.exists(full):
-                candidate = full
+            if is_file:
+                if os.path.normcase(os.path.basename(path_element)) == os.path.normcase(
+                    candidate_filename
+                ):
+                    candidate = path_element
+            else:
+                full = os.path.join(path_element, candidate_filename)
 
-        if candidate is not None and os.access(candidate, os.X_OK):
-            return candidate
+                if os.path.exists(full):
+                    candidate = full
+
+            if candidate is not None and os.access(candidate, os.X_OK):
+                return candidate
 
 
 def getExecutablePath(filename, extra_dir=None):
@@ -218,8 +228,7 @@ def callExecProcess(args, shell, logger):
     a new process instead and return via 'os._exit'.
     """
     # We better flush these, "os.execl" won't do it anymore.
-    sys.stdout.flush()
-    sys.stderr.flush()
+    flushStandardOutputs()
 
     # On Windows "os.execl" does not work properly
     if os.name == "nt":
@@ -477,21 +486,6 @@ def wrapCommandForDebuggerForExec(command, debugger):
             )
         return (debugger_path, debugger) + rest + command
 
-    # Windows extra ball, attempt the downloaded one.
-    if isWin32Windows() and gdb_path is None and lldb_path is None:
-        # Local import to avoid a cycle: Options imports this module.
-        from nuitka.options.Options import assumeYesForDownloads
-
-        mingw64_gcc_path = getCachedDownloadedMinGW64(
-            target_arch=getArchitecture(),
-            download_mode=getDownloadMode(assumeYesForDownloads()),
-            experimental=isExperimental("winlibs-new"),
-        )
-
-        lldb_path = getExecutablePath(
-            "lldb", extra_dir=os.path.dirname(mingw64_gcc_path)
-        )
-
     if gdb_path is None and lldb_path is None and valgrind_path is None:
         return general.sysexit(
             "Error, no 'gdb', 'lldb', or 'valgrind' binary found in path."
@@ -609,6 +603,7 @@ _macos_native_arch_tools = (
     "nm",
     "otool",
     "strip",
+    "xcrun",
 )
 
 
@@ -649,6 +644,55 @@ def _getToolCommand(command):
             return type(command)(arch_prefix) + command
 
     return command
+
+
+def splitCommandArguments(command, arguments):
+    """Split arguments into batches that fit on a command line with command.
+
+    Args:
+        command: The fixed part of the command line.
+        arguments: The arguments to distribute over the batches, in order.
+
+    Returns:
+        List of argument lists, each fitting together with command.
+    """
+    try:
+        arg_max = os.sysconf("SC_ARG_MAX")
+    except (AttributeError, ValueError, OSError):
+        arg_max = 262144
+
+    def getArgumentByteSize(value):
+        if isWin32Windows():
+            return len(value)
+
+        # POSIX uses encoded bytes, not the character count used on Win32.
+        return getFilesystemEncodedSize(value)
+
+    # The environment counts against the limit too, and leave some slack.
+    budget = arg_max - sum(
+        getArgumentByteSize(k) + getArgumentByteSize(v) + 2
+        for k, v in os.environ.items()
+    )
+    budget = max(budget // 2, 32768) - sum(
+        getArgumentByteSize(part) + 1 for part in command
+    )
+
+    batches = []
+    batch = []
+    size = 0
+    for argument in arguments:
+        argument_size = getArgumentByteSize(argument) + 1
+        if batch and size + argument_size > budget:
+            batches.append(batch)
+            batch = []
+            size = 0
+        batch.append(argument)
+        size += argument_size
+
+    if batch or not batches:
+        batches.append(batch)
+
+    return batches
 
 
 def executeToolChecked(
@@ -731,6 +775,36 @@ def executeToolChecked(
         stdout = stdout.decode("utf8")
 
     return stdout
+
+
+def executeToolBatchChecked(
+    logger,
+    command,
+    batch_arguments,
+    absence_message,
+    stderr_filter=None,
+    optional=False,
+    context=None,
+    stderr_is_fatal=True,
+):
+    """Execute external tool with its arguments split into command line batches.
+
+    Notes:
+        This does not return the tool output.
+
+    Args:
+        batch_arguments: Arguments to distribute over the executions.
+    """
+    for batch in splitCommandArguments(command, batch_arguments):
+        executeToolChecked(
+            logger=logger,
+            command=command + batch,
+            absence_message=absence_message,
+            stderr_filter=stderr_filter,
+            optional=optional,
+            context=context,
+            stderr_is_fatal=stderr_is_fatal,
+        )
 
 
 def _checkEnvironment(env):

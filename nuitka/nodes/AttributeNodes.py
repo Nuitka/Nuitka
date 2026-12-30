@@ -12,7 +12,7 @@ attribute names and dynamic 'getattr'/'setattr'/'delattr'/'hasattr' calls.
 from nuitka.PythonVersions import python_version
 
 from .AttributeLookupNodes import ExpressionAttributeLookup
-from .ChildrenHavingMixins import ChildHavingExpressionMixin
+from .ChildrenHavingMixins import ChildrenExpressionAttributeCheckMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionBasesGenerated import (
     ExpressionBuiltinDelattrBase,
@@ -201,6 +201,10 @@ attribute '%s' to mere attribute lookup""" % attribute_name,
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 class ExpressionBuiltinSetattr(
     ExpressionNoneShapeExactMixin, ExpressionBuiltinSetattrBase
@@ -243,6 +247,10 @@ class ExpressionBuiltinSetattr(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
     def computeExpressionDrop(self, statement, trace_collection):
         if self.subnode_name.isExpressionConstantStrOrUnicodeRef():
@@ -314,6 +322,10 @@ class ExpressionBuiltinDelattr(
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
     def computeExpressionDrop(self, statement, trace_collection):
         if self.subnode_name.isExpressionConstantStrOrUnicodeRef():
             attribute_name = self.subnode_name.getCompileTimeConstant()
@@ -356,6 +368,10 @@ class ExpressionBuiltinHasattr(ExpressionBuiltinHasattrBase):
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
     def computeExpressionConstantName(self, trace_collection):
         if not self.subnode_name.isExpressionConstantStrOrUnicodeRef():
@@ -409,7 +425,7 @@ class ExpressionBuiltinHasattr(ExpressionBuiltinHasattrBase):
 
 
 class ExpressionAttributeCheck(
-    ExpressionBoolShapeExactMixin, ChildHavingExpressionMixin, ExpressionBase
+    ExpressionBoolShapeExactMixin, ChildrenExpressionAttributeCheckMixin, ExpressionBase
 ):
     kind = "EXPRESSION_ATTRIBUTE_CHECK"
 
@@ -418,7 +434,7 @@ class ExpressionAttributeCheck(
     __slots__ = ("attribute_name",)
 
     def __init__(self, expression, attribute_name, source_ref):
-        ChildHavingExpressionMixin.__init__(self, expression=expression)
+        ChildrenExpressionAttributeCheckMixin.__init__(self, expression=expression)
 
         ExpressionBase.__init__(self, source_ref)
 

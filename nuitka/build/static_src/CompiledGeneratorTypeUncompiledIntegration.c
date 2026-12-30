@@ -269,47 +269,6 @@ static inline bool Nuitka_PyFrameHasCompleted(PyFrameObject *const frame) {
 }
 #endif
 
-#if PYTHON_VERSION >= 0x3d0
-// TODO: For performance, expand this for pre-3.13 as well
-static void Nuitka_PyErr_ChainStackItem(PyThreadState *tstate) {
-    assert(HAS_ERROR_OCCURRED(tstate));
-
-    _PyErr_StackItem *exc_info = tstate->exc_info;
-    PyObject *handled_exception = exc_info->exc_value;
-
-    if (handled_exception == NULL || handled_exception == Py_None) {
-        return;
-    }
-
-    PyObject *current_exception = tstate->current_exception;
-    ASSERT_NORMALIZED_EXCEPTION_VALUE(current_exception);
-
-    if (handled_exception == current_exception) {
-        return;
-    }
-
-    PyObject *chain_exception = current_exception;
-
-    while (true) {
-        PyObject *context = Nuitka_Exception_GetContext(chain_exception);
-        if (context == NULL) {
-            break;
-        }
-
-        CHECK_OBJECT(context);
-
-        if (context == handled_exception) {
-            Nuitka_Exception_DeleteContext(chain_exception);
-            break;
-        }
-
-        chain_exception = context;
-    }
-
-    Nuitka_Exception_SetContext(current_exception, handled_exception);
-}
-#endif
-
 #if PYTHON_VERSION >= 0x350 && PYTHON_VERSION < 0x3c0
 NUITKA_MAY_BE_UNUSED static void Nuitka_PyGen_HandleRaisedStopIteration(PyThreadState *tstate, PyGenObject *gen) {
     PyObject *error = GET_ERROR_OCCURRED(tstate);
@@ -350,10 +309,7 @@ NUITKA_MAY_BE_UNUSED static void Nuitka_PyGen_HandleRaisedStopIteration(PyThread
 }
 #endif
 
-// This is for CPython iterator objects, the respective code is not exported as
-// API, so we need to redo it. This is an re-implementation that closely follows
-// what it does. It's unrelated to compiled generators, and used from coroutines
-// and asyncgen to interact with them.
+// PyIter_Send is only available as of Python 3.10.
 static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyObject *arg) {
 #if PYTHON_VERSION >= 0x3a0
     PyObject *result;
@@ -382,25 +338,14 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         NUITKA_CANNOT_GET_HERE("invalid PYGEN_ result");
     }
 #else
-
     PyFrameObject *f = gen->gi_frame;
 
-#if PYTHON_VERSION >= 0x3b0
-    if (gen->gi_frame_state == FRAME_EXECUTING) {
-#elif PYTHON_VERSION >= 0x3a0
-    if (f != NULL && _PyFrame_IsExecuting(f)) {
-#else
     if (unlikely(gen->gi_running)) {
-#endif
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_ValueError, "generator already executing");
         return NULL;
     }
 
-#if PYTHON_VERSION < 0x3b0
     if (f == NULL || Nuitka_PyFrameHasCompleted(f)) {
-#else
-    if (gen->gi_frame_state >= FRAME_COMPLETED) {
-#endif
         if (arg != NULL) {
             SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
         }
@@ -408,7 +353,6 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         return NULL;
     }
 
-#if PYTHON_VERSION < 0x3a0
     if (f->f_lasti == -1) {
         if (unlikely(arg && arg != Py_None)) {
             SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
@@ -422,15 +366,6 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         Py_INCREF(tmp);
         *(f->f_stacktop++) = tmp;
     }
-#else
-    assert(_PyFrame_IsRunnable(f));
-    assert(f->f_lasti >= 0 || ((unsigned char *)PyBytes_AS_STRING(f->f_code->co_code))[0] == 129);
-
-    PyObject *gen_result = arg ? arg : Py_None;
-    Py_INCREF(gen_result);
-    gen->gi_frame->f_valuestack[gen->gi_frame->f_stackdepth] = gen_result;
-    gen->gi_frame->f_stackdepth++;
-#endif
 
     // Generators always return to their most recent caller, not necessarily
     // their creator.
@@ -439,9 +374,7 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
 
     f->f_back = tstate->frame;
 
-#if PYTHON_VERSION < 0x3a0
     gen->gi_running = 1;
-#endif
 #if PYTHON_VERSION >= 0x370
     gen->gi_exc_state.previous_item = tstate->exc_info;
     tstate->exc_info = &gen->gi_exc_state;
@@ -457,18 +390,11 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
     tstate->exc_info = gen->gi_exc_state.previous_item;
     gen->gi_exc_state.previous_item = NULL;
 #endif
-#if PYTHON_VERSION < 0x3a0
     gen->gi_running = 0;
-#endif
 
-    // Don't keep the reference to f_back any longer than necessary.  It
-    // may keep a chain of frames alive or it could create a reference
-    // cycle.
+    // Keeping f_back would retain the caller's frames and can create a cycle.
     Py_CLEAR(f->f_back);
 
-    // If the generator just returned (as opposed to yielding), signal that the
-    // generator is exhausted.
-#if PYTHON_VERSION < 0x3a0
     if (result && f->f_stacktop == NULL) {
         if (result == Py_None) {
             SET_CURRENT_EXCEPTION_STOP_ITERATION_EMPTY(tstate);
@@ -498,39 +424,10 @@ static PyObject *Nuitka_PyGen_Send(PyThreadState *tstate, PyGenObject *gen, PyOb
         Nuitka_PyGen_exc_state_clear(&gen->gi_exc_state);
 #endif
 
-#if PYTHON_VERSION >= 0x300
         gen->gi_frame->f_gen = NULL;
-#endif
         gen->gi_frame = NULL;
         Py_DECREF(f);
     }
-#else
-    if (result) {
-        if (!_PyFrameHasCompleted(f)) {
-            return result;
-        }
-        assert(result == Py_None || !PyAsyncGen_CheckExact(gen));
-
-        if (result == Py_None && !PyAsyncGen_CheckExact(gen)) {
-            Py_DECREF_IMMORTAL(result);
-            result = NULL;
-        }
-    } else {
-#if PYTHON_VERSION < 0x3c0
-        Nuitka_PyGen_HandleRaisedStopIteration(tstate, gen);
-#endif
-
-        result = NULL;
-    }
-
-    Nuitka_PyGen_exc_state_clear(&gen->gi_exc_state);
-
-    gen->gi_frame->f_gen = NULL;
-    gen->gi_frame = NULL;
-
-    Py_DECREF(f);
-
-#endif
 
     return result;
 #endif
@@ -567,6 +464,7 @@ static int Nuitka_PyGen_gen_close_iter(PyThreadState *tstate, PyObject *yf);
 // Private opcode mapping, that we need too
 const uint8_t Nuitka_PyOpcode_Deopt[256] = {
 #if PYTHON_VERSION >= 0x400
+    [116] = 116,
     [117] = 117,
     [118] = 118,
     [119] = 119,
@@ -662,7 +560,6 @@ const uint8_t Nuitka_PyOpcode_Deopt[256] = {
     [CONVERT_VALUE] = CONVERT_VALUE,
     [COPY] = COPY,
     [COPY_FREE_VARS] = COPY_FREE_VARS,
-    [DELETE_DEREF] = DELETE_DEREF,
     [DELETE_FAST] = DELETE_FAST,
     [DELETE_SUBSCR] = DELETE_SUBSCR,
     [DICT_MERGE] = DICT_MERGE,
@@ -1987,10 +1884,7 @@ static PyFrameObject *_Nuitka_PyFrame_New_NoTrack(PyCodeObject *code) {
     int slots = code->co_nlocalsplus + code->co_stacksize;
 
     PyFrameObject *f = PyObject_GC_NewVar(PyFrameObject, &PyFrame_Type, slots);
-
-    if (f == NULL) {
-        return NULL;
-    }
+    assert(f != NULL);
 
     f->f_back = NULL;
     f->f_trace = NULL;
@@ -2206,7 +2100,8 @@ static PySendResult Nuitka_PyGen_gen_send_ex2(PyThreadState *tstate, PyGenObject
     if (exc) {
         assert(HAS_ERROR_OCCURRED(tstate));
 #if PYTHON_VERSION >= 0x3d0
-        Nuitka_PyErr_ChainStackItem(tstate);
+        // TODO: For performance, expand this for pre-3.13 as well.
+        CHAIN_EXCEPTION_STACK_ITEM(tstate);
 #else
         _PyErr_ChainStackItem(NULL);
 #endif

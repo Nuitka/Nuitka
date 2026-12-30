@@ -153,6 +153,20 @@ def getConstantDefaultPopulation():
     # For the pkgutil.iter_modules replacement helper.
     result += ("ModuleInfo", "get_importer", "iter_importer_modules")
 
+    # For the importlib.metadata.entry_points replacement helper.
+    if python_version >= 0x3A0:
+        result += (
+            "_normalized_name",
+            "entry_points",
+            "find_distributions",
+            "DistributionFinder",
+            "Context",
+            "SelectableGroups",
+            "load",
+            "EntryPoints",
+            "select",
+        )
+
     # For meta path based loader, iter_modules and Python3 "__name__" to
     # "__package__" parsing
     result.append(".")
@@ -198,7 +212,7 @@ def getConstantDefaultPopulation():
 
     if python_version >= 0x300:
         # Work with the __spec__ module attribute.
-        result += ("__spec__", "_initializing", "parent")
+        result += ("__spec__", "_initializing", "parent", "find_spec")
 
     if python_version >= 0x350:
         # Patching the types module.
@@ -220,6 +234,7 @@ def getConstantDefaultPopulation():
 
     if python_version >= 0x360:
         result.append("__classcell__")
+        result.append("__fspath__")
 
     # Resource reader files interface, including for backport
     if python_version >= 0x390:
@@ -258,6 +273,16 @@ def getConstantDefaultPopulation():
     if python_version >= 0x3E0:
         # For exception complaint using __qualname__.
         result.append("__qualname__")
+
+    if 0x3C0 <= python_version < 0x3F0:
+        result.append("getasyncgenstate")
+
+    if python_version >= 0x3C0:
+        for prefix in (
+            ("GEN", "CORO", "AGEN") if python_version >= 0x3F0 else ("AGEN",)
+        ):
+            for state in ("CREATED", "RUNNING", "SUSPENDED", "CLOSED"):
+                result.append("%s_%s" % (prefix, state))
 
     if isWin32Target():
         result.append("fileno")

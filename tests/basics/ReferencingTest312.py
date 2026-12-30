@@ -118,6 +118,25 @@ def simpleFunction5():
     return result
 
 
+def simpleFunction6():
+    def genericFunc[T, *Ts, **P](x: T) -> list[T]:
+        return [x, T, Ts, P]
+
+    t_param, _, _ = genericFunc.__type_params__
+    assert genericFunc.__annotations__["x"] is t_param
+    assert genericFunc(1)[1] is t_param
+
+    type Pair[T] = tuple[T, T]
+    (pair_t,) = Pair.__type_params__
+    assert Pair.__value__.__args__[0] is pair_t
+
+    type AliasLambda[T] = lambda: T
+    (lambda_t,) = AliasLambda.__type_params__
+    assert AliasLambda.__value__() is lambda_t
+
+    return genericFunc, Pair, AliasLambda
+
+
 # These need stderr to be wrapped.
 tests_stderr = ()
 

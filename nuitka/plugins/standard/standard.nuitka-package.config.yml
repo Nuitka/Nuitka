@@ -1005,24 +1005,6 @@
     - empty_dirs:
         - '.'
 
-- module-name: 'ctypes' # checksum: e3be506d
-  anti-bloat:
-    - description: 'remove comtypes dependency'
-      no-auto-follow:
-        'comtypes': 'ignore'
-    - description: 'avoid unused sysconfig import on platforms with direct libpython access'
-      replacements_plain:
-        'import sysconfig as _sysconfig': ''
-      when: 'python313_or_higher and before_python315 and not android and not posix_windows'
-    - description: 'avoid unused lazy sysconfig import on platforms with direct libpython access'
-      replacements_plain:
-        'lazy import sysconfig as _sysconfig': ''
-      when: 'python315_or_higher and not android and not posix_windows'
-  implicit-imports:
-    - depends:
-        - 'ctypes._layout'
-      when: 'has_builtin_module("_ctypes")'
-
 - module-name: 'cuda.bindings._internal.driver' # checksum: 9f6ea96d
   implicit-imports:
     - depends:
@@ -1121,11 +1103,6 @@
   data-files:
     - patterns:
         - 'cacert.pem'
-
-- module-name: 'curses' # checksum: 6982eea
-  implicit-imports:
-    - depends:
-        - '_curses'
 
 - module-name: 'customtkinter' # checksum: fd2992b7
   data-files:
@@ -1301,19 +1278,12 @@
       no-auto-follow:
         'distributed': 'ignore'
 
-- module-name: 'dask.dataframe' # checksum: 74790f5d
+- module-name: 'dask.dataframe' # checksum: 285671ed
   anti-bloat:
     - description: 'remove pytest testing framework'
       replacements_plain:
         'from dask.dataframe._testing import test_dataframe': 'test_dataframe = None'
       when: 'not use_pytest'
-
-  implicit-imports:
-    - depends:
-        - 'pyarrow._substrait'
-        - 'pyarrow._parquet_encryption'
-        - 'pyarrow.substrait'
-        - 'pyarrow.parquet.encryption'
 
 - module-name: 'dask.dataframe._compat' # checksum: 33e9840c
   anti-bloat:
@@ -1347,20 +1317,21 @@
     - dirs:
         - 'templates'
 
-- module-name: 'dask_ml' # checksum: 131d6683
+- module-name: 'dask_ml' # checksum: 8d0623da
   anti-bloat:
     - description: 'avoid eager model selection import'
       replacements_plain:
         'from dask_ml.model_selection import _normalize': ''
-      when: 'version("dask_ml") >= (2021, 11, 30)'
+      when: 'None is not version("dask-ml") >= (2021, 11, 30)'
 
-- module-name: 'dask_ml._compat' # checksum: 907a3712
+- module-name: 'dask_ml._compat' # checksum: 16d46ea4
   anti-bloat:
     - description: 'avoid importing distributed only for its version'
       replacements_plain:
-        'import distributed': 'from importlib.metadata import version as _dist_version'
+        ? "import distributed\n"
+        : "from importlib.metadata import version as _dist_version\n"
         'DISTRIBUTED_VERSION = packaging.version.parse(distributed.__version__)': 'DISTRIBUTED_VERSION = packaging.version.parse(_dist_version("distributed"))'
-      when: 'version("dask_ml") >= (2021, 11, 30) and python38_or_higher'
+      when: 'None is not version("dask-ml") >= (2021, 11, 30) and python38_or_higher'
 
 - module-name: 'datasets' # checksum: 99c04e2c
   options:
@@ -1429,13 +1400,17 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'deepspeed' # checksum: 5af29274
+- module-name: 'deepspeed' # checksum: 175562bf
   anti-bloat:
     - description: 'remove setuptools usage via triton'
       no-auto-follow:
         'triton': 'ignore'
         'torch.utils.cpp_extension': 'ignore'
       when: 'not use_setuptools'
+  implicit-imports:
+    - depends:
+        # Discovered at runtime with 'pkgutil.iter_modules' and imported with 'importlib'.
+        - 'deepspeed.ops.op_builder.*'
 
 - module-name: 'delphifmx' # checksum: f818d46e
   dlls:
@@ -1479,21 +1454,35 @@
           - 'libDelphiFMX'
       when: 'macos and arch_arm64'
 
-- module-name: 'dependency_injector._cwiring' # checksum: 86bf476b
+- module-name: 'dependency_injector._cwiring' # checksum: 21a4ab62
   implicit-imports:
     - depends:
         - 'asyncio'
+    # The 4.47.0 through 4.48.1 wheels target the Python 3.8 limited ABI.
+    # Cython queries the current interpreter ID via a private Python module.
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
-- module-name: 'dependency_injector.containers' # checksum: 9e1b9ce9
+- module-name: 'dependency_injector.containers' # checksum: d2ff400a
   implicit-imports:
     - depends:
         - 'six'
         - 'dependency_injector.wiring'
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
-- module-name: 'dependency_injector.providers' # checksum: d30f2c6e
+- module-name: 'dependency_injector.providers' # checksum: cc3eeab6
   implicit-imports:
     - depends:
         - 'dependency_injector.errors'
+    - depends:
+        - '_xxsubinterpreters'
+        - '_interpreters'
+      when: 'None is not version("dependency-injector") and (4, 47) <= version("dependency-injector") < (4, 48, 2)'
 
 - module-name: 'depyf' # checksum: 2e3577e5
   anti-bloat:
@@ -1993,6 +1982,11 @@
         executable: 'yes'
       when: 'win32'
 
+- module-name: 'flet_web' # checksum: e30f17f3
+  data-files:
+    - raw_dirs:
+        - 'web'
+
 - module-name: 'folium' # checksum: 2e123618
   data-files:
     - dirs:
@@ -2034,7 +2028,14 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'fsspec.transaction' # checksum: e5fe5de1
+- module-name: 'fsspec.compression' # checksum: eebff68
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
+
+- module-name: 'fsspec.transaction' # checksum: d5c1ae4d
   anti-bloat:
     - description: 'remove optional dask usage'
       replacements_plain:
@@ -2056,11 +2057,11 @@
                     raise RuntimeError(
                         "Nuitka: fsspec DaskTransaction requires distributed; "
                         "use --include-module=distributed."
-                    ) from None
+                    )
                 return _nuitka_dask_transaction_init(self, *args, **kwargs)
 
             DaskTransaction.__init__ = _nuitka_dask_transaction_init_wrapper
-      when: 'not deployment'
+      when: 'use_dask and not deployment and has_module("distributed")'
 
 - module-name: 'future.standard_library' # checksum: 27611f9
   anti-bloat:
@@ -2540,11 +2541,6 @@
         - 'hydra._internal.core_plugins.*'
         - 'hydra_plugins.*'
 
-- module-name: 'idlelib' # checksum: 8d059869
-  data-files:
-    - dirs:
-        - 'Icons'
-
 - module-name: 'imageio.core.imopen' # checksum: 7af58240
   anti-bloat:
     - replacements_plain:
@@ -2592,6 +2588,13 @@
         filename_code: 'os.getenv("PYGLFW_LIBRARY")'
       dest_path: 'imgui_bundle'
 
+- module-name: 'imgui_bundle.imgui_pydantic' # checksum: 297f6796
+  anti-bloat:
+    - description: 'avoid typing dependency for unavailable optional pydantic integration'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+      when: 'not has_module("pydantic")'
+
 - module-name: 'imgui_bundle.immapp.immapp_notebook' # checksum: 7d07a2d1
   anti-bloat:
     - description: 'remove IPython reference'
@@ -2629,6 +2632,25 @@
     - depends:
         - 'pygments.lexers.python'
 
+- module-name: 'itk' # checksum: a616470a
+  data-files:
+    - empty_dirs:
+        - 'Configuration'
+  implicit-imports:
+    - depends:
+        - 'itk.Configuration.*'
+      when: 'standalone'
+
+- module-name: 'itk.support.base' # checksum: c9f71c75
+  anti-bloat:
+    - description: 'enumerate compiled ITK configuration modules through their importer'
+      replacements_plain:
+        'files = os.listdir(candidate_config_path)': |-
+          import pkgutil
+              import itk.Configuration
+              files = [item.name + ".py" for item in pkgutil.iter_modules(itk.Configuration.__path__)]
+      when: 'standalone'
+
 - module-name: 'jaraco.text' # checksum: 6792b73d
   data-files:
     - patterns:
@@ -2638,6 +2660,24 @@
   implicit-imports:
     - depends:
         - 'jarowinkler._initialize_cpp'
+
+- module-name: 'jax._src.lib.mlir.dialects' # checksum: f234fb92
+  implicit-imports:
+    - depends:
+        - 'jaxlib.mlir.dialects.arith'
+        - 'jaxlib.mlir.dialects.builtin'
+        - 'jaxlib.mlir.dialects.chlo'
+        - 'jaxlib.mlir.dialects.func'
+        - 'jaxlib.mlir.dialects.gpu'
+        - 'jaxlib.mlir.dialects.llvm'
+        - 'jaxlib.mlir.dialects.math'
+        - 'jaxlib.mlir.dialects.memref'
+        - 'jaxlib.mlir.dialects.mhlo'
+        - 'jaxlib.mlir.dialects.nvgpu'
+        - 'jaxlib.mlir.dialects.nvvm'
+        - 'jaxlib.mlir.dialects.scf'
+        - 'jaxlib.mlir.dialects.sparse_tensor'
+        - 'jaxlib.mlir.dialects.vector'
 
 - module-name: 'jax.version' # checksum: cd20d237
   anti-bloat:
@@ -2708,7 +2748,7 @@
     - depends:
         - 'jinxed.terminfo.*'
 
-- module-name: 'joblib._dask' # checksum: 46c3d817
+- module-name: 'joblib._dask' # checksum: 14631491
   anti-bloat:
     - description: 'remove optional dask usage'
       replacements_plain:
@@ -2734,7 +2774,7 @@
                 return _nuitka_dask_backend_init(self, *args, **kwargs)
 
             DaskDistributedBackend.__init__ = _nuitka_dask_backend_init_wrapper
-      when: 'not deployment'
+      when: 'use_dask and not deployment and has_module("distributed")'
 
 - module-name: 'joblib._memmapping_reducer' # checksum: 685c89b4
   anti-bloat:
@@ -2933,18 +2973,27 @@
     - patterns:
         - 'python_depends.json'
 
-- module-name: 'keyring' # checksum: 582ae7a2
+- module-name: 'keyring' # checksum: 877a3589
   data-files:
     - include-metadata:
         - 'keyring'
   implicit-imports:
     - depends:
         - 'keyring.backends.*'
+        - 'keyrings.alt.*'
 
 - module-name: 'keyring.backends.Windows' # checksum: 2531fce0
   implicit-imports:
     - depends:
         - 'win32timezone'
+
+- module-name: 'keyrings.alt' # checksum: 2619eeef
+  data-files:
+    - include-metadata:
+        - 'keyrings.alt'
+  implicit-imports:
+    - depends:
+        - 'keyrings.alt.*'
 
 - module-name: 'kfactory' # checksum: 54fa1ca1
   anti-bloat:
@@ -3081,7 +3130,7 @@
     - dirs:
         - 'data'
 
-- module-name: 'lightgbm' # checksum: 5f44354a
+- module-name: 'lightgbm' # checksum: f32daa38
   data-files:
     - dirs:
         - 'locales'
@@ -3091,6 +3140,10 @@
   dlls:
     - from_filenames:
         relative_path: 'bin'
+        prefixes:
+          - 'lib_lightgbm'
+    - from_filenames:
+        relative_path: 'lib'
         prefixes:
           - 'lib_lightgbm'
 
@@ -3723,12 +3776,6 @@
       no-auto-follow:
         'test': 'ignore'
 
-- module-name: 'multiprocessing.util' # checksum: df30b465
-  anti-bloat:
-    - description: 'avoid test module usage'
-      no-auto-follow:
-        'test': 'ignore'
-
 - module-name: 'names' # checksum: 4b523fa4
   data-files:
     - patterns:
@@ -3826,6 +3873,12 @@
     - acceptable-missing-dlls:
         - 'libomp'
 
+- module-name: 'numba._dispatcher' # checksum: 5014bde7
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'numba.core.caching' # checksum: e98d7428
   anti-bloat:
     # The source files of the compiled program are not available at run time,
@@ -3885,7 +3938,7 @@
       replacements_plain:
         'type(attr) is types.MethodType': 'isinstance(attr, types.MethodType)'
 
-- module-name: 'numpy' # checksum: 20e7a56e
+- module-name: 'numpy' # checksum: e4e4fbb9
   dlls:
     - from_filenames:
         relative_path: '.libs'
@@ -3895,11 +3948,17 @@
       when: 'win32'
     - by_code:
         setup_code: |
-          import os, sys
+          import glob, os, sys
           library_path = os.path.join("Library", "bin") if os.name == "nt" else "lib"
           library_path = os.path.join(sys.prefix, library_path)
           library_filenames = ("libblas.dll", "libcblas.dll", "liblapack.dll") if os.name == "nt" else ()
           library_prefixes = ("mkl_",) if os.name == "nt" else ("libmkl_",)
+          if os.name == "nt":
+              conda_meta_path = os.path.join(sys.prefix, "conda-meta")
+              if glob.glob(os.path.join(conda_meta_path, "libblas-*_mkl.json")) and glob.glob(
+                  os.path.join(conda_meta_path, "llvm-openmp-*.json")
+              ):
+                  library_filenames += ("libiomp5md.dll", "libomp.dll")
         filename_code: |
           [os.path.join(library_path, filename)
            for filename in os.listdir(library_path)
@@ -4055,7 +4114,11 @@
         - 'numpy.random.entropy'
         - 'numpy.random.mtrand'
 
-- module-name: 'numpy.random.bit_generator' # checksum: 7c0e00ef
+- module-name: 'numpy.random.bit_generator' # checksum: 9b65fb77
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
   implicit-imports:
     - depends:
         - 'secrets'
@@ -4314,6 +4377,129 @@
           - 'opencc'
       when: 'win32'
 
+- module-name: 'OpenGL' # checksum: 9ce694b5
+  data-files:
+    - patterns:
+        - 'raw/_declarations/*.dat'
+
+- module-name: 'OpenGL.EGL' # checksum: 80a6ae34
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.EGL'
+
+- module-name: 'OpenGL.GL' # checksum: 694734f5
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GL'
+
+- module-name: 'OpenGL.GLES1' # checksum: a9c50e02
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES1'
+
+- module-name: 'OpenGL.GLES2' # checksum: 30cc5fb8
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES2'
+
+- module-name: 'OpenGL.GLES3' # checksum: 47cb6f2e
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES3'
+
+- module-name: 'OpenGL.GLSC2' # checksum: 62a5922b
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLSC2'
+
+- module-name: 'OpenGL.GLU' # checksum: 4bd0b51
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLU'
+
+- module-name: 'OpenGL.GLX' # checksum: 7a0c77ec
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLX'
+
+- module-name: 'OpenGL.raw.EGL' # checksum: 5122181a
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.EGL._errors'
+        - 'OpenGL.raw.EGL._glgets'
+        - 'OpenGL.raw.EGL._types'
+
+- module-name: 'OpenGL.raw.GL' # checksum: fc5ffeec
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GL._errors'
+        - 'OpenGL.raw.GL._glgets'
+        - 'OpenGL.raw.GL._types'
+
+- module-name: 'OpenGL.raw.GLES1' # checksum: 441bb1c0
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES1._errors'
+        - 'OpenGL.raw.GLES1._glgets'
+        - 'OpenGL.raw.GLES1._types'
+
+- module-name: 'OpenGL.raw.GLES2' # checksum: 25348ae5
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES2._errors'
+        - 'OpenGL.raw.GLES2._glgets'
+        - 'OpenGL.raw.GLES2._types'
+
+- module-name: 'OpenGL.raw.GLES3' # checksum: 5d19c06
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLES3._errors'
+        - 'OpenGL.raw.GLES3._glgets'
+        - 'OpenGL.raw.GLES3._types'
+
+- module-name: 'OpenGL.raw.GLSC2' # checksum: c75d2e02
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLSC2._errors'
+        - 'OpenGL.raw.GLSC2._glgets'
+        - 'OpenGL.raw.GLSC2._types'
+
+- module-name: 'OpenGL.raw.GLU' # checksum: 198fc524
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLU._errors'
+
+- module-name: 'OpenGL.raw.GLX' # checksum: 64f38f22
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.GLX._errors'
+        - 'OpenGL.raw.GLX._glgets'
+        - 'OpenGL.raw.GLX._types'
+
+- module-name: 'OpenGL.raw.WGL' # checksum: 4ef4e23f
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.WGL._errors'
+        - 'OpenGL.raw.WGL._glgets'
+        - 'OpenGL.raw.WGL._types'
+
+- module-name: 'OpenGL.Tk.context' # checksum: 30959b68
+  implicit-imports:
+    - depends:
+        - 'OpenGL.Tk.win32'
+      when: 'win32'
+    - depends:
+        - 'OpenGL.Tk.aqua'
+      when: 'macos'
+    - depends:
+        - 'OpenGL.Tk.glx'
+      when: 'not win32'
+
+- module-name: 'OpenGL.WGL' # checksum: 9f04d92a
+  implicit-imports:
+    - depends:
+        - 'OpenGL.raw.WGL'
+
 - module-name: 'opentele.exception' # checksum: b9552185
   anti-bloat:
     - description: 'workaround compiled functions not updating locals'
@@ -4454,7 +4640,7 @@
       change_function:
         '_overrides': "'(lambda method, *args, **kwargs: method)'"
 
-- module-name: 'paddle' # checksum: 1b5d195c
+- module-name: 'paddle' # checksum: 8805cd3a
   dlls:
     - from_filenames:
         relative_path: 'libs'
@@ -4464,6 +4650,79 @@
           - 'war'
           - 'common'
           - 'phi'
+    # Windows GPU wheels load these sibling NVIDIA packages dynamically.
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cublas/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cuda_nvrtc/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cuda_runtime/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cudnn/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cufft/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'curand/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cusolver/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'cusparse/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
+    - from_filenames:
+        relative_to: 'nvidia'
+        relative_path: 'nvjitlink/bin'
+        prefixes:
+          - ''
+        suffixes:
+          - 'dll'
+      when: 'win32 and arch_amd64 and get_dist_name("paddle") == "paddlepaddle-gpu"'
 
 - module-name: 'paddle.base.core' # checksum: a81e13c9
   anti-bloat:
@@ -4564,13 +4823,13 @@
           - 'libpandaegg'
       dest_path: '.'
 
-- module-name: 'pandas' # checksum: 1899c1ff
+- module-name: 'pandas' # checksum: badb8460
   anti-bloat:
     - description: 'remove pandas testing framework'
       replacements_plain:
         'from pandas.util._tester import test': ''
         'import pandas.testing': ''
-        'from pandas import testing': 'testing = None'
+        'from pandas import testing': ''
         'from pandas import api, arrays, errors, io, plotting, testing': 'from pandas import api, arrays, errors, io, plotting'
     - description: 'avoid numba in pandas'
       no-auto-follow:
@@ -4601,6 +4860,12 @@
   implicit-imports:
     - depends:
         - 'pandas._config.localization'
+
+- module-name: 'pandas._libs.tslibs.timezones' # checksum: 57937d13
+  implicit-imports:
+    - depends:
+        - 'zoneinfo._zoneinfo'
+      when: 'version("pandas") >= (3,1)'
 
 - module-name: 'pandas._testing' # checksum: 6fb47e3c
   anti-bloat:
@@ -4810,6 +5075,12 @@
     - depends:
         - 'passlib.handlers.sha2_crypt'
 
+- module-name: 'pathspec._typing' # checksum: 27701200
+  anti-bloat:
+    - description: 'use fallback without optional typing_extensions'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'patsy.build' # checksum: 20b0ea72
   anti-bloat:
     - description: 'remove pytest reference'
@@ -5013,6 +5284,12 @@
   implicit-imports:
     - depends:
         - 'get_variable("pil_image_plugins")'
+
+- module-name: 'PIL.ImageFont' # checksum: 2c252a91
+  anti-bloat:
+    - description: 'avoid optional packaging dependency for FreeType version warning'
+      no-auto-follow:
+        'packaging': 'ignore'
 
 - module-name: 'PIL.ImageShow' # checksum: 1ae9e8b3
   anti-bloat:
@@ -5415,6 +5692,22 @@
         'setuptools_scm': 'ignore'
       when: 'not use_setuptools'
 
+- module-name: 'pyarrow._dataset' # checksum: 2fac90b6
+  implicit-imports:
+    - depends:
+        - 'pyarrow.substrait'
+
+- module-name: 'pyarrow._dataset_parquet' # checksum: be680da4
+  implicit-imports:
+    - depends:
+        - 'pyarrow._parquet'
+
+- module-name: 'pyarrow._dataset_parquet_encryption' # checksum: cbda8368
+  implicit-imports:
+    - depends:
+        - 'pyarrow._dataset_parquet'
+        - 'pyarrow._parquet_encryption'
+
 - module-name: 'pyarrow.dataset' # checksum: a16a7618
   implicit-imports:
     - depends:
@@ -5422,19 +5715,26 @@
         - 'pyarrow._json'
         - 'pyarrow._csv'
 
+- module-name: 'pyarrow.fs' # checksum: 7c62b298
+  anti-bloat:
+    - description: 'remove optional remote filesystem backends'
+      no-auto-follow:
+        'pyarrow._azurefs': 'Azure Storage support in "pyarrow.fs" will not be available unless you do "--include-module=pyarrow._azurefs"'
+        'pyarrow._gcsfs': 'Google Cloud Storage support in "pyarrow.fs" will not be available unless you do "--include-module=pyarrow._gcsfs"'
+        'pyarrow._hdfs': 'HDFS support in "pyarrow.fs" will not be available unless you do "--include-module=pyarrow._hdfs"'
+        'pyarrow._s3fs': 'S3 support in "pyarrow.fs" will not be available unless you do "--include-module=pyarrow._s3fs"'
+
 - module-name: 'pyarrow.lib' # checksum: 302be0c2
   implicit-imports:
     - depends:
         - 'pyarrow.vendored.version'
 
-- module-name: 'pyarrow.vendored.docscrape' # checksum: b2d4bca8
+- module-name: 'pyarrow.vendored.docscrape' # checksum: d9f69a05
   anti-bloat:
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    - description: 'workaround for MSVC bug with scipy docscrape 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
       bloat-mode-overrides:
         'pydoc': 'allow'
 
@@ -5502,6 +5802,13 @@
     - depends:
         - 'uuid'
 
+- module-name: 'pydantic.mypy' # checksum: b959d3c2
+  anti-bloat:
+    - description: 'avoid TOML parsing dependency when mypy is absent'
+      no-auto-follow:
+        'tomli': 'ignore'
+      when: 'not has_module("mypy")'
+
 - module-name: 'pydantic.typing' # checksum: 20909c2d
   implicit-imports:
     - depends:
@@ -5552,7 +5859,7 @@
     - dirs:
         - '.'
 
-- module-name: 'pygame' # checksum: ee84f0f5
+- module-name: 'pygame' # checksum: ab3e621b
   data-files:
     - patterns:
         - 'freesansbold.ttf'
@@ -5569,6 +5876,9 @@
           - ''
 
   anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
     - no-auto-follow:
         'pygame.tests': 'ignore'
       when: 'not use_unittest'
@@ -5583,6 +5893,13 @@
   options:
     - description: 'PyGame is a GUI framework'
       macos_bundle: 'recommend'
+
+- module-name: 'pygame.pkgdata' # checksum: 43e08cd8
+  anti-bloat:
+    - description: 'avoid optional pkg_resources dependency for package data'
+      no-auto-follow:
+        'pkg_resources': 'ignore'
+      when: 'standalone and not use_setuptools'
 
 - module-name: 'pygame_menu' # checksum: ae5ca038
   data-files:
@@ -6598,11 +6915,15 @@
         'from unittest.mock import Mock': ''
         'isinstance(instance_attr, Mock)': 'False'
 
-- module-name: 'pytz' # checksum: 5e067c2f
+- module-name: 'pytz' # checksum: 8c40f61c
   data-files:
     - dirs:
         - 'zoneinfo'
   anti-bloat:
+    - description: 'avoid pkg_resources fallback for included timezone data'
+      no-auto-follow:
+        'pkg_resources': 'ignore'
+      when: 'standalone and not use_setuptools'
     - description: 'remove docutils usage'
       change_function:
         '_test': "'(lambda: None)'"
@@ -7036,21 +7357,21 @@
     - depends:
         - 'scipy._cyutility'
 
-- module-name: 'scipy._lib._docscrape' # checksum: e4a58ca7
+- module-name: 'scipy._lib._docscrape' # checksum: d9f69a05
   anti-bloat:
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    - description: 'workaround for MSVC bug with scipy 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
-- module-name: 'scipy._lib._numpy_compat' # checksum: 58eb0d9e
+- module-name: 'scipy._lib._numpy_compat' # checksum: f9c8c20b
   anti-bloat:
     - description: 'remove numpy testing framework'
       replacements_plain:
         "NumpyVersion(np.__version__) > '1.7.0.dev'": '0'
-        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextmanager").contextmanager(lambda : (yield))'
+        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextlib").contextmanager(lambda : (yield))'
 
 - module-name: 'scipy._lib._test_deprecation_call' # checksum: 2db6b2eb
   implicit-imports:
@@ -7087,12 +7408,12 @@
       change_function:
         '_copy_func': "'(lambda f: f)'"
 
-- module-name: 'scipy.lib.numpy_compat' # checksum: 58eb0d9e
+- module-name: 'scipy.lib.numpy_compat' # checksum: f9c8c20b
   anti-bloat:
     - description: 'remove numpy testing framework'
       replacements_plain:
         "NumpyVersion(np.__version__) > '1.7.0.dev'": '0'
-        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextmanager").contextmanager(lambda : (yield))'
+        'from numpy.testing import suppress_warnings': 'suppress_warnings = __import__("contextlib").contextmanager(lambda : (yield))'
 
 - module-name: 'scipy.linalg' # checksum: 3f43474e
   implicit-imports:
@@ -7167,6 +7488,12 @@
     - no-auto-follow:
         'matplotlib': 'plotting will lack matplotlib'
 
+- module-name: 'scipy.spatial._qhull' # checksum: 5014bde7
+  anti-bloat:
+    - description: 'avoid optional typing_extensions dependency'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'scipy.spatial.transform' # checksum: 2634b8e1
   implicit-imports:
     - depends:
@@ -7224,16 +7551,15 @@
       bloat-mode-overrides:
         'pydoc': 'allow'
 
-- module-name: 'seaborn.external.docscrape' # checksum: f18b6919
+- module-name: 'seaborn.external.docscrape' # checksum: d9f69a05
   anti-bloat:
     # TODO: Keep the same as 'scipy._lib._docscrape' module
     - description: 'remove sphinx reference'
       replacements_plain:
         "if 'sphinx' in sys.modules:": 'if False:'
-    # TODO: Keep the same as 'scipy._lib._docscrape' module
-    - description: 'workaround for MSVC bug with scipy docscrape 1.8.x'
-      replacements_plain:
-        "return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))": "r = l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1)); return r"
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
 - module-name: 'seedir.printing' # checksum: a69f5267
   data-files:
@@ -7436,12 +7762,6 @@
     - depends:
         - 'sglang.srt.multimodal.processors.*'
 
-- module-name: 'sgmllib' # checksum: 820d21fd
-  anti-bloat:
-    - description: 'remove module ability to run as a binary'
-      change_function:
-        'test': "'(lambda: None)'"
-
 - module-name: 'shap.explainers._exact' # checksum: cfb65066
   anti-bloat:
     - description: 'remove numba reference'
@@ -7580,6 +7900,79 @@
         - 'argparse'
         - 'enum'
         - 'logging'
+
+- module-name: 'shiboken6.Shiboken' # checksum: b89c36ba
+  implicit-imports:
+    # Shiboken's embedded "signature_bootstrap.py" probes "<dist>/shiboken6/files.dir"
+    # via "pathlib.Path" on startup for developer debugging ("SBK_EMBED=0"), even though
+    # standalone builds always load "shibokensupport" from its in-memory zip archive.
+    - pre-import-code:
+        - |
+          import os
+          import pathlib
+          _cls = type(pathlib.Path())
+          _orig_resolve = getattr(_cls, "resolve")
+          _orig_exists = getattr(_cls, "exists")
+          _cls._nuitka_shiboken_orig = (
+              "resolve" in _cls.__dict__,
+              _orig_resolve,
+              "exists" in _cls.__dict__,
+              _orig_exists,
+              os.environ.pop("SBK_EMBED", None),
+          )
+          _cls.resolve = (
+              lambda self, *args, **kwargs: self
+              if self.parent.name == "shiboken6"
+              else _orig_resolve(self, *args, **kwargs)
+          )
+          _cls.exists = (
+              lambda self, *args, **kwargs: False
+              if self.name == "files.dir"
+              else _orig_exists(self, *args, **kwargs)
+          )
+      when: 'standalone'
+    # Shiboken's "__feature__" import hook calls "inspect.getsource()" on every
+    # imported module, causing two failed disk stats per embedded module.
+    - post-import-code:
+        - |
+          import os
+          import pathlib
+          import sys
+          _cls = type(pathlib.Path())
+          _orig = getattr(_cls, "_nuitka_shiboken_orig", None)
+          if _orig is not None:
+              delattr(_cls, "_nuitka_shiboken_orig")
+              _had_resolve, _orig_resolve, _had_exists, _orig_exists, _sbk_embed = _orig
+              if _had_resolve:
+                  _cls.resolve = _orig_resolve
+              else:
+                  delattr(_cls, "resolve")
+              if _had_exists:
+                  _cls.exists = _orig_exists
+              else:
+                  delattr(_cls, "exists")
+              if _sbk_embed is not None:
+                  os.environ["SBK_EMBED"] = _sbk_embed
+
+          _feature = sys.modules.get("shibokensupport.feature") or sys.modules.get(
+              "PySide6.support.feature"
+          )
+          if _feature is not None and hasattr(_feature, "_mod_uses_pyside"):
+              _orig_mod_uses_pyside = _feature._mod_uses_pyside
+              _linecache = _feature.inspect.linecache
+
+              def _nuitka_mod_uses_pyside(module):
+                  if (
+                      type(getattr(module, "__loader__", None)).__name__
+                      == "nuitka_module_loader"
+                      and getattr(module, "__name__", None)
+                      not in getattr(_linecache, "_nuitka_source_inclusion_sources", ())
+                  ):
+                      return False
+                  return _orig_mod_uses_pyside(module)
+
+              _feature._mod_uses_pyside = _nuitka_mod_uses_pyside
+      when: 'standalone'
 
 - module-name: 'shtab' # checksum: 6c4e35a6
   anti-bloat:
@@ -7883,6 +8276,16 @@
   implicit-imports:
     - depends:
         - 'sklearn.externals.joblib'
+
+- module-name: 'sklearn.externals._numpydoc.docscrape' # checksum: d9f69a05
+  anti-bloat:
+    # TODO: Keep the same as 'scipy._lib._docscrape' module
+    - description: 'remove sphinx reference'
+      replacements_plain:
+        "if 'sphinx' in sys.modules:": 'if False:'
+    - description: 'allow pydoc usage'
+      bloat-mode-overrides:
+        'pydoc': 'allow'
 
 - module-name: 'sklearn.externals.array_api_compat.cupy' # checksum: 83e9f327
   implicit-imports:
@@ -8246,6 +8649,13 @@
     - depends:
         - 'sqlalchemy.sql.default_comparator'
 
+- module-name: 'sqlalchemy.util.compat' # checksum: ae048cf4
+  anti-bloat:
+    - description: 'use the standard library importlib metadata on supported Python versions'
+      no-auto-follow:
+        'importlib_metadata': 'ignore'
+      when: 'python38_or_higher'
+
 - module-name: 'sqlalchemy.util.preloaded' # checksum: e2f7fa57
   implicit-imports:
     - depends:
@@ -8277,6 +8687,14 @@
     - depends:
         - 'sqlfluff.core.plugin.*'
         - 'sqlfluff.rules.*'
+
+- module-name: 'sqlfluff.core.templaters.builtins.dbt' # checksum: 976f52e2
+  anti-bloat:
+    - description: 'defer optional yaml import for dbt YAML builtins'
+      no-auto-follow:
+        'yaml': 'dbt YAML builtins (fromyaml/toyaml) will not be available unless you do "--include-module=yaml"'
+      lazy-imports:
+        - 'yaml'
 
 - module-name: 'sqlglot.dialects' # checksum: b0ad4de6
   implicit-imports:
@@ -9226,7 +9644,7 @@
         'import site as _site': '_site = None'
         'if _running_from_pip_package()': 'if False'
 
-- module-name: 'tensorflow_probability.python' # checksum: 33557ce7
+- module-name: 'tensorflow_probability.python' # checksum: dd94619b
   anti-bloat:
     - description: 'remove useless distutils usage'
       replacements_plain:
@@ -9234,12 +9652,53 @@
         'import distutils.version': ''
   implicit-imports:
     - depends:
+        - 'tensorflow_probability.python.debugging'
         - 'tensorflow_probability.python.experimental'
+        - 'tensorflow_probability.python.glm'
+        - 'tensorflow_probability.python.optimizer'
+      when: 'has_module("tensorflow")'
 
 - module-name: 'tensorflow_probability.python.bijectors.glow' # checksum: 44c3c53b
   implicit-imports:
     - depends:
         - 'keras.api._v2'
+
+- module-name: 'tensorflow_probability.python.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
+
+- module-name: 'tensorflow_probability.python.internal.backend.jax.linalg_impl' # checksum: cfff98eb
+  implicit-imports:
+    - depends:
+        - 'jax.scipy.linalg'
+
+- module-name: 'tensorflow_probability.python.internal.backend.jax.numpy_math' # checksum: 99162515
+  implicit-imports:
+    - depends:
+        - 'jax.scipy.special'
+
+- module-name: 'tensorflow_probability.substrates.jax.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
+
+- module-name: 'tensorflow_probability.substrates.numpy.distributions.distribution' # checksum: abb5ccbb
+  anti-bloat:
+    - description: 'add support for copying compiled distribution methods'
+      replacements_plain:
+        '  return types.FunctionType(': |2-
+            if hasattr(fn, '__compiled__'):
+              return fn.clone()
+            return types.FunctionType(
 
 - module-name: 'tensorrt_libs' # checksum: 7630569e
   dlls:
@@ -9552,15 +10011,31 @@
         'setuptools_scm': 'ignore'
       when: 'not use_setuptools'
 
-- module-name: 'toga.platform' # checksum: c708442a
+- module-name: 'toga.platform' # checksum: 869e2bad
   variables:
     setup_code:
       - 'import toga.platform'
+      - 'def get_toga_backend_entry_point_modules():'
+      - '    if hasattr(toga.platform, "get_platform_factory"):'
+      - '        return ()'
+      - '    entry_points = toga.platform.entry_points()'
+      - '    backend_suffixes = tuple(".backend." + point.value for point in entry_points.select(group="toga.backends"))'
+      - '    module_names = set()'
+      - '    for group in sorted(entry_points.groups):'
+      - '        if group.endswith(backend_suffixes):'
+      - '            module_names.update(point.module for point in entry_points.select(group=group))'
+      - '    return tuple(sorted(module_names))'
     declarations:
-      'toga_backend_module_name': 'toga.platform.get_platform_factory().__name__'
+      'toga_backend_module_name': 'toga.platform.get_platform_factory().__name__ if hasattr(toga.platform, "get_platform_factory") else None'
+      'toga_backend_entry_point_modules': 'get_toga_backend_entry_point_modules()'
   anti-bloat:
     - change_function:
         'get_platform_factory': "'importlib.import_module(%r)' % get_variable('toga_backend_module_name')"
+      when: 'version("toga-core") < (0, 6)'
+  implicit-imports:
+    - depends:
+        - 'get_variable("toga_backend_entry_point_modules")'
+      when: 'version("toga-core") >= (0, 6)'
 
 - module-name: 'toga_cocoa' # checksum: 70bf3b7d
   data-files:
@@ -10506,9 +10981,9 @@
       support_info: 'plugin-warning'
       when: 'standalone and not plugin("source-inclusion")'
 
-- module-name: 'tzdata' # checksum: c364567b
+- module-name: 'tzdata' # checksum: f1c7db6c
   data-files:
-    - dirs:
+    - patterns:
         - 'zones'
 
 - module-name: 'tzdata.zoneinfo' # checksum: 1786da2c
@@ -10536,74 +11011,6 @@
   data-files:
     - patterns:
         - 'nlp/english-words.txt'
-
-- module-name: 'urllib.request' # checksum: 13bc467c
-  implicit-imports:
-    - post-import-code:
-        - |
-          import ssl
-          import urllib.error
-          import urllib.request
-
-          _nuitka_original_do_open = urllib.request.AbstractHTTPHandler.do_open
-          _nuitka_ssl_cert_verification_error = getattr(
-              ssl,
-              "SSLCertVerificationError",
-              ssl.SSLError
-          )
-
-          def _nuitka_make_missing_default_ca_runtime_error():
-              verify_paths = ssl.get_default_verify_paths()
-
-              if verify_paths.cafile is not None or verify_paths.capath is not None:
-                  return None
-
-              message = """\
-          Nuitka: HTTPS certificate verification failed because no usable
-          default CA certificate store was found at runtime.
-
-          OpenSSL looked for:
-          - cafile: %(cafile)r
-          - capath: %(capath)r
-
-          This often means the standalone/onefile binary was built on a
-          system with different OpenSSL certificate locations than the
-          machine running it.
-          Set %(cafile_env)s or %(capath_env)s to valid certificate
-          locations, or bundle and use certifi.
-          """ % {
-                  "cafile": verify_paths.openssl_cafile,
-                  "capath": verify_paths.openssl_capath,
-                  "cafile_env": verify_paths.openssl_cafile_env,
-                  "capath_env": verify_paths.openssl_capath_env,
-              }
-
-              return RuntimeError(message.strip())
-
-          def _nuitka_handle_missing_default_ca_store_error(self, http_class, req, **http_conn_args):
-              try:
-                  return _nuitka_original_do_open(self, http_class, req, **http_conn_args)
-              except urllib.error.URLError as error:
-                  if http_conn_args.get("context") is not None:
-                      raise
-
-                  reason = getattr(error, "reason", None)
-
-                  if not isinstance(reason, _nuitka_ssl_cert_verification_error):
-                      raise
-
-                  if "local issuer certificate" not in str(reason):
-                      raise
-
-                  replacement = _nuitka_make_missing_default_ca_runtime_error()
-
-                  if replacement is None:
-                      raise
-
-                  raise replacement from error
-
-          urllib.request.AbstractHTTPHandler.do_open = _nuitka_handle_missing_default_ca_store_error
-      when: 'standalone and macos and python3_or_higher and not deployment'
 
 - module-name: 'urllib3' # checksum: aed85e8e
   implicit-imports:
@@ -10653,6 +11060,20 @@
   implicit-imports:
     - depends:
         - 'queue'
+
+- module-name: 'urllib3.response' # checksum: eebff68
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
+
+- module-name: 'urllib3.util.request' # checksum: a060ea22
+  anti-bloat:
+    - description: 'avoid importing the backports namespace without zstd'
+      replacements_plain:
+        'from backports import zstd as _unused_module_zstd': 'raise ImportError'
+      when: 'not has_module("backports.zstd")'
 
 - module-name: 'ursina' # checksum: 3605583f
   data-files:
@@ -11052,6 +11473,29 @@
         'ExtractIconW(handle, sys.executable, 0)': 'ExtractIconW(handle, sys.argv[0], 0)'
       when: 'standalone and win32'
 
+- module-name: 'WebView2' # checksum: 6dbaeadd
+  data-files:
+    - patterns:
+        - 'Microsoft.Web.WebView2.Core.dll'
+        - 'Microsoft.Web.WebView2.WinForms.dll'
+      when: 'win32'
+  dlls:
+    - from_filenames:
+        relative_path: 'runtimes/win-x86/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_x86'
+    - from_filenames:
+        relative_path: 'runtimes/win-x64/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_amd64'
+    - from_filenames:
+        relative_path: 'runtimes/win-arm64/native'
+        prefixes:
+          - 'WebView2Loader'
+      when: 'win32 and arch_arm64'
+
 - module-name: 'werkzeug.debug.repr' # checksum: f8cccd39
   anti-bloat:
     - no-auto-follow:
@@ -11266,6 +11710,12 @@
         'dsk.available': 'False'
       when: 'not use_dask'
 
+- module-name: 'xarray.core.types' # checksum: 27701200
+  anti-bloat:
+    - description: 'use fallback without optional typing_extensions'
+      no-auto-follow:
+        'typing_extensions': 'ignore'
+
 - module-name: 'xarray.core.utils' # checksum: ff47c8d1
   anti-bloat:
     - description: 'remove optional dask usage'
@@ -11295,7 +11745,7 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'xgboost.core' # checksum: fbacac5f
+- module-name: 'xgboost.core' # checksum: 9a3a8814
   dlls:
     - from_filenames:
         relative_path: 'lib'
@@ -11306,6 +11756,7 @@
     - description: 'workaround for cleanup issue'
       replacements_plain:
         '_check_call(_LIB.XGBoosterFree(self.handle))': 'if False: _check_call(_LIB.XGBoosterFree(self.handle))'
+        '_check_call(_LIB.XGDMatrixFree(self.handle))': 'if False: _check_call(_LIB.XGDMatrixFree(self.handle))'
 
 - module-name: 'xgboost.sklearn' # checksum: d0a963f4
   anti-bloat:
@@ -11455,6 +11906,12 @@
     - description: 'remove test code'
       change_function:
         '_test': 'un-callable'
+
+- module-name: 'zoneinfo._common' # checksum: 870de7d
+  implicit-imports:
+    - depends:
+        - 'tzdata.zoneinfo'
+      when: 'has_module("tzdata.zoneinfo")'
 
 - module-name: 'zope.interface._compat' # checksum: 1b9a8332
   anti-bloat:

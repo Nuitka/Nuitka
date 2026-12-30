@@ -6,10 +6,12 @@
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingValueMixin,
     ChildrenExpressionBuiltinBytearray3Mixin,
+    ChildrenExpressionBuiltinBytes1Mixin,
+    ChildrenExpressionBuiltinContainerBaseMixin,
+    ChildrenExpressionBuiltinFloatMixin,
+    ChildrenExpressionBuiltinUnicodeBaseMixin,
     ChildrenExpressionTypeOperationPrepareMixin,
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin,
 )
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import (
@@ -31,15 +33,18 @@ from .ExpressionShapeMixins import (
 )
 from .HardImportNodesGenerated import ExpressionBuiltinsMemoryviewCallBase
 from .NodeMakingHelpers import (
+    MAX_COLLECTION_SIZE,
     makeConstantReplacementNode,
     wrapExpressionWithNodeSideEffects,
 )
 from .shapes.BuiltinTypeShapes import (
+    tshape_bytearray,
     tshape_bytes_derived,
     tshape_float_derived,
     tshape_str_derived,
     tshape_unicode_derived,
 )
+from .shapes.StandardShapes import ShapeLargeConstantValue, vshape_unknown
 
 
 class ExpressionBuiltinTypeBase(ExpressionBuiltinSingleArgBase):
@@ -47,8 +52,12 @@ class ExpressionBuiltinTypeBase(ExpressionBuiltinSingleArgBase):
 
 
 class ExpressionBuiltinContainerBase(
-    ExpressionSpecBasedComputationMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionSpecBasedComputationMixin,
+    ChildrenExpressionBuiltinContainerBaseMixin,
+    ExpressionBase,
 ):
+    __slots__ = ("shape",)
+
     builtin_spec = None
 
     named_children = ("value",)
@@ -58,11 +67,20 @@ class ExpressionBuiltinContainerBase(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinContainerBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
         value = self.subnode_value
 
         if value is None:
@@ -70,12 +88,17 @@ class ExpressionBuiltinContainerBase(
                 trace_collection=trace_collection, given_values=()
             )
         elif value.isExpressionConstantXrangeRef():
-            if value.getIterationLength() <= 256:
+            iteration_length = value.getIterationLength()
+
+            if iteration_length is not None and iteration_length <= MAX_COLLECTION_SIZE:
                 return self.computeBuiltinSpec(
                     trace_collection=trace_collection, given_values=(value,)
                 )
             else:
-                trace_collection.onExceptionRaiseExit(MemoryError)
+                self.shape = ShapeLargeConstantValue(
+                    size=iteration_length, shape=self.getTypeShape()
+                )
+                trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
 
                 return self, None, None
         else:
@@ -118,7 +141,7 @@ class ExpressionBuiltinFrozenset(
     builtin_spec = BuiltinParameterSpecs.builtin_frozenset_spec
 
 
-class ExpressionBuiltinFloat(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinFloat(ChildrenExpressionBuiltinFloatMixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_FLOAT"
 
     named_children = ("value",)
@@ -128,7 +151,7 @@ class ExpressionBuiltinFloat(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinFloatMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -141,6 +164,9 @@ class ExpressionBuiltinFloat(ChildHavingValueMixin, ExpressionBase):
         return self.subnode_value.computeExpressionFloat(
             float_node=self, trace_collection=trace_collection
         )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_value.mayRaiseExceptionFloat(BaseException)
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseExceptionFloat(exception_type)
@@ -177,17 +203,26 @@ class ExpressionBuiltinBool(ExpressionBoolShapeExactMixin, ExpressionBuiltinType
                 "Eliminated boolean conversion of boolean value.",
             )
 
-        return ExpressionBuiltinTypeBase.computeExpression(self, trace_collection)
+        if value.mayHaveSideEffectsBool():
+            trace_collection.onControlFlowEscape(self)
+
+        if value.mayRaiseExceptionBool(BaseException):
+            trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseException(
             exception_type
         ) or self.subnode_value.mayRaiseExceptionBool(exception_type)
 
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_value.mayRaiseExceptionBool(BaseException)
+
 
 class ExpressionBuiltinUnicodeBase(
     ExpressionSpecBasedComputationMixin,
-    ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin,
+    ChildrenExpressionBuiltinUnicodeBaseMixin,
     ExpressionBase,
 ):
     named_children = ("value|optional", "encoding|optional", "errors|optional")
@@ -197,7 +232,7 @@ class ExpressionBuiltinUnicodeBase(
         return True
 
     def __init__(self, value, encoding, errors, source_ref):
-        ChildrenHavingValueOptionalEncodingOptionalErrorsOptionalMixin.__init__(
+        ChildrenExpressionBuiltinUnicodeBaseMixin.__init__(
             self,
             value=value,
             encoding=encoding,
@@ -284,8 +319,10 @@ class ExpressionBuiltinBytes3(
     builtin_spec = BuiltinParameterSpecs.builtin_bytes_p3_spec
 
 
-class ExpressionBuiltinBytes1(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinBytes1(ChildrenExpressionBuiltinBytes1Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_BYTES1"
+
+    __slots__ = ("shape",)
 
     named_children = ("value",)
 
@@ -294,19 +331,33 @@ class ExpressionBuiltinBytes1(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinBytes1Mixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
-    @staticmethod
-    def getTypeShape():
+        self.shape = vshape_unknown
+
+    def getTypeShape(self):
+        if self.shape is not vshape_unknown:
+            return self.shape.getTypeShape()
+
         # TODO: Depending on input type shape, we should improve this.
         return tshape_bytes_derived
 
+    def getValueShape(self):
+        return self.shape
+
     def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
         return self.subnode_value.computeExpressionBytes(
             bytes_node=self, trace_collection=trace_collection
         )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_value.mayRaiseExceptionBytes(BaseException)
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseExceptionBytes(exception_type)
@@ -317,6 +368,8 @@ class ExpressionBuiltinBytearray1(
 ):
     kind = "EXPRESSION_BUILTIN_BYTEARRAY1"
 
+    __slots__ = ("shape",)
+
     builtin_spec = BuiltinParameterSpecs.builtin_bytearray_spec
 
     @staticmethod
@@ -325,6 +378,32 @@ class ExpressionBuiltinBytearray1(
 
     def __init__(self, value, source_ref):
         ExpressionBuiltinTypeBase.__init__(self, value=value, source_ref=source_ref)
+
+        self.shape = vshape_unknown
+
+    def getValueShape(self):
+        return self.shape
+
+    def computeExpression(self, trace_collection):
+        if self.shape.isConstant():
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+            return self, None, None
+
+        value = self.subnode_value
+
+        if value.isCompileTimeConstant():
+            index_value = value.getIndexValue()
+
+            if index_value is not None and index_value > MAX_COLLECTION_SIZE:
+                self.shape = ShapeLargeConstantValue(
+                    size=index_value, shape=tshape_bytearray
+                )
+                trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
+                return self, None, None
+
+        return self.computeBuiltinSpec(
+            trace_collection=trace_collection, given_values=(value,)
+        )
 
 
 class ExpressionBuiltinBytearray3(
@@ -356,6 +435,10 @@ class ExpressionBuiltinBytearray3(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionConstantGenericAlias(CompileTimeConstantExpressionBase):
@@ -444,7 +527,13 @@ class ExpressionTypeOperationPrepare(
                 "Predicted result 'type.__prepare__' as empty dict.",
             )
 
+        trace_collection.onExceptionRaiseExit(BaseException)
+
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionBuiltinsMemoryviewCall(ExpressionBuiltinsMemoryviewCallBase):

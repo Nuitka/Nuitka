@@ -212,7 +212,7 @@ class LocalsDictHandleBase(getMetaClassBase("LocalsDictHandle", require_slots=Tr
     def unregisterProvidedVariable(self, variable):
         variable_name = variable.getName()
 
-        if variable_name in self.providing:
+        if self.providing.get(variable_name) is variable:
             del self.providing[variable_name]
 
     registerClosureVariable = registerProvidedVariable
@@ -348,6 +348,13 @@ class LocalsDictHandle(LocalsDictHandleBase):
 
     __slots__ = ()
 
+    @staticmethod
+    def getLocalsRelevantVariables():
+        # Class body locals mappings expose only class dict names, while
+        # provided local variables such as '__class__' are cells for nested
+        # scopes.
+        return ()
+
     def setStartValue(self, value):
         assert type(value) is dict, value
 
@@ -413,6 +420,8 @@ class LocalsMappingHandle(LocalsDictHandle):
         if self.prevented_propagation:
             # Reset per-pass inhibition for the next optimization pass.
             self.prevented_propagation = False
+
+            self._considerUnusedUserLocalVariables(trace_collection)
             return None
 
         self.complete = True

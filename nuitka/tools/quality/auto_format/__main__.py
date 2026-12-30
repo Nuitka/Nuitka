@@ -219,6 +219,9 @@ def _formatFromGitPaths(options, positional_args):
             "tests",
             ".github",
             ".agents",
+            ".vscode",
+            ".zed",
+            ".opencode",
             "AGENTS.md",
             "opencode.json",
         ),
@@ -247,6 +250,7 @@ def _formatFromGitPaths(options, positional_args):
                 ".c",
                 ".h",
                 ".yml",
+                ".yaml",
                 ".json",
             ),
         )

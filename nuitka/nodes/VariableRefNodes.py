@@ -66,6 +66,52 @@ class ExpressionVariableRefBase(ExpressionBase):
     def getVariableTrace(self):
         return self.variable_trace
 
+    def getDetails(self):
+        return {"variable": self.variable}
+
+    def getDetailsForDisplay(self):
+        return {
+            "variable_name": self.variable.getName(),
+            "owner": self.variable.getOwner().getCodeName(),
+        }
+
+    @classmethod
+    def fromXML(cls, provider, source_ref, **args):
+        assert cls in (ExpressionVariableRef, ExpressionVariableCellRef), cls
+
+        owner = getOwnerFromCodeName(args["owner"])
+        variable = owner.getProvidedVariable(args["variable_name"])
+
+        return cls(variable=variable, source_ref=source_ref)
+
+
+class ExpressionVariableCellRef(
+    ExpressionNoSideEffectsMixin, ExpressionVariableRefBase
+):
+    """Reference to the Python cell itself, including when it is empty."""
+
+    kind = "EXPRESSION_VARIABLE_CELL_REF"
+
+    __slots__ = ()
+
+    def computeExpressionRaw(self, trace_collection):
+        self.variable.markAsCellReferenced()
+        self.variable_trace = trace_collection.getVariableCurrentTrace(self.variable)
+        self.variable_trace.addNameUsage()
+
+        return self, None, None
+
+    def undoVariableTracingRaw(self, trace_collection):
+        self.variable_trace.removeNameUsage()
+
+    def collectVariableAccesses(self, emit_variable):
+        emit_variable(self.variable)
+
+
+class ExpressionVariableValueRefBase(ExpressionVariableRefBase):
+    # pylint: disable=abstract-method
+    __slots__ = ()
+
     def getTypeShape(self):
         if self.variable_trace is None:
             return tshape_unknown
@@ -108,9 +154,10 @@ class ExpressionVariableRefBase(ExpressionBase):
                         % self.getVariableName(),
                     )
 
-        trace_collection.markActiveVariableAsEscaped(self.variable)
-        trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if len_node.mayRaiseExceptionOperation():
+            trace_collection.markActiveVariableAsEscaped(self.variable)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return len_node, None, None
 
@@ -159,6 +206,17 @@ class ExpressionVariableRefBase(ExpressionBase):
     def computeExpressionImportName(self, import_node, import_name, trace_collection):
         if self.variable_trace is not None:
             attribute_node = self.variable_trace.getAttributeNode()
+
+            if (
+                attribute_node is None
+                and self.variable_trace.isEscapeTrace()
+                and self.variable_trace.previous.isAssignTrace()
+            ):
+                prev_source = (
+                    self.variable_trace.previous.getAssignNode().subnode_source
+                )
+                if prev_source.isExpressionImportModuleFixed():
+                    attribute_node = prev_source
 
             if attribute_node is not None:
                 trace_collection.markActiveVariableAsEscaped(self.variable)
@@ -378,7 +436,7 @@ _hard_names = (
 )
 
 
-class ExpressionVariableRef(ExpressionVariableRefBase):
+class ExpressionVariableRef(ExpressionVariableValueRefBase):
     kind = "EXPRESSION_VARIABLE_REF"
 
     __slots__ = ()
@@ -386,7 +444,7 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
     def __init__(self, variable, source_ref):
         assert variable is not None
 
-        ExpressionVariableRefBase.__init__(
+        ExpressionVariableValueRefBase.__init__(
             self, variable=variable, source_ref=source_ref
         )
 
@@ -398,46 +456,19 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
     def isExpressionVariableRefOrTempVariableRef():
         return True
 
-    def getDetails(self):
-        return {"variable": self.variable}
-
-    def getDetailsForDisplay(self):
-        return {
-            "variable_name": self.variable.getName(),
-            "owner": self.variable.getOwner().getCodeName(),
-        }
-
-    @classmethod
-    def fromXML(cls, provider, source_ref, **args):
-        assert cls is ExpressionVariableRef, cls
-
-        owner = getOwnerFromCodeName(args["owner"])
-        variable = owner.getProvidedVariable(args["variable_name"])
-
-        return cls(variable=variable, source_ref=source_ref)
-
     def computeExpressionRaw(self, trace_collection):
         # pylint: disable=too-many-branches,too-many-statements
 
         variable = self.variable
         assert variable is not None
 
-        self.variable_trace = trace_collection.getVariableCurrentTrace(
+        self.variable_trace = trace_collection.getVariableTraceForRead(
             variable=variable
         )
 
         replacement = self.variable_trace.getReplacementNode(self)
         if replacement is not None:
             return self._applyReplacement(trace_collection, replacement)
-
-        very_trusted_node = self.variable_trace.getAttributeNodeVeryTrusted()
-        if very_trusted_node is not None:
-            return (
-                very_trusted_node.makeClone(),
-                "new_expression",
-                lambda: "Forward propagating value of '%s' from very trusted '%s' value."
-                % (self.getVariableName(), very_trusted_node.kind),
-            )
 
         if not self.variable_trace.mustHaveValue():
             # TODO: This could be way more specific surely, either NameError or UnboundLocalError
@@ -452,9 +483,11 @@ class ExpressionVariableRef(ExpressionVariableRefBase):
 
             if variable_name in builtin_exception_names:
                 if not self.variable.getOwner().getLocalsScope().isEscaped():
-                    from .BuiltinRefNodes import ExpressionBuiltinExceptionRef
+                    from .BuiltinRefNodes import (
+                        makeExpressionBuiltinExceptionRef,
+                    )
 
-                    new_node = ExpressionBuiltinExceptionRef(
+                    new_node = makeExpressionBuiltinExceptionRef(
                         exception_name=self.variable.getName(),
                         source_ref=self.source_ref,
                     )
@@ -568,6 +601,43 @@ Replaced read-only module attribute '__spec__' with module attribute reference."
         self.variable_trace.removeUsage()
 
     def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
+        if (
+            python_version >= 0x300
+            and self.variable.getName() == "super"
+            and call_node.isExpressionCallEmpty()
+            and (
+                not self.variable.isModuleVariable()
+                or self.variable.hasDefiniteWrites() is True
+            )
+        ):
+            from nuitka.optimizations.OptimizeBuiltinCalls import (
+                makeShadowedSuperCall,
+            )
+
+            new_node = makeShadowedSuperCall(
+                call_node=call_node,
+                called_node=self,
+                trace_collection=trace_collection,
+            )
+
+            self.onContentEscapes(trace_collection)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
+
+            if (
+                self.variable.getName() in _hard_names
+                and self.variable.isIncompleteModuleVariable()
+            ):
+                trace_collection.onLocalsUsage(
+                    locals_scope=self.getFunctionsLocalsScope()
+                )
+
+            return (
+                new_node,
+                "new_expression",
+                "Call to shadowed 'super' handled with implicit arguments.",
+            )
+
         if self.variable_trace is not None:
             attribute_node = self.variable_trace.getAttributeNode()
 
@@ -612,11 +682,14 @@ Replaced read-only module attribute '__spec__' with module attribute reference."
                     attribute_node.isCompileTimeConstant()
                     and not attribute_node.isMutable()
                 ):
-                    return (
-                        bool(attribute_node.getCompileTimeConstant()),
-                        attribute_node.makeClone(),
-                        "Using trusted constant's truth value.",
-                    )
+                    truth_value = attribute_node.getTruthValue()
+
+                    if truth_value is not None:
+                        return (
+                            truth_value,
+                            attribute_node.makeClone(),
+                            "Using trusted constant's truth value.",
+                        )
 
         # TODO: This is probably only default stuff here, that could be compressed.
         if not self.mayRaiseException(BaseException) and self.mayRaiseExceptionBool(
@@ -727,14 +800,14 @@ def makeExpressionVariableRef(variable, locals_scope, source_ref):
 # Note: Temporary variable references are to be guaranteed to not raise
 # therefore no side effects.
 class ExpressionTempVariableRef(
-    ExpressionNoSideEffectsMixin, ExpressionVariableRefBase
+    ExpressionNoSideEffectsMixin, ExpressionVariableValueRefBase
 ):
     kind = "EXPRESSION_TEMP_VARIABLE_REF"
 
     def __init__(self, variable, source_ref):
         assert variable.isTempVariable()
 
-        ExpressionVariableRefBase.__init__(
+        ExpressionVariableValueRefBase.__init__(
             self, variable=variable, source_ref=source_ref
         )
 
@@ -743,9 +816,6 @@ class ExpressionTempVariableRef(
             "temp_name": self.variable.getName(),
             "owner": self.variable.getOwner().getCodeName(),
         }
-
-    def getDetails(self):
-        return {"variable": self.variable}
 
     @staticmethod
     def isExpressionTempVariableRef():
@@ -796,6 +866,18 @@ class ExpressionTempVariableRef(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return True, (next_node, None, None)
+
+    def mayRaiseExceptionBool(self, exception_type):
+        return (
+            self.variable_trace is None
+            or not self.variable_trace.getTypeShape().hasShapeSlotBool()
+        )
+
+    def mayHaveSideEffectsBool(self):
+        return (
+            self.variable_trace is None
+            or not self.variable_trace.getTypeShape().hasShapeSlotBool()
+        )
 
     def mayRaiseExceptionImportName(self, exception_type, import_name):
         if self.variable_trace is not None and self.variable_trace.isAssignTrace():

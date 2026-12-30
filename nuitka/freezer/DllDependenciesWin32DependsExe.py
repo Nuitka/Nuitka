@@ -15,7 +15,11 @@ from nuitka.__past__ import WindowsError
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.Errors import UnsupportedDependencyWalkerCall
 from nuitka.options.Experimental import isExperimental
-from nuitka.options.Options import assumeYesForDownloads
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    getCompilationMode,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.Tracing import inclusion_logger
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
 from nuitka.utils.Execution import executeProcess, withEnvironmentVarOverridden
@@ -42,12 +46,7 @@ from .DllDependenciesCommon import (
 )
 
 
-def getDependsExePath():
-    """Return the path of depends.exe (for Windows).
-
-    Will prompt the user to download if not already cached in AppData
-    directory for Nuitka.
-    """
+def _getDependsExePath(message):
     if getArchitecture() == "x86":
         depends_url = "https://dependencywalker.com/depends22_x86.zip"
     else:
@@ -61,12 +60,34 @@ def getDependsExePath():
         unzip=True,
         flatten=True,
         specificity="",  # Note: If there ever was an update, put version here.
-        message="""\
-Nuitka will make use of Dependency Walker (https://dependencywalker.com) tool
-to analyze the dependencies of Python extension modules.""",
-        reject="Nuitka does not work in '--mode=standalone' or '--mode=onefile' on Windows without dependency walker.",
+        message=message,
+        reject="""\
+Dependency Walker (https://dependencywalker.com) is not available.
+For unattended builds, use '--assume-yes-for-downloads' to allow the download.""",
         download_mode=getDownloadMode(assumeYesForDownloads()),
+        allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
     )
+
+
+def getDependsExePath():
+    """Return the path of depends.exe (for Windows).
+
+    Will prompt the user to download if not already cached in AppData
+    directory for Nuitka.
+    """
+    return _getDependsExePath(
+        message="""\
+Nuitka will make use of Dependency Walker (https://dependencywalker.com) in
+'--mode=%s' on Windows to analyze the dependencies of Python extension modules."""
+        % getCompilationMode()
+    )
+
+
+def getDependsExePathForRuntimeTracing():
+    """Return the path of depends.exe for runtime tracing without parsed options."""
+    return _getDependsExePath(message="""\
+Nuitka will make use of Dependency Walker (https://dependencywalker.com) on
+Windows to analyze the dependencies of Python extension modules.""")
 
 
 def _parseDependsExeOutput2(lines):
@@ -228,8 +249,19 @@ def isDependsExePathSupported(path, encoding):
     return True
 
 
-def detectDLLsWithDependsExe(binary_filename, source_dir, scan_dirs):
+def getDependsExeSourceDirectory(source_dir):
+    """Return an external build directory usable by the legacy scanner."""
+
     source_dir = getExternalUsePath(source_dir)
+
+    if not isDependsExePathSupported(path=source_dir, encoding="mbcs"):
+        raise UnsupportedDependencyWalkerCall(source_dir)
+
+    return source_dir
+
+
+def detectDLLsWithDependsExe(binary_filename, source_dir, scan_dirs):
+    source_dir = getDependsExeSourceDirectory(source_dir)
     temp_base_name = os.path.basename(binary_filename)
 
     if not isFilesystemEncodable(temp_base_name):

@@ -21,7 +21,7 @@ from .CodeObjectSpecs import (
     CodeObjectSpecModule,
 )
 from .FutureSpecs import fromFlags
-from .StatementBasesGenerated import StatementsSequenceBase
+from .StatementBasesGenerated import StatementsFrameBaseGeneratedBase
 from .StatementNodes import StatementsSequenceMixin
 
 
@@ -32,7 +32,7 @@ def checkFrameStatements(value):
     return tuple(value)
 
 
-class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
+class StatementsFrameBase(StatementsSequenceMixin, StatementsFrameBaseGeneratedBase):
     checkers = {"statements": checkFrameStatements}
 
     code_object_class = CodeObjectSpec
@@ -56,7 +56,7 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
         needs_frame_locals,
         source_ref,
     ):
-        StatementsSequenceBase.__init__(
+        StatementsFrameBaseGeneratedBase.__init__(
             self, statements=statements, source_ref=source_ref
         )
 
@@ -83,15 +83,11 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
         return True
 
     def getDetails(self):
-        result = {
+        return {
             "code_object": self.code_object,
             "owner_code_name": self.owner_code_name,
             "needs_frame_locals": self.needs_frame_locals,
         }
-
-        result.update(StatementsSequenceBase.getDetails(self))
-
-        return result
 
     def getDetailsForDisplay(self):
         result = self.getDetails()
@@ -118,19 +114,6 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
 
         return cls(code_object=code_object, source_ref=source_ref, **other_args)
 
-    def getGuardMode(self):
-        provider = self.getParentVariableProvider()
-
-        while provider.isExpressionClassBodyBase():
-            provider = provider.getParentVariableProvider()
-
-        if provider.isCompiledPythonModule():
-            return "once"
-        else:
-            return "full"
-
-        return self.guard_mode
-
     @staticmethod
     def needsExceptionFramePreservation():
         return True
@@ -147,13 +130,21 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
                 or provider.isExpressionCoroutineObjectBody()
                 or provider.isExpressionAsyncgenObjectBody()
             ):
-                closure_provider = provider.getParentVariableProvider()
+                if provider.getFunctionName() == "<genexpr>":
+                    closure_provider = provider
+                    closure_variables = provider.getClosureVariables()
+                else:
+                    closure_provider = provider.getParentVariableProvider()
+
+                    if closure_provider.isExpressionFunctionBody():
+                        closure_variables = closure_provider.getClosureVariables()
+                    else:
+                        closure_variables = ()
+            elif provider.isExpressionFunctionBody():
+                closure_provider = provider
+                closure_variables = provider.getClosureVariables()
             else:
                 closure_provider = provider
-
-            if closure_provider.isExpressionFunctionBody():
-                closure_variables = closure_provider.getClosureVariables()
-            else:
                 closure_variables = ()
 
             self.code_object.updateLocalNames(
@@ -162,6 +153,7 @@ class StatementsFrameBase(StatementsSequenceMixin, StatementsSequenceBase):
                     variable.getName()
                     for variable in closure_variables
                     if variable.getOwner() is not closure_provider
+                    and not variable.isTempVariable()
                 ],
             )
 
@@ -445,11 +437,6 @@ class StatementsFrameGeneratorBase(StatementsFrameBase):
             needs_frame_locals=needs_frame_locals,
             source_ref=source_ref,
         )
-
-    @staticmethod
-    def getGuardMode():
-        # TODO: Can the "once" code be made usable for it.
-        return "generator"
 
     @staticmethod
     def hasStructureMember():

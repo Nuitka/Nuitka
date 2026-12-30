@@ -23,8 +23,6 @@ from nuitka.utils.FileOperations import (
     resetDirectory,
 )
 
-from .SconsUtils import getArgumentBool, getArgumentDefaulted
-
 # spell-checker: ignore cpppath
 
 stable_includes_dirname = "stable_includes"
@@ -58,11 +56,17 @@ def _createIncludeLink(stable_includes_dir, link_name, target_path):
 
 
 def _getIncludeRoots(env):
-    roots = [("nuitka", os.path.dirname(env.nuitka_src))]
+    roots = []
 
-    python_include_path = getArgumentDefaulted("python_include_path", None)
-    if python_include_path:
-        roots.append(("python", python_include_path))
+    # The cache directory includes the Nuitka version. Keep it out of compiler
+    # paths without changing which cached headers the compiler reads.
+    if env.adapted_python_header_files_dir:
+        roots.append(("adapted_python", env.adapted_python_header_files_dir))
+
+    roots.append(("nuitka", os.path.dirname(env.nuitka_src)))
+
+    if env.python_include_path:
+        roots.append(("python", env.python_include_path))
 
     return roots
 
@@ -119,7 +123,7 @@ def makeIncludePathsStable(env):
         return
 
     # Debuggers resolve header paths better without build-local symlinks.
-    if getArgumentBool("full_names", False):
+    if env.full_names:
         return
 
     include_paths = env["CPPPATH"]

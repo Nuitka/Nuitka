@@ -534,10 +534,6 @@ typedef struct {
 PyObject *BUILTIN_ITER2(PyObject *callable, PyObject *sentinel) {
     calliterobject *result = (calliterobject *)Nuitka_GC_New(&PyCallIter_Type);
 
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
     result->it_callable = callable;
     Py_INCREF(callable);
     result->it_sentinel = sentinel;
@@ -739,11 +735,10 @@ PyObject *BUILTIN_SENTINEL(PyThreadState *tstate, PyObject *name, PyObject *repr
 
     // Compiled frames always make CPython's sentinel constructor use None for
     // the module, so replace it with the module dictionary's name.
-    PyObject *dict_module_name = DICT_GET_ITEM0(tstate, (PyObject *)module_dict, const_str_plain___name__);
+    PyObject *dict_module_name =
+        GET_STRING_DICT_VALUE1(tstate, module_dict, (Nuitka_StringObject *)const_str_plain___name__);
 
     if (unlikely(dict_module_name == NULL)) {
-        CLEAR_ERROR_OCCURRED(tstate);
-
         return result;
     }
 
@@ -751,13 +746,15 @@ PyObject *BUILTIN_SENTINEL(PyThreadState *tstate, PyObject *name, PyObject *repr
         CLEAR_ERROR_OCCURRED(tstate);
     }
 
+    Py_DECREF(dict_module_name);
+
     return result;
 }
 #endif
 
 NUITKA_DEFINE_BUILTIN(super);
 
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
 static PyObject *Nuitka_GetSuperValue1(PyThreadState *tstate, PyDictObject *module_dict) {
     // Only full compat mode observes a dynamically shadowed 'super'. Static
     // shadowing is already handled by variable resolution, and regular code
@@ -786,7 +783,7 @@ static PyObject *Nuitka_GetSuperValue(PyThreadState *tstate, PyDictObject *modul
         return super_value;
     }
 #else
-    (void)module_dict;
+    NUITKA_UNREFERENCED_PARAMETER(module_dict);
 #endif
 
     NUITKA_ASSIGN_BUILTIN(super);
@@ -799,7 +796,7 @@ PyObject *BUILTIN_SUPER2(PyThreadState *tstate, PyDictObject *module_dict, PyObj
     CHECK_OBJECT(type);
     CHECK_OBJECT_X(obj);
 
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
     PyObject *super_value = Nuitka_GetSuperValue1(tstate, module_dict);
 #else
     PyObject *super_value = Nuitka_GetSuperValue(tstate, module_dict);
@@ -814,7 +811,7 @@ PyObject *BUILTIN_SUPER2(PyThreadState *tstate, PyDictObject *module_dict, PyObj
         result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, super_value, type);
     }
 
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
     Py_DECREF(super_value);
 #endif
     return result;
@@ -828,7 +825,7 @@ PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObj
         obj = NULL;
     }
 
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
     PyObject *super_value = Nuitka_GetSuperValue1(tstate, module_dict);
 #else
     PyObject *super_value = Nuitka_GetSuperValue(tstate, module_dict);
@@ -839,9 +836,13 @@ PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObj
     // CPython only supplies the implicit arguments to the actual 'super'
     // built-in. If the name was shadowed dynamically, it is called without
     // arguments instead.
+#if PYTHON_VERSION >= 0x300
+    if (!Nuitka_IsSuperCallable(super_value)) {
+#else
     if (super_value != (PyObject *)&PySuper_Type) {
+#endif
         result = CALL_FUNCTION_NO_ARGS(tstate, super_value);
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
         Py_DECREF(super_value);
 #endif
         return result;
@@ -856,11 +857,64 @@ PyObject *BUILTIN_SUPER0(PyThreadState *tstate, PyDictObject *module_dict, PyObj
         result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, super_value, type);
     }
 
-#if defined(Py_GIL_DISABLED) && defined(_NUITKA_FULL_COMPAT)
+#if !_NUITKA_GIL_PROTECTED && defined(_NUITKA_FULL_COMPAT)
     Py_DECREF(super_value);
 #endif
     return result;
 }
+
+#if PYTHON_VERSION >= 0x300
+bool Nuitka_IsSuperCallable(PyObject *value) {
+    CHECK_OBJECT(value);
+
+    if (!PyType_Check(value)) {
+        return false;
+    }
+
+    PyTypeObject *type = (PyTypeObject *)value;
+
+    if (type == &PySuper_Type) {
+        return true;
+    }
+
+    if (Py_TYPE(type)->tp_call != PyType_Type.tp_call) {
+        return false;
+    }
+
+    return Nuitka_Type_IsSubtype(type, &PySuper_Type) && type->tp_init == PySuper_Type.tp_init &&
+           type->tp_new == PySuper_Type.tp_new;
+}
+
+// CPython's zero-argument 'super' reads the first argument and '__class__'
+// cell from the caller frame. Compiled frames do not keep those in CPython's
+// localsplus layout, so pass the implicit arguments explicitly for classes
+// inheriting the actual 'super' initialization.
+PyObject *CALL_SUPER0(PyThreadState *tstate, PyObject *called, PyObject *type, PyObject *obj) {
+    CHECK_OBJECT(called);
+    CHECK_OBJECT(type);
+    CHECK_OBJECT_X(obj);
+
+    if (obj == Py_None) {
+        obj = NULL;
+    }
+
+    if (obj != NULL) {
+        PyObject *args[] = {type, obj};
+
+        return CALL_FUNCTION_WITH_ARGS2(tstate, called, args);
+    }
+
+    return CALL_FUNCTION_WITH_SINGLE_ARG(tstate, called, type);
+}
+
+PyObject *CALL_SUPER0_ERROR(PyThreadState *tstate, PyObject *error_message) {
+    CHECK_OBJECT(error_message);
+
+    Py_INCREF(error_message);
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, PyExc_RuntimeError, error_message);
+    return NULL;
+}
+#endif
 
 PyObject *BUILTIN_CALLABLE(PyObject *value) {
     int res = Nuitka_PyCheckCallable(value);
@@ -948,6 +1002,12 @@ PyObject *BUILTIN_DELATTR(PyObject *obj, PyObject *attribute) {
 
 PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 #if PYTHON_VERSION < 0x300
+#if PYTHON_VERSION >= 0x270
+    if (unlikely(PyFloat_Check(base))) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "integer argument expected, got float");
+        return NULL;
+    }
+#endif
     long base_int = PyInt_AsLong(base);
 #else
     Py_ssize_t base_int = Nuitka_Number_AsSsize_t(base, NULL);
@@ -993,22 +1053,35 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 #endif
 
 #if PYTHON_VERSION < 0x300
-    if (unlikely(!Nuitka_String_Check(value) && !PyUnicode_Check(value))) {
+#if LONG_MAX > INT_MAX
+    if (unlikely(base_int < INT_MIN || base_int > INT_MAX)) {
+        PyObject *base_obj = Nuitka_PyLong_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyInt_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    }
+#endif
+
+    if (PyString_Check(value)) {
+        char const *value_str = PyString_AS_STRING(value);
+        Py_ssize_t size = PyString_GET_SIZE(value);
+
+        if (size != 0 && strlen(value_str) == (size_t)size) {
+            return PyInt_FromString((char *)value_str, NULL, (int)base_int);
+        }
+
+        PyObject *base_obj = Nuitka_PyInt_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyInt_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    } else if (PyUnicode_Check(value)) {
+        return PyInt_FromUnicode(PyUnicode_AS_UNICODE(value), PyUnicode_GET_LENGTH(value), (int)base_int);
+    } else {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "int() can't convert non-string with explicit base");
         return NULL;
     }
-
-    char *value_str = Nuitka_String_AsString(value);
-    if (unlikely(value_str == NULL)) {
-        return NULL;
-    }
-
-    PyObject *result = PyInt_FromString(value_str, NULL, base_int);
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
-    return result;
 #else
     if (PyUnicode_Check(value)) {
         return PyLong_FromUnicodeObject(value, (int)base_int);
@@ -1023,17 +1096,20 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
             value_str = PyBytes_AS_STRING(value);
         }
 
-        PyObject *result = NULL;
-
         if (size != 0 && strlen(value_str) == (size_t)size) {
-            result = PyLong_FromString((char *)value_str, NULL, (int)base_int);
+            PyObject *result = PyLong_FromString((char *)value_str, NULL, (int)base_int);
+
+            if (likely(result != NULL)) {
+                return result;
+            }
+
+            CLEAR_ERROR_OCCURRED(tstate);
         }
 
-        if (unlikely(result == NULL)) {
-            PyErr_Format(PyExc_ValueError, "invalid literal for int() with base %d: %R", base_int, value);
-
-            return NULL;
-        }
+        PyObject *base_obj = Nuitka_PyLong_FromLong((long)base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
 
         return result;
     } else {
@@ -1045,6 +1121,12 @@ PyObject *BUILTIN_INT2(PyThreadState *tstate, PyObject *value, PyObject *base) {
 
 #if PYTHON_VERSION < 0x300
 PyObject *BUILTIN_LONG2(PyThreadState *tstate, PyObject *value, PyObject *base) {
+#if PYTHON_VERSION >= 0x270
+    if (unlikely(PyFloat_Check(base))) {
+        SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "integer argument expected, got float");
+        return NULL;
+    }
+#endif
     long base_int = PyInt_AsLong(base);
 
     if (unlikely(base_int == -1)) {
@@ -1053,22 +1135,35 @@ PyObject *BUILTIN_LONG2(PyThreadState *tstate, PyObject *value, PyObject *base) 
         }
     }
 
-    if (unlikely(!Nuitka_String_Check(value) && !PyUnicode_Check(value))) {
+#if LONG_MAX > INT_MAX
+    if (unlikely(base_int < INT_MIN || base_int > INT_MAX)) {
+        PyObject *base_obj = Nuitka_PyLong_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    }
+#endif
+
+    if (PyString_Check(value)) {
+        char const *value_str = PyString_AS_STRING(value);
+        Py_ssize_t size = PyString_GET_SIZE(value);
+
+        if (size != 0 && strlen(value_str) == (size_t)size) {
+            return PyLong_FromString((char *)value_str, NULL, (int)base_int);
+        }
+
+        PyObject *base_obj = Nuitka_PyInt_FromLong(base_int);
+        PyObject *args[2] = {value, base_obj};
+        PyObject *result = CALL_FUNCTION_WITH_ARGS2(tstate, (PyObject *)&PyLong_Type, args);
+        Py_DECREF(base_obj);
+        return result;
+    } else if (PyUnicode_Check(value)) {
+        return PyLong_FromUnicode(PyUnicode_AS_UNICODE(value), PyUnicode_GET_LENGTH(value), (int)base_int);
+    } else {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "long() can't convert non-string with explicit base");
         return NULL;
     }
-
-    char *value_str = Nuitka_String_AsString(value);
-    if (unlikely(value_str == NULL)) {
-        return NULL;
-    }
-
-    PyObject *result = PyLong_FromString(value_str, NULL, base_int);
-    if (unlikely(result == NULL)) {
-        return NULL;
-    }
-
-    return result;
 }
 #endif
 

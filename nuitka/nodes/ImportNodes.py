@@ -16,6 +16,7 @@ from nuitka.HardImportRegistry import (
     hard_modules_non_stdlib,
     hard_modules_stdlib,
     isHardModule,
+    isHardModuleDynamic,
     isHardModuleWithoutSideEffect,
     trust_constant,
     trust_importable,
@@ -25,9 +26,9 @@ from nuitka.HardImportRegistry import (
     trust_undefined,
 )
 from nuitka.importing.Importing import (
-    isNonRaisingBuiltinModule,
     isPackageDir,
     isPackageModuleName,
+    isRaisingBuiltinModule,
     locateModule,
     makeModuleUsageAttempt,
     makeParentModuleUsagesAttempts,
@@ -40,38 +41,44 @@ from nuitka.options.Options import (
     shallMakeModule,
     shallWarnUnusualCode,
 )
-from nuitka.plugins.Hooks import onModuleUsageLookAhead
-from nuitka.Policies import (
-    decideImportDropNotFound,
-    decideImportLoweringToFixed,
-)
+from nuitka.plugins.Hooks import getLazyImportTargets, onModuleUsageLookAhead
+from nuitka.Policies import decideImportLoweringToFixed
 from nuitka.PythonVersions import python_version
 from nuitka.specs.BuiltinParameterSpecs import (
     BuiltinParameterSpec,
     extractBuiltinArgs,
 )
 from nuitka.Tracing import unusual_logger
-from nuitka.utils.ModuleNames import ModuleName
+from nuitka.utils.Importing import (
+    frozen_modules_with_import_side_effects,
+    isBuiltinModuleName,
+)
+from nuitka.utils.ModuleNames import ModuleName, checkModuleName
 from nuitka.utils.Utils import withNoDeprecationWarning, withWarningRemoved
 
 from .BuiltinOpenNodes import makeBuiltinOpenRefNode
 from .ChildrenHavingMixins import (
-    ChildHavingModuleMixin,
     ChildrenExpressionBuiltinImportMixin,
     ChildrenExpressionImportlibImportModuleCallMixin,
+    ChildrenExpressionImportlibReloadCallMixin,
+    ChildrenExpressionImportlibUtilFindSpecCallMixin,
+    ChildrenExpressionImportNameMixin,
 )
 from .ExpressionBases import ExpressionBase
 from .ImportHardNodes import (
     ExpressionImportHardBase,
+    ExpressionImportModuleMixin,
     ExpressionImportModuleNameHardExists,
     ExpressionImportModuleNameHardExistsSpecificBase,
     ExpressionImportModuleNameHardMaybeExists,
 )
 from .LocalsScopes import GlobalsDictHandle
+from .ModuleAttributeNodes import getCompileTimeModuleOrPackageName
 from .NodeMakingHelpers import (
     makeConstantReplacementNode,
     makeRaiseExceptionReplacementExpression,
     makeRaiseImportErrorReplacementExpression,
+    wrapExpressionWithSideEffects,
 )
 from .shapes.BuiltinTypeShapes import tshape_module, tshape_module_builtin
 from .StatementBasesGenerated import StatementImportStarBase
@@ -111,10 +118,9 @@ def _mergeExtraModuleUsages(module_usages, module_name, extra_module_usages):
     return module_usages + extra_module_usages
 
 
-def _getFromlistModuleNames(extra_module_usages, module_name, module):
+def _getFromlistModuleNames(extra_module_usages, module):
     # These are the fromlist submodules that have to be imported to emulate the
-    # fromlist handling of "__import__", where the decision function tells, if
-    # not found imports can be dropped, and the module allows to check for
+    # fromlist handling of "__import__", where the module allows to check for
     # attribute values that make the imports unnecessary.
     fromlist_module_usages = tuple(
         extra_module_usage
@@ -124,10 +130,6 @@ def _getFromlistModuleNames(extra_module_usages, module_name, module):
 
     if not fromlist_module_usages:
         return ()
-
-    # The decision function can be expensive, and is only needed for the not
-    # found usages, so look it up once, and only if such a one is encountered.
-    found_only = None
 
     result = []
 
@@ -141,15 +143,18 @@ def _getFromlistModuleNames(extra_module_usages, module_name, module):
             ):
                 continue
 
-            if found_only is None:
-                found_only = decideImportDropNotFound(module_name)
-
-            if found_only:
-                continue
-
         result.append(extra_module_usage.module_name)
 
     return tuple(result)
+
+
+def _isLazyImportTarget(targets, module_name, fromlist_module_names):
+    if module_name.hasOneOfNamespaces(targets):
+        return True
+
+    return bool(fromlist_module_names) and all(
+        child_name.hasOneOfNamespaces(targets) for child_name in fromlist_module_names
+    )
 
 
 class ExpressionImportAllowanceMixin(object):
@@ -161,7 +166,7 @@ class ExpressionImportAllowanceMixin(object):
 
         if self.finding == "not-found":
             self.allowed = False
-        elif self.finding == "built-in" or self.module_name in hard_modules_stdlib:
+        elif self.module_kind == "built-in" or self.module_name in hard_modules_stdlib:
             self.allowed = True
         else:
             self.allowed, _reason = decideRecursion(
@@ -177,7 +182,7 @@ class ExpressionImportAllowanceMixin(object):
                 self.allowed = True
 
 
-class ExpressionImportModuleFixed(ExpressionBase):
+class ExpressionImportModuleFixed(ExpressionImportModuleMixin, ExpressionBase):
     """Compile-time resolved import of a known module name.
 
     Created from built-in imports and 'importlib.import_module' calls whose
@@ -192,6 +197,10 @@ class ExpressionImportModuleFixed(ExpressionBase):
 
     @staticmethod
     def mayRaiseException(exception_type):
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return True
 
     __slots__ = (
@@ -216,7 +225,6 @@ class ExpressionImportModuleFixed(ExpressionBase):
 
         self.fromlist_module_names = _getFromlistModuleNames(
             extra_module_usages=self.extra_module_usages,
-            module_name=self.module_name,
             module=None,
         )
 
@@ -292,11 +300,95 @@ class ExpressionImportModuleFixed(ExpressionBase):
         if self.mayRaiseException(BaseException):
             trace_collection.onExceptionRaiseExit(BaseException)
 
+        if self.mayHaveSideEffects():
+            trace_collection.onControlFlowEscape(self)
+
         trace_collection.onModuleUsageAttempts(self.getModuleUsageAttempts())
 
         return self, None, None
 
+    def _makeLazyFromlistChildUsage(self, import_name, source_ref):
+        child_name = self.module_name.getChildNamed(import_name)
+
+        if self.found_module_filename is not None and isPackageDir(
+            self.found_module_filename
+        ):
+            (
+                child_found_name,
+                child_filename,
+                child_kind,
+                child_finding,
+            ) = locateModule(
+                module_name=ModuleName(import_name),
+                parent_package=self.module_name,
+                level=1,
+            )
+
+            return makeModuleUsageAttempt(
+                module_name=child_found_name,
+                filename=child_filename,
+                module_kind=child_kind,
+                finding=child_finding,
+                level=1,
+                source_ref=source_ref,
+                reason="import fromlist",
+            )
+        elif self.module_kind == "built-in" and isBuiltinModuleName(child_name):
+            return makeModuleUsageAttempt(
+                module_name=child_name,
+                filename=None,
+                module_kind="built-in",
+                finding="absolute",
+                level=1,
+                source_ref=source_ref,
+                reason="import fromlist",
+            )
+        else:
+            return None
+
     def computeExpressionImportName(self, import_node, import_name, trace_collection):
+        if (
+            not import_node.isLazyImport()
+            and self.module_name == self.value_name
+            and trace_collection.getOwner().isCompiledPythonModule()
+        ):
+            targets = getLazyImportTargets(
+                module_name=trace_collection.getOwner().getFullName()
+            )
+
+            if targets and not isHardModule(self.module_name):
+                child_name = self.module_name.getChildNamed(import_name)
+
+                if not isHardModule(child_name) and child_name.hasOneOfNamespaces(
+                    targets
+                ):
+                    child_usage = self._makeLazyFromlistChildUsage(
+                        import_name=import_name,
+                        source_ref=import_node.source_ref,
+                    )
+
+                    if child_usage is not None:
+                        trace_collection.onExceptionRaiseExit(BaseException)
+                        trace_collection.onControlFlowEscape(self)
+
+                        lazy_module = ExpressionImportModuleFixedLazy(
+                            module_name=self.module_name,
+                            value_name=self.value_name,
+                            extra_module_usages=(child_usage,),
+                            source_ref=self.source_ref,
+                        )
+
+                        return (
+                            ExpressionImportNameLazy(
+                                module=lazy_module,
+                                import_name=import_name,
+                                source_ref=import_node.source_ref,
+                            ),
+                            "new_expression",
+                            "Lowered import name '%s' of module '%s' to lazy import."
+                            % (import_name, self.module_name),
+                        )
+
         # TODO: For include modules, something might be possible here, consider self.allowance
         # when that is implemented.
         return ExpressionBase.computeExpressionImportName(
@@ -307,7 +399,60 @@ class ExpressionImportModuleFixed(ExpressionBase):
         )
 
 
-class ExpressionImportModuleBuiltin(ExpressionBase):
+class ExpressionImportModuleFixedLazy(ExpressionImportModuleFixed):
+    """Opt-in lazy top-level fixed import eligible for forward propagation."""
+
+    kind = "EXPRESSION_IMPORT_MODULE_FIXED_LAZY"
+
+    __slots__ = ()
+
+    @staticmethod
+    def isLazyImport():
+        return True
+
+    def computeExpressionImportName(self, import_node, import_name, trace_collection):
+        if not import_node.isLazyImport():
+            assert import_node.subnode_module is self, import_node
+            trace_collection.onExceptionRaiseExit(BaseException)
+            trace_collection.onControlFlowEscape(self)
+
+            trimmed_extra_module_usages = tuple(
+                usage
+                for usage in self.extra_module_usages
+                if usage.reason != "import fromlist"
+                or usage.module_name.getBasename() == import_name
+            )
+
+            if len(trimmed_extra_module_usages) != len(self.extra_module_usages):
+                module = ExpressionImportModuleFixedLazy(
+                    module_name=self.module_name,
+                    value_name=self.value_name,
+                    extra_module_usages=trimmed_extra_module_usages,
+                    source_ref=self.source_ref,
+                )
+            else:
+                module = self
+
+            return (
+                ExpressionImportNameLazy(
+                    module=module,
+                    import_name=import_name,
+                    source_ref=import_node.source_ref,
+                ),
+                "new_expression",
+                "Lowered import name '%s' of lazy module '%s' to lazy import."
+                % (import_name, self.module_name),
+            )
+
+        return ExpressionBase.computeExpressionImportName(
+            self,
+            import_node=import_node,
+            import_name=import_name,
+            trace_collection=trace_collection,
+        )
+
+
+class ExpressionImportModuleBuiltin(ExpressionImportModuleMixin, ExpressionBase):
     """Compile-time resolved import of a built-in module."""
 
     kind = "EXPRESSION_IMPORT_MODULE_BUILTIN"
@@ -315,39 +460,67 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
     __slots__ = (
         "module_name",
         "value_name",
+        "extra_module_usages",
         "module_kind",
         "builtin_module",
         "module_usages",
+        "fromlist_module_names",
     )
 
-    def __init__(self, module_name, value_name, source_ref):
+    def __init__(self, module_name, value_name, extra_module_usages, source_ref):
         ExpressionBase.__init__(self, source_ref)
 
         self.module_name = ModuleName(module_name)
         self.value_name = ModuleName(value_name)
 
-        self.builtin_module = __import__(module_name.asString())
+        self.extra_module_usages = tuple(extra_module_usages)
 
-        _module_name, _module_filename, _module_kind, _finding = locateModule(
+        # Frozen modules are Python code executed at import, e.g. "__hello__"
+        # prints a message, so only ones without such side effects are imported
+        # at compile time to check their names.
+        if self.module_name.hasOneOfNamespaces(frozen_modules_with_import_side_effects):
+            self.builtin_module = None
+        else:
+            # If a built-in module cannot be imported, e.g. an optional
+            # extension module in a broken installation, its names are unknown.
+            try:
+                __import__(self.module_name.asString())
+            except Exception:  # pylint: disable=broad-exception-caught
+                self.builtin_module = None
+            else:
+                self.builtin_module = sys.modules.get(self.value_name.asString())
+
+        self.fromlist_module_names = _getFromlistModuleNames(
+            extra_module_usages=self.extra_module_usages,
+            module=self.builtin_module,
+        )
+
+        _module_name, _module_filename, module_kind, finding = locateModule(
             module_name=self.module_name,
             parent_package=None,
             level=0,
         )
 
         assert _module_name == self.module_name, _module_name
-        assert _finding == "built-in", _finding
-        assert _module_kind is None, _module_kind
+        assert module_kind == "built-in", module_kind
+        assert finding == "absolute", finding
 
-        self.module_usages = makeParentModuleUsagesAttempts(
-            makeModuleUsageAttempt(
-                module_name=self.module_name,
-                filename=None,
-                finding="built-in",
-                module_kind=None,
-                level=0,
-                source_ref=self.source_ref,
-                reason="import",
-            )
+        self.module_kind = module_kind
+
+        self.module_usages = _mergeExtraModuleUsages(
+            module_usages=makeParentModuleUsagesAttempts(
+                makeModuleUsageAttempt(
+                    module_name=self.module_name,
+                    filename=None,
+                    finding=finding,
+                    module_kind=module_kind,
+                    level=0,
+                    source_ref=self.source_ref,
+                    reason="import",
+                )
+            ),
+            module_name=self.module_name,
+            extra_module_usages=self.extra_module_usages,
         )
 
     @staticmethod
@@ -355,15 +528,27 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
         return tshape_module_builtin
 
     def mayRaiseExceptionImportName(self, exception_type, import_name):
-        return not hasattr(self.builtin_module, import_name)
+        return self.builtin_module is None or not hasattr(
+            self.builtin_module, import_name
+        )
 
     def finalize(self):
         del self.parent
 
     def getDetails(self):
-        return {"module_name": self.module_name, "value_name": self.value_name}
+        return {
+            "module_name": self.module_name,
+            "value_name": self.value_name,
+            "extra_module_usages": self.extra_module_usages,
+        }
+
+    def getFromlistModuleNames(self):
+        return self.fromlist_module_names
 
     def getModuleName(self):
+        return self.module_name
+
+    def getFoundModuleName(self):
         return self.module_name
 
     def getValueName(self):
@@ -374,7 +559,10 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
         return True
 
     def mayRaiseException(self, exception_type):
-        return isNonRaisingBuiltinModule(self.module_name) is not False
+        return isRaisingBuiltinModule(self.module_name) is not False
+
+    def mayRaiseExceptionOperation(self):
+        return isRaisingBuiltinModule(self.module_name) is not False
 
     def getModuleUsageAttempts(self):
         return self.module_usages
@@ -399,7 +587,9 @@ class ExpressionImportModuleBuiltin(ExpressionBase):
 
 
 class ExpressionImportModuleHard(
-    ExpressionImportAllowanceMixin, ExpressionImportHardBase
+    ExpressionImportAllowanceMixin,
+    ExpressionImportModuleMixin,
+    ExpressionImportHardBase,
 ):
     """Hard-coded module import (e.g. '__future__'), created directly or via optimization."""
 
@@ -466,7 +656,6 @@ class ExpressionImportModuleHard(
 
         self.fromlist_module_names = _getFromlistModuleNames(
             extra_module_usages=self.extra_module_usages,
-            module_name=self.module_name,
             module=self.module,
         )
 
@@ -513,14 +702,26 @@ class ExpressionImportModuleHard(
         if self.module is None or not self.guaranteed:
             return True
 
+        # Importing a parent-bound submodule (e.g. 'import importlib.resources')
+        # populates 'sys.modules' and binds the attribute onto its parent package.
+        if self.module_name != self.value_name:
+            return True
+
         # The fromlist submodule imports execute module code, even if the
         # module itself is guaranteed to be importable. They can also fail,
-        # which "mayRaiseException" then picks up from here. The value matches
-        # the pre-imports emitted by code generation.
+        # matching the pre-imports emitted by code generation.
         return bool(self.fromlist_module_names)
 
     def mayRaiseException(self, exception_type):
-        return not self.allowed or self.mayHaveSideEffects()
+        return self.mayRaiseExceptionOperation()
+
+    def mayRaiseExceptionOperation(self):
+        return (
+            not self.allowed
+            or self.module is None
+            or not self.guaranteed
+            or bool(self.fromlist_module_names)
+        )
 
     def getTypeShape(self):
         if self.module_name in sys.builtin_module_names:
@@ -589,6 +790,13 @@ class ExpressionImportModuleHard(
             full_name = self.value_name.getChildNamed(attribute_name)
             full_name = ModuleName(hard_modules_aliases.get(full_name, full_name))
 
+            if isHardModuleDynamic(full_name):
+                # Dynamically registered hard modules are only hard imports
+                # by name. Their parent attributes can be replaced at run
+                # time (e.g. by extension modules publishing submodules).
+                trace_collection.onExceptionRaiseExit(BaseException)
+                return lookup_node, None, None
+
             if isHardModule(full_name):
                 trace_collection.onExceptionRaiseExit(BaseException)
 
@@ -648,6 +856,12 @@ class ExpressionImportModuleHard(
                 )
             else:
                 if trust is trust_undefined:
+                    if isHardModuleDynamic(self.value_name):
+                        # Dynamic hard import registration does not establish
+                        # trust in the module's attributes.
+                        trace_collection.onExceptionRaiseExit(BaseException)
+                        return lookup_node, None, None
+
                     # Need to attempt module imports if this is for an import
                     # lookup of code like "from value_name import attribute_name".
                     if self.is_package:
@@ -757,6 +971,10 @@ importlib_reload_spec = BuiltinParameterSpec(
     "importlib.reload", ("module",), default_count=0
 )
 
+importlib_util_find_spec_spec = BuiltinParameterSpec(
+    "importlib.util.find_spec", ("name", "package"), default_count=1
+)
+
 
 class ExpressionImportlibImportModuleRef(
     ExpressionImportModuleNameHardExistsSpecificBase
@@ -816,18 +1034,24 @@ class ExpressionImportlibReloadRef(ExpressionImportModuleNameHardExistsSpecificB
         return result, "new_expression", "Call of 'importlib.reload' recognized."
 
 
-class ExpressionImportlibReloadCall(ChildHavingModuleMixin, ExpressionBase):
+class ExpressionImportlibReloadCall(
+    ChildrenExpressionImportlibReloadCallMixin, ExpressionBase
+):
     kind = "EXPRESSION_IMPORTLIB_RELOAD_CALL"
 
     named_children = ("module",)
 
     def __init__(self, module, source_ref):
-        ChildHavingModuleMixin.__init__(self, module=module)
+        ChildrenExpressionImportlibReloadCallMixin.__init__(self, module=module)
 
         ExpressionBase.__init__(self, source_ref)
 
     @staticmethod
     def mayHaveSideEffects():
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return True
 
     @staticmethod
@@ -841,17 +1065,149 @@ class ExpressionImportlibReloadCall(ChildHavingModuleMixin, ExpressionBase):
         return self, None, None
 
 
-def _getImportNameAsStr(value):
-    if value is None:
-        result = None
-    else:
-        result = value.getCompileTimeConstant()
+def _resolveImportLibArgs(module_name, package_name):
+    if module_name.startswith("."):
+        if not package_name:
+            # TODO: Static exception should be created and warned about, Python2/Python3 differ.
+            return None
 
-    if str is not unicode and type(result) is unicode:
-        # TODO: This is not handling decoding errors all that well.
-        result = str(result)
+        level = 0
+        for character in module_name:
+            if character != ".":
+                break
+            level += 1
+        module_name = module_name[level:]
 
-    return result
+        dot = len(package_name)
+        for _i in xrange(level, 1, -1):
+            try:
+                dot = package_name.rindex(".", 0, dot)
+            except ValueError:
+                # TODO: Static exception should be created and warned about.
+                return None
+
+        package_name = package_name[:dot]
+        if module_name == "":
+            return package_name
+        else:
+            return "%s.%s" % (package_name, module_name)
+
+    return module_name
+
+
+def _resolveImportModuleStringArg(node):
+    if node is None:
+        return None
+
+    # Non-internal modules in runtime name mode may be loaded under an arbitrary
+    # parent package at runtime, so keep relative importlib.import_module calls
+    # dynamic for them.
+    if (
+        node.isExpressionModuleAttributeNameRef()
+        or node.isExpressionModuleAttributePackageRef()
+    ) and not node.getVariable().getModule().isInternalModule():
+        return None
+
+    return getCompileTimeModuleOrPackageName(node)
+
+
+class ExpressionImportlibUtilFindSpecRef(
+    ExpressionImportModuleNameHardExistsSpecificBase
+):
+    kind = "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF"
+
+    def __init__(self, source_ref):
+        ExpressionImportModuleNameHardExistsSpecificBase.__init__(
+            self,
+            module_name="importlib.util",
+            import_name="find_spec",
+            module_guaranteed=True,
+            source_ref=source_ref,
+        )
+
+    @staticmethod
+    def getDetails():
+        return {}
+
+    def computeExpressionCall(self, call_node, call_args, call_kw, trace_collection):
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        result = extractBuiltinArgs(
+            node=call_node,
+            builtin_class=ExpressionImportlibUtilFindSpecCall,
+            builtin_spec=importlib_util_find_spec_spec,
+        )
+
+        return (
+            result,
+            "new_expression",
+            "Call of 'importlib.util.find_spec' recognized.",
+        )
+
+
+class ExpressionImportlibUtilFindSpecCall(
+    ChildrenExpressionImportlibUtilFindSpecCallMixin, ExpressionBase
+):
+    kind = "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL"
+
+    named_children = ("name", "package|optional")
+
+    __slots__ = ("module_name",)
+
+    def __init__(self, name, package, source_ref):
+        ChildrenExpressionImportlibUtilFindSpecCallMixin.__init__(
+            self,
+            name=name,
+            package=package,
+        )
+
+        ExpressionBase.__init__(self, source_ref)
+
+        self.module_name = None
+
+    def _resolveModuleName(self):
+        name_value = getCompileTimeModuleOrPackageName(self.subnode_name)
+
+        if not name_value:
+            return None
+
+        if name_value.startswith("."):
+            package_value = getCompileTimeModuleOrPackageName(self.subnode_package)
+            resolved = _resolveImportLibArgs(name_value, package_value)
+        else:
+            resolved = name_value
+
+        if resolved and checkModuleName(resolved):
+            return ModuleName(resolved)
+
+        return None
+
+    def getModuleName(self):
+        if self.module_name is None:
+            self.module_name = self._resolveModuleName()
+
+        return self.module_name
+
+    @staticmethod
+    def mayHaveSideEffects():
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+    @staticmethod
+    def mayRaiseException(exception_type):
+        return True
+
+    def computeExpression(self, trace_collection):
+        if self.module_name is None:
+            self.module_name = self._resolveModuleName()
+
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
 
 
 class ExpressionImportlibImportModuleCall(
@@ -870,50 +1226,22 @@ class ExpressionImportlibImportModuleCall(
 
         ExpressionBase.__init__(self, source_ref)
 
-    @staticmethod
-    def _resolveImportLibArgs(module_name, package_name):
-        if module_name.startswith("."):
-            if not package_name:
-                # TODO: Static exception should be created and warned about, Python2/Python3 differ.
-                return None
-
-            level = 0
-            for character in module_name:
-                if character != ".":
-                    break
-                level += 1
-            module_name = module_name[level:]
-
-            dot = len(package_name)
-            for _i in xrange(level, 1, -1):
-                try:
-                    dot = package_name.rindex(".", 0, dot)
-                except ValueError:
-                    # TODO: Static exception should be created and warned about.
-                    return None
-
-            package_name = package_name[:dot]
-            if module_name == "":
-                return package_name
-            else:
-                return "%s.%s" % (package_name, module_name)
-
-        return module_name
-
     def computeExpression(self, trace_collection):
         module_name = self.subnode_name
         package_name = self.subnode_package
 
-        if (
-            package_name is None or package_name.isCompileTimeConstant()
-        ) and module_name.isCompileTimeConstant():
-            imported_module_name = _getImportNameAsStr(module_name)
-            imported_package_name = _getImportNameAsStr(package_name)
+        imported_module_name = _resolveImportModuleStringArg(module_name)
 
-            if (
-                imported_package_name is None or type(imported_package_name) is str
-            ) and type(imported_module_name) is str:
-                resolved_module_name = self._resolveImportLibArgs(
+        if imported_module_name is not None:
+            if package_name is None or package_name.isExpressionConstantNoneRef():
+                imported_package_name = None
+                package_resolved = True
+            else:
+                imported_package_name = _resolveImportModuleStringArg(package_name)
+                package_resolved = imported_package_name is not None
+
+            if package_resolved:
+                resolved_module_name = _resolveImportLibArgs(
                     imported_module_name, imported_package_name
                 )
 
@@ -943,6 +1271,10 @@ class ExpressionImportlibImportModuleCall(
         # the future with embedded modules.
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 addModuleSingleAttributeNodeFactory(
     "importlib", "import_module", ExpressionImportlibImportModuleRef
@@ -955,6 +1287,10 @@ if python_version >= 0x300:
     # it as such, so that file tracing for embedded data files applies to it
     # as well.
     addModuleSingleAttributeNodeFactory("io", "open", makeBuiltinOpenRefNode)
+
+    addModuleSingleAttributeNodeFactory(
+        "importlib.util", "find_spec", ExpressionImportlibUtilFindSpecRef
+    )
 
 
 def _makeParentImportModuleUsages(module_name, source_ref):
@@ -985,6 +1321,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
     __slots__ = (
         "follow_attempted",
         "finding",
+        "module_kind",
         "used_modules",
         "found_module_name",
     )
@@ -1021,6 +1358,8 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
         self.used_modules = []
 
         self.finding = None
+
+        self.module_kind = None
 
         self.found_module_name = None
 
@@ -1069,7 +1408,12 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
             )
 
         module_name = ModuleName(module_name)
-        module_name_found, module_filename, module_kind, self.finding = locateModule(
+        (
+            module_name_found,
+            module_filename,
+            self.module_kind,
+            self.finding,
+        ) = locateModule(
             module_name=ModuleName(module_name),
             parent_package=parent_package,
             level=level_value,
@@ -1080,7 +1424,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
         onModuleUsageLookAhead(
             module_name=module_name_found,
             module_filename=module_filename,
-            module_kind=module_kind,
+            module_kind=self.module_kind,
         )
 
         if module_name_found.getTopLevelPackageName() != "":
@@ -1088,7 +1432,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
                 makeModuleUsageAttempt(
                     module_name=module_name_found,
                     filename=module_filename,
-                    module_kind=module_kind,
+                    module_kind=self.module_kind,
                     finding=self.finding,
                     level=level_value,
                     source_ref=self.source_ref,
@@ -1144,6 +1488,33 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
                     )
 
                 self.used_modules = tuple(self.used_modules)
+            elif self.module_kind == "built-in" and import_list:
+                # Frozen packages can have frozen submodules, which a fromlist
+                # import has to import before looking up the value.
+                for import_item in import_list:
+                    if import_item == "*":
+                        continue
+
+                    child_name = module_name.getChildNamed(import_item)
+
+                    if not isBuiltinModuleName(child_name):
+                        continue
+
+                    self.used_modules = list(self.used_modules)
+
+                    self.used_modules.append(
+                        makeModuleUsageAttempt(
+                            module_name=child_name,
+                            filename=None,
+                            module_kind="built-in",
+                            finding="absolute",
+                            level=1,
+                            source_ref=self.source_ref,
+                            reason="import fromlist",
+                        )
+                    )
+
+                self.used_modules = tuple(self.used_modules)
 
             return module_filename
         else:
@@ -1156,6 +1527,14 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
 
         if from_list_truth is True:
             return imported_module_name
+        elif self._isRelativeImport():
+            requested_name = self.subnode_name.getCompileTimeConstant()
+
+            result = imported_module_name
+            for _ in xrange(requested_name.count(".")):
+                result = result.getPackageName()
+
+            return result
         else:
             return imported_module_name.getTopLevelPackageName()
 
@@ -1163,6 +1542,19 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
         return (
             self.subnode_fromlist is None
             or self.subnode_fromlist.isCompileTimeConstant()
+        )
+
+    def _isRelativeImport(self):
+        if self.finding == "relative":
+            return True
+
+        level_value = self._getLevelValue()
+        return level_value is not None and level_value > 0
+
+    def _hasBuiltinGlobals(self):
+        return (
+            self.subnode_globals_arg is not None
+            and self.subnode_globals_arg.isExpressionBuiltinGlobals()
         )
 
     def _getLoweredExtraModuleUsages(self):
@@ -1176,14 +1568,21 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
             if usage.reason in ("import", "import fromlist")
         )
 
-    def _getLoweredFixedImport(self):
+    def _getLoweredFixedImport(self, trace_collection):
         # With a runtime fromlist, neither the value name nor the submodule
         # imports it causes can be determined, so no lowering is attempted.
         if not self._isFromlistConstant():
             return None
 
-        if self.subnode_fromlist is not None and self.subnode_fromlist.getTruthValue():
-            # The "from" import gives the resolved module.
+        is_relative = self._isRelativeImport()
+
+        if is_relative and not self._hasBuiltinGlobals():
+            return None
+
+        if is_relative or (
+            self.subnode_fromlist is not None and self.subnode_fromlist.getTruthValue()
+        ):
+            # Relative and "from" imports give the resolved module.
             module_name = self.found_module_name
         else:
             # An "import" statement binds the top level package of the requested
@@ -1191,16 +1590,222 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
             # "os.path" that points to "ntpath".
             module_name = ModuleName(self.subnode_name.getCompileTimeConstant())
 
-        return makeExpressionImportModuleFixed(
-            using_module_name=self.getParentModule().getFullName(),
-            module_name=module_name,
-            value_name=self._getImportedValueName(module_name),
-            extra_module_usages=self._getLoweredExtraModuleUsages(),
-            source_ref=self.source_ref,
+        using_module_name = self.getParentModule().getFullName()
+        value_name = self._getImportedValueName(module_name)
+        extra_module_usages = self._getLoweredExtraModuleUsages()
+        resolved_module_name = resolveModuleName(module_name)
+
+        targets = (
+            getLazyImportTargets(module_name=using_module_name)
+            if not isHardModule(resolved_module_name)
+            and trace_collection.getOwner().isCompiledPythonModule()
+            else ()
         )
 
+        if targets and _isLazyImportTarget(
+            targets=targets,
+            module_name=resolved_module_name,
+            fromlist_module_names=_getFromlistModuleNames(
+                extra_module_usages=extra_module_usages,
+                module=None,
+            ),
+        ):
+            result = ExpressionImportModuleFixedLazy(
+                module_name=resolved_module_name,
+                value_name=resolveModuleName(value_name),
+                extra_module_usages=extra_module_usages,
+                source_ref=self.source_ref,
+            )
+        else:
+            if targets:
+                extra_module_usages = tuple(
+                    usage
+                    for usage in extra_module_usages
+                    if usage.reason != "import fromlist"
+                    or isHardModule(usage.module_name)
+                    or not usage.module_name.hasOneOfNamespaces(targets)
+                )
+
+            result = makeExpressionImportModuleFixed(
+                using_module_name=using_module_name,
+                module_name=module_name,
+                value_name=value_name,
+                extra_module_usages=extra_module_usages,
+                source_ref=self.source_ref,
+            )
+
+        return wrapExpressionWithSideEffects(
+            side_effects=self.getVisitableNodes(),
+            old_node=self,
+            new_node=result,
+        )
+
+    def _computeStringModuleNameImport(
+        self, imported_module_name, module_filename, trace_collection
+    ):
+        # pylint: disable=too-many-branches
+        if (
+            self.finding == "relative"
+            and self._isFromlistConstant()
+            and self._hasBuiltinGlobals()
+        ):
+            parent_module = self.getParentModule()
+
+            parent_package = parent_module.getFullName()
+            if not parent_module.isCompiledPythonPackage():
+                parent_package = parent_package.getPackageName()
+
+            level_value = abs(self._getLevelValue())
+            level_value -= 1
+
+            while level_value > 0:
+                parent_package = parent_package.getPackageName()
+                level_value -= 1
+
+            if parent_package is not None:
+                if imported_module_name != "":
+                    candidate_module_name = parent_package.getChildNamed(
+                        imported_module_name
+                    )
+                else:
+                    candidate_module_name = parent_package
+
+                if (
+                    candidate_module_name in hard_modules_non_stdlib
+                    or module_filename is None
+                    or isStandardLibraryPath(module_filename)
+                ):
+                    result = ExpressionImportModuleHard(
+                        using_module_name=self.getParentModule().getFullName(),
+                        module_name=candidate_module_name,
+                        value_name=self._getImportedValueName(candidate_module_name),
+                        extra_module_usages=self._getLoweredExtraModuleUsages(),
+                        source_ref=self.source_ref,
+                    )
+
+                    result = wrapExpressionWithSideEffects(
+                        side_effects=self.getVisitableNodes(),
+                        old_node=self,
+                        new_node=result,
+                    )
+
+                    return (
+                        result,
+                        "new_expression",
+                        "Lowered import %s module '%s' to hard import."
+                        % (
+                            (
+                                "hard import"
+                                if candidate_module_name in hard_modules_non_stdlib
+                                else "standard library"
+                            ),
+                            candidate_module_name.asString(),
+                        ),
+                    )
+
+        imported_module_name = resolveModuleName(imported_module_name)
+
+        if (
+            self.finding in ("absolute", "virtual")
+            and isHardModule(imported_module_name)
+            and self._isFromlistConstant()
+        ):
+            if (
+                imported_module_name in hard_modules_non_stdlib
+                or module_filename is None
+                or isStandardLibraryPath(module_filename)
+            ):
+                result = ExpressionImportModuleHard(
+                    using_module_name=self.getParentModule().getFullName(),
+                    module_name=imported_module_name,
+                    value_name=self._getImportedValueName(imported_module_name),
+                    extra_module_usages=self._getLoweredExtraModuleUsages(),
+                    source_ref=self.source_ref,
+                )
+
+                result = wrapExpressionWithSideEffects(
+                    side_effects=self.getVisitableNodes(),
+                    old_node=self,
+                    new_node=result,
+                )
+
+                return (
+                    result,
+                    "new_expression",
+                    "Lowered import %s module '%s' to hard import."
+                    % (
+                        (
+                            "hard import"
+                            if imported_module_name in hard_modules_non_stdlib
+                            else "standard library"
+                        ),
+                        imported_module_name.asString(),
+                    ),
+                )
+            elif shallWarnUnusualCode():
+                unusual_logger.warning(
+                    "%s: Standard library module '%s' used from outside path %r."
+                    % (
+                        self.source_ref.getAsString(),
+                        imported_module_name.asString(),
+                        module_filename,
+                    )
+                )
+
+        if (
+            self.finding == "absolute"
+            and self.module_kind == "built-in"
+            and self._isFromlistConstant()
+            and isBuiltinModuleName(imported_module_name)
+        ):
+            result = makeExpressionImportModuleBuiltin(
+                using_module_name=self.getParentModule().getFullName(),
+                module_name=imported_module_name,
+                value_name=self._getImportedValueName(imported_module_name),
+                extra_module_usages=self._getLoweredExtraModuleUsages(),
+                source_ref=self.source_ref,
+            )
+
+            result = wrapExpressionWithSideEffects(
+                side_effects=self.getVisitableNodes(),
+                old_node=self,
+                new_node=result,
+            )
+
+            return (
+                result,
+                "new_expression",
+                "Lowered import of built-in module '%s' to built-in import."
+                % imported_module_name.asString(),
+            )
+
+        if self.finding == "not-found":
+            if imported_module_name in hard_modules_limited:
+                result = makeRaiseImportErrorReplacementExpression(
+                    expression=self, module_name=imported_module_name
+                )
+
+                return (
+                    result,
+                    "new_raise",
+                    "Lowered import of missing standard library module '%s' to hard import."
+                    % imported_module_name.asString(),
+                )
+
+        elif self.used_modules and decideImportLoweringToFixed(self.found_module_name):
+            result = self._getLoweredFixedImport(trace_collection=trace_collection)
+
+            if result is not None:
+                return (
+                    result,
+                    "new_expression",
+                    "Lowered import of module '%s' to fixed import."
+                    % self.found_module_name.asString(),
+                )
+
+        return None
+
     def computeExpression(self, trace_collection):
-        # pylint: disable=too-many-branches,too-many-return-statements
         if self.follow_attempted:
             if self.finding == "not-found":
                 trace_collection.onExceptionRaiseExit(BaseException)
@@ -1212,8 +1817,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
 
             return self, None, None
 
-        if self.finding != "built-in":
-            trace_collection.onExceptionRaiseExit(BaseException)
+        trace_collection.onExceptionRaiseExit(BaseException)
 
         module_name = self.subnode_name
 
@@ -1223,147 +1827,16 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
             module_filename = self._attemptFollow(module_name=imported_module_name)
             self.follow_attempted = True
 
-            for module_usage_attempt in self.used_modules:
-                trace_collection.onModuleUsageAttempt(module_usage_attempt)
+            trace_collection.onModuleUsageAttempts(self.used_modules)
 
             if type(imported_module_name) in (str, unicode):
-                if self.finding == "relative" and self._isFromlistConstant():
-                    parent_module = self.getParentModule()
-
-                    parent_package = parent_module.getFullName()
-                    if not parent_module.isCompiledPythonPackage():
-                        parent_package = parent_package.getPackageName()
-
-                    level_value = abs(self._getLevelValue())
-                    level_value -= 1
-
-                    while level_value > 0:
-                        parent_package = parent_package.getPackageName()
-                        level_value -= 1
-
-                    if parent_package is not None:
-                        if imported_module_name != "":
-                            candidate_module_name = parent_package.getChildNamed(
-                                imported_module_name
-                            )
-                        else:
-                            candidate_module_name = parent_package
-
-                        if (
-                            candidate_module_name in hard_modules_non_stdlib
-                            or module_filename is None
-                            or isStandardLibraryPath(module_filename)
-                        ):
-                            result = ExpressionImportModuleHard(
-                                using_module_name=self.getParentModule().getFullName(),
-                                module_name=candidate_module_name,
-                                value_name=self._getImportedValueName(
-                                    candidate_module_name
-                                ),
-                                extra_module_usages=self._getLoweredExtraModuleUsages(),
-                                source_ref=self.source_ref,
-                            )
-
-                            return (
-                                result,
-                                "new_expression",
-                                "Lowered import %s module '%s' to hard import."
-                                % (
-                                    (
-                                        "hard import"
-                                        if candidate_module_name
-                                        in hard_modules_non_stdlib
-                                        else "standard library"
-                                    ),
-                                    candidate_module_name.asString(),
-                                ),
-                            )
-
-                imported_module_name = resolveModuleName(imported_module_name)
-
-                if (
-                    self.finding == "absolute"
-                    and isHardModule(imported_module_name)
-                    and self._isFromlistConstant()
-                ):
-                    if (
-                        imported_module_name in hard_modules_non_stdlib
-                        or module_filename is None
-                        or isStandardLibraryPath(module_filename)
-                    ):
-                        result = ExpressionImportModuleHard(
-                            using_module_name=self.getParentModule().getFullName(),
-                            module_name=imported_module_name,
-                            value_name=self._getImportedValueName(imported_module_name),
-                            extra_module_usages=self._getLoweredExtraModuleUsages(),
-                            source_ref=self.source_ref,
-                        )
-
-                        return (
-                            result,
-                            "new_expression",
-                            "Lowered import %s module '%s' to hard import."
-                            % (
-                                (
-                                    "hard import"
-                                    if imported_module_name in hard_modules_non_stdlib
-                                    else "standard library"
-                                ),
-                                imported_module_name.asString(),
-                            ),
-                        )
-                    elif shallWarnUnusualCode():
-                        unusual_logger.warning(
-                            "%s: Standard library module '%s' used from outside path %r."
-                            % (
-                                self.source_ref.getAsString(),
-                                imported_module_name.asString(),
-                                module_filename,
-                            )
-                        )
-
-                if self.finding == "built-in":
-                    result = makeExpressionImportModuleBuiltin(
-                        using_module_name=self.getParentModule().getFullName(),
-                        module_name=imported_module_name,
-                        value_name=self._getImportedValueName(imported_module_name),
-                        source_ref=self.source_ref,
-                    )
-
-                    # TODO: This ought to preserve side effects from arguments
-                    # for full compatibility with strange uses of __import__
-                    return (
-                        result,
-                        "new_expression",
-                        "Lowered import of built-in module '%s' to hard import."
-                        % imported_module_name.asString(),
-                    )
-
-                if self.finding == "not-found":
-                    if imported_module_name in hard_modules_limited:
-                        result = makeRaiseImportErrorReplacementExpression(
-                            expression=self, module_name=imported_module_name
-                        )
-
-                        return (
-                            result,
-                            "new_raise",
-                            "Lowered import of missing standard library module '%s' to hard import."
-                            % imported_module_name.asString(),
-                        )
-
-                elif self.used_modules and decideImportLoweringToFixed(
-                    self.found_module_name
-                ):
-                    result = self._getLoweredFixedImport()
-
-                    if result is not None:
-                        return (
-                            result,
-                            "new_expression",
-                            "Lowered import of module '%s' to fixed import."
-                            % self.found_module_name.asString(),
-                        )
+                lowered = self._computeStringModuleNameImport(
+                    imported_module_name=imported_module_name,
+                    module_filename=module_filename,
+                    trace_collection=trace_collection,
+                )
+                if lowered is not None:
+                    return lowered
             else:
                 # TODO: This doesn't preserve side effects.
                 (
@@ -1383,8 +1856,7 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
                 return new_node, change_tags, message
 
         # Doing this twice does no harm, as usage attempts are stored in a set.
-        for module_usage_attempt in self.used_modules:
-            trace_collection.onModuleUsageAttempt(module_usage_attempt)
+        trace_collection.onModuleUsageAttempts(self.used_modules)
 
         # TODO: May return a module or module variable reference of some sort in
         # the future with embedded modules.
@@ -1392,8 +1864,13 @@ class ExpressionBuiltinImport(ChildrenExpressionBuiltinImportMixin, ExpressionBa
 
     # TODO: Add computeExpressionImportName
 
-    def mayRaiseException(self, exception_type):
-        return self.finding != "built-in"
+    @staticmethod
+    def mayRaiseException(exception_type):
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class StatementImportStar(StatementImportStarBase):
@@ -1429,36 +1906,39 @@ class StatementImportStar(StatementImportStarBase):
         return True
 
     @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+    @staticmethod
     def getStatementNiceName():
         return "star import statement"
 
 
-class ExpressionImportName(ChildHavingModuleMixin, ExpressionBase):
+class ExpressionImportName(ChildrenExpressionImportNameMixin, ExpressionBase):
     kind = "EXPRESSION_IMPORT_NAME"
 
     named_children = ("module",)
 
-    __slots__ = ("import_name", "level")
+    __slots__ = ("import_name",)
 
-    def __init__(self, module, import_name, level, source_ref):
-        ChildHavingModuleMixin.__init__(self, module=module)
+    def __init__(self, module, import_name, source_ref):
+        ChildrenExpressionImportNameMixin.__init__(self, module=module)
 
         ExpressionBase.__init__(self, source_ref)
 
         self.import_name = import_name
-        self.level = level
 
-        assert level is not None
         assert module is not None
 
     def getImportName(self):
         return self.import_name
 
-    def getImportLevel(self):
-        return self.level
-
     def getDetails(self):
-        return {"import_name": self.import_name, "level": self.level}
+        return {"import_name": self.import_name}
+
+    @staticmethod
+    def isExpressionImportName():
+        return True
 
     def computeExpression(self, trace_collection):
         return self.subnode_module.computeExpressionImportName(
@@ -1468,8 +1948,50 @@ class ExpressionImportName(ChildHavingModuleMixin, ExpressionBase):
         )
 
     def mayRaiseException(self, exception_type):
-        return self.subnode_module.mayRaiseExceptionImportName(
+        return self.subnode_module.mayRaiseException(
+            exception_type
+        ) or self.subnode_module.mayRaiseExceptionImportName(
             exception_type=exception_type, import_name=self.import_name
+        )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_module.mayRaiseExceptionImportName(
+            exception_type=BaseException, import_name=self.import_name
+        )
+
+
+class ExpressionImportNameLazy(ExpressionImportName):
+    """Opt-in lazy top-level import name eligible for forward propagation."""
+
+    kind = "EXPRESSION_IMPORT_NAME_LAZY"
+
+    __slots__ = ()
+
+    @staticmethod
+    def isLazyImport():
+        return True
+
+    def computeExpressionImportName(self, import_node, import_name, trace_collection):
+        if not import_node.isLazyImport():
+            assert import_node.subnode_module is self, import_node
+            trace_collection.onExceptionRaiseExit(BaseException)
+            trace_collection.onControlFlowEscape(self)
+
+            return (
+                ExpressionImportNameLazy(
+                    module=self,
+                    import_name=import_name,
+                    source_ref=import_node.source_ref,
+                ),
+                "new_expression",
+                "Lowered import name '%s' of lazy import to lazy import." % import_name,
+            )
+
+        return ExpressionImportName.computeExpressionImportName(
+            self,
+            import_node=import_node,
+            import_name=import_name,
+            trace_collection=trace_collection,
         )
 
 
@@ -1497,7 +2019,7 @@ def makeExpressionImportModuleFixed(
 
 
 def makeExpressionImportModuleBuiltin(
-    using_module_name, module_name, value_name, source_ref
+    using_module_name, module_name, value_name, extra_module_usages, source_ref
 ):
     module_name = resolveModuleName(module_name)
     value_name = resolveModuleName(value_name)
@@ -1507,13 +2029,14 @@ def makeExpressionImportModuleBuiltin(
             using_module_name=using_module_name,
             module_name=module_name,
             value_name=value_name,
-            extra_module_usages=(),
+            extra_module_usages=extra_module_usages,
             source_ref=source_ref,
         )
     else:
         return ExpressionImportModuleBuiltin(
             module_name=module_name,
             value_name=value_name,
+            extra_module_usages=extra_module_usages,
             source_ref=source_ref,
         )
 

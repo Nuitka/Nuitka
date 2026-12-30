@@ -39,6 +39,7 @@ from .HardImportNodesGenerated import (
     ExpressionPkgutilGetDataCallBase,
     ExpressionPkgutilIterModulesCallBase,
 )
+from .ImportHardNodes import makeHardModuleUsageAttempts
 from .NodeBases import SideEffectsFromChildrenMixin
 from .NodeMakingHelpers import wrapExpressionWithSideEffects
 
@@ -407,6 +408,7 @@ class ExpressionImportlibResourcesFilesCallFixed(
     __slots__ = (
         "package_name",
         "module_usage_attempt",
+        "hard_module_usages",
     )
 
     def __init__(self, package_name, source_ref):
@@ -417,10 +419,14 @@ class ExpressionImportlibResourcesFilesCallFixed(
         self.module_usage_attempt = self.makeModuleUsageAttempt(
             package_name=self.package_name
         )
+        self.hard_module_usages = makeHardModuleUsageAttempts(
+            module_name=self.importlib_resources_name, source_ref=self.source_ref
+        )
 
     def finalize(self):
         del self.parent
         del self.module_usage_attempt
+        del self.hard_module_usages
 
     def getDetails(self):
         return {"package_name": self.package_name}
@@ -434,6 +440,7 @@ class ExpressionImportlibResourcesFilesCallFixed(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         trace_collection.onModuleUsageAttempt(self.module_usage_attempt)
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
         return self, None, None
 
@@ -447,6 +454,7 @@ class ExpressionImportlibResourcesBackportFilesCallFixed(
     __slots__ = (
         "package_name",
         "module_usage_attempt",
+        "hard_module_usages",
     )
 
     def __init__(self, package_name, source_ref):
@@ -457,10 +465,14 @@ class ExpressionImportlibResourcesBackportFilesCallFixed(
         self.module_usage_attempt = self.makeModuleUsageAttempt(
             package_name=self.package_name
         )
+        self.hard_module_usages = makeHardModuleUsageAttempts(
+            module_name=self.importlib_resources_name, source_ref=self.source_ref
+        )
 
     def finalize(self):
         del self.parent
         del self.module_usage_attempt
+        del self.hard_module_usages
 
     def getDetails(self):
         return {"package_name": self.package_name}
@@ -474,6 +486,7 @@ class ExpressionImportlibResourcesBackportFilesCallFixed(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         trace_collection.onModuleUsageAttempt(self.module_usage_attempt)
+        trace_collection.onModuleUsageAttempts(self.hard_module_usages)
 
         return self, None, None
 

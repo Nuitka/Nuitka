@@ -22,6 +22,7 @@ static PyLongObject *Nuitka_LongNew(Py_ssize_t size) {
 
     PyLongObject *result =
         (PyLongObject *)NuitkaObject_Malloc(offsetof(PyLongObject, long_value.ob_digit) + ndigits * sizeof(digit));
+    assert(result != NULL);
 
     _PyObject_Init((PyObject *)result, &PyLong_Type);
 
@@ -37,6 +38,7 @@ static PyLongObject *Nuitka_LongNew(Py_ssize_t size) {
     return result;
 #else
     PyLongObject *result = (PyLongObject *)NuitkaObject_Malloc(offsetof(PyLongObject, ob_digit) + size * sizeof(digit));
+    assert(result != NULL);
 
     Py_SET_SIZE((PyVarObject *)result, size);
     Py_SET_TYPE(result, &PyLong_Type);

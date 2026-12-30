@@ -6,9 +6,63 @@
 
 #ifdef __IDE_ONLY__
 #include "nuitka/cpython_api_compat.h"
+#include "nuitka/defines.h"
+#ifdef Py_GIL_DISABLED
+#include <pyatomic.h>
 #endif
+#endif
+
+NUITKA_MAY_BE_UNUSED static inline bool Nuitka_CheckObjectRefcnt(PyObject *value) {
+#ifdef Py_GIL_DISABLED
+    uint32_t local = _Py_atomic_load_uint32_relaxed(&value->ob_ref_local);
+
+    if (local == _Py_IMMORTAL_REFCNT_LOCAL) {
+        return true;
+    }
+
+    Py_ssize_t shared = _Py_atomic_load_ssize_relaxed(&value->ob_ref_shared);
+    Py_ssize_t shared_refcnt = Py_ARITHMETIC_RIGHT_SHIFT(Py_ssize_t, shared, _Py_REF_SHARED_SHIFT);
+
+    if (likely((Py_ssize_t)local + shared_refcnt > 0)) {
+        return true;
+    }
+
+    // Under free-threading, biased reference count merges zero ob_ref_local
+    // before updating ob_ref_shared with _Py_REF_MERGED, and two-field reads
+    // can tear across threads. Only merged counts, objects owned by the
+    // current thread, or shared deltas impossible for any 32-bit local count
+    // (such as freed memory fills) are definite failures.
+    if ((shared & _Py_REF_SHARED_FLAG_MASK) == _Py_REF_MERGED || _Py_IsOwnedByCurrentThread(value)) {
+        return false;
+    }
+
+#if PY_SSIZE_T_MAX > UINT32_MAX
+    if (shared_refcnt <= -(Py_ssize_t)UINT32_MAX) {
+        return false;
+    }
+#endif
+
+    return true;
+#else
+    return Py_REFCNT(value) > 0;
+#endif
+}
+
+#ifdef Py_GIL_DISABLED
+#define CHECK_OBJECT(value) (assert((value) != NULL), assert(Nuitka_CheckObjectRefcnt(_PyObject_CAST(value))))
+#define CHECK_OBJECT_X(value) (assert((value) == NULL || Nuitka_CheckObjectRefcnt(_PyObject_CAST(value))))
+#else
 #define CHECK_OBJECT(value) (assert((value) != NULL), assert(Py_REFCNT(value) > 0))
 #define CHECK_OBJECT_X(value) (assert((value) == NULL || Py_REFCNT(value) > 0))
+#endif
+
+// The free-threaded garbage collector can traverse objects whose refcount
+// reached zero after merging the owning thread's queued references.
+#ifdef Py_GIL_DISABLED
+#define CHECK_OBJECT_GC_TRAVERSE(value) (assert((value) != NULL), assert(Py_REFCNT(value) >= 0))
+#else
+#define CHECK_OBJECT_GC_TRAVERSE(value) CHECK_OBJECT(value)
+#endif
 
 #ifndef __NUITKA_NO_ASSERT__
 #define CHECK_OBJECTS(values, count)                                                                                   \

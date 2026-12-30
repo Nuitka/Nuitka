@@ -439,6 +439,19 @@ PyObject *MAKE_BASE_EXCEPTION_DERIVED_EMPTY(PyObject *exception_type) {
 
 #endif
 
+#if PYTHON_VERSION >= 0x300
+void Nuitka_SetSuperRuntimeErrorState(PyThreadState *tstate, struct Nuitka_ExceptionPreservationItem *exception_state,
+                                      PyObject *error_message) {
+    CHECK_OBJECT(error_message);
+
+    SET_EXCEPTION_PRESERVATION_STATE_FROM_TYPE0_VALUE0(tstate, exception_state, PyExc_RuntimeError, error_message);
+#if PYTHON_VERSION < 0x3c0
+    NORMALIZE_EXCEPTION_STATE(tstate, exception_state);
+#endif
+    CHAIN_EXCEPTION(tstate, exception_state->exception_value);
+}
+#endif
+
 void raiseReplacementRuntimeError(PyThreadState *tstate, struct Nuitka_ExceptionPreservationItem *exception_state,
                                   PyObject *exception_arg) {
 #if PYTHON_VERSION < 0x3c0

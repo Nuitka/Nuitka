@@ -96,6 +96,11 @@ else:
     intern = sys.intern
 
 if str is bytes:
+    unichr = unichr  # Python2 code, pylint: disable=undefined-variable
+else:
+    unichr = chr
+
+if str is bytes:
     to_byte = chr
     from_byte = ord
 else:
@@ -232,8 +237,11 @@ except AttributeError:
 try:
     process_time = time.process_time
 except AttributeError:
-    # Python2 didn't have it yet.
-    process_time = time.time
+    # Python 2 lacked time.process_time; time.clock is process CPU time on non-Windows.
+    if sys.platform != "win32":
+        process_time = time.clock  # pylint: disable=I0021,no-member
+    else:
+        process_time = time.time
 
 
 try:
@@ -247,6 +255,11 @@ try:
     import selectors  # pylint: disable=unused-import
 except ImportError:
     selectors = None
+
+try:
+    import fcntl  # pylint: disable=unused-import
+except ImportError:
+    fcntl = None
 
 # For PyLint to be happy.
 assert long

@@ -14,6 +14,31 @@ def f():
 
 print(f())
 
+
+match [1, 2]:
+    case {}:
+        print("wrong mapping")
+    case [*_]:
+        print("list sequence")
+
+match {1: 2}:
+    case [*_]:
+        print("wrong sequence")
+    case {}:
+        print("dict mapping")
+
+match (1, 2):
+    case {}:
+        print("wrong mapping")
+    case [*_]:
+        print("tuple sequence")
+
+match 1:
+    case [*_] | {}:
+        print("wrong type")
+    case _:
+        print("int neither")
+
 #     Python test originally created or extracted from other peoples work. The
 #     parts from me are licensed as below. It is at least Free Software where
 #     it's copied from other people. In these cases, that will normally be

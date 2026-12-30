@@ -97,7 +97,13 @@ def _getArchCcacheRunPrefixes(ccache_binary, arch_prefix):
     return ccache_run_prefix, compiler_run_prefix
 
 
-def _injectCcache(env, cc_path, cc_options, python_prefix, download_mode):
+def _injectCcache(
+    env,
+    cc_path,
+    cc_options,
+    python_prefix,
+    download_mode,
+):
     ccache_binary = os.getenv("NUITKA_CCACHE_BINARY")
 
     if ccache_binary is None:
@@ -137,6 +143,7 @@ def _injectCcache(env, cc_path, cc_options, python_prefix, download_mode):
                 message="Nuitka will make use of ccache to speed up repeated compilation.",
                 reject=None,
                 download_mode=download_mode,
+                allow_download_checksum_mismatch=env.allow_download_checksum_mismatch,
             )
 
     else:
@@ -214,7 +221,9 @@ def _getCompilerOptions(env):
 
 
 def enableCcache(env, source_dir, python_prefix):
-    inject_ccache = not env.disable_ccache and not env.zig_mode
+    assert not env.zig_mode
+
+    inject_ccache = not env.disable_ccache
 
     if inject_ccache:
         # The ccache needs absolute path, otherwise it will not work.
@@ -272,36 +281,33 @@ def enableCcache(env, source_dir, python_prefix):
             download_mode=env.download_mode,
         )
 
-    if env.zig_mode:
-        cc_path = getExecutablePath(env.the_compiler, env=env)
 
-        env["CC"] = '"%s" "%s"' % (
-            cc_path,
-            "cc",
-        )
-        env["CXX"] = '"%s" "%s"' % (
-            cc_path,
-            "c++",
-        )
+def enableZigCache(env):
+    cc_path = getExecutablePath(env.the_compiler, env=env)
 
-        if "CCACHE_DIR" not in os.environ:
-            zig_cache_dir = getCacheDir("zig", create=True)
+    env["CC"] = '"%s" "%s"' % (
+        cc_path,
+        "cc",
+    )
+    env["CXX"] = '"%s" "%s"' % (
+        cc_path,
+        "c++",
+    )
 
-            if not os.getenv("ZIG_LOCAL_CACHE_DIR"):
-                zig_cache_dir = getExternalUsePath(zig_cache_dir)
-                setEnvironmentVariable(
-                    env,
-                    "ZIG_LOCAL_CACHE_DIR",
-                    getNormalizedPathJoin(zig_cache_dir, "local"),
-                )
+    zig_cache_dir = None
 
-            if not os.getenv("ZIG_GLOBAL_CACHE_DIR"):
-                zig_cache_dir = getExternalUsePath(zig_cache_dir)
-                setEnvironmentVariable(
-                    env,
-                    "ZIG_GLOBAL_CACHE_DIR",
-                    getNormalizedPathJoin(zig_cache_dir, "global"),
-                )
+    if not os.getenv("ZIG_LOCAL_CACHE_DIR"):
+        zig_cache_dir = getExternalUsePath(getCacheDir("zig", create=True))
+        zig_local_cache_dir = getNormalizedPathJoin(zig_cache_dir, "local")
+        setEnvironmentVariable(env, "ZIG_LOCAL_CACHE_DIR", zig_local_cache_dir)
+        env["ZIG_LOCAL_CACHE_DIR"] = zig_local_cache_dir
+
+    if not os.getenv("ZIG_GLOBAL_CACHE_DIR"):
+        if zig_cache_dir is None:
+            zig_cache_dir = getExternalUsePath(getCacheDir("zig", create=True))
+        zig_global_cache_dir = getNormalizedPathJoin(zig_cache_dir, "global")
+        setEnvironmentVariable(env, "ZIG_GLOBAL_CACHE_DIR", zig_global_cache_dir)
+        env["ZIG_GLOBAL_CACHE_DIR"] = zig_global_cache_dir
 
 
 def enableClcache(env, source_dir):
@@ -309,8 +315,6 @@ def enableClcache(env, source_dir):
     if sys.version_info < (3, 5):
         return
 
-    # spell-checker: ignore atomicwrites
-    importFromInlineCopy("atomicwrites", must_exist=True)
     importFromInlineCopy("clcache", must_exist=True)
 
     # Avoid importing this in threads, triggers CPython 3.9 importing bugs at least,

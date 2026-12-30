@@ -113,8 +113,8 @@ def getModifiedPaths():
     result = set()
 
     for command in (
-        ["git", "diff", "--name-only"],
-        ["git", "diff", "--cached", "--name-only"],
+        ["git", "diff", "--ignore-submodules=all", "--name-only"],
+        ["git", "diff", "--ignore-submodules=all", "--cached", "--name-only"],
     ):
         result.update(_getGitCommandOutput(command).splitlines())
 
@@ -186,9 +186,12 @@ def _getChangedPathsForRef(git_ref):
 
 
 def getNotPushedPaths():
-    """Get a list of modified paths that have not been pushed to upstream."""
+    """Get a list of modified or unpushed paths in the repository."""
+    result = set()
+
     try:
-        return _getChangedPathsForRef("@{upstream}")
+        result.update(getModifiedPaths())
+        result.update(_getChangedPathsForRef("@{upstream}"))
     except NuitkaCalledProcessError:
         # Local branches without an upstream, e.g. branches that were never
         # pushed, are compared against the default branch instead, starting
@@ -196,14 +199,14 @@ def getNotPushedPaths():
         default_branch_name = getDefaultBranchName()
 
         if default_branch_name is None:
-            return ()
+            return tuple(sorted(result))
 
         try:
             merge_base = _getGitCommandOutput(
                 ["git", "merge-base", "HEAD", default_branch_name]
             )
         except NuitkaCalledProcessError:
-            return ()
+            return tuple(sorted(result))
 
         branch_name = getCurrentBranchName()
 
@@ -218,7 +221,9 @@ def getNotPushedPaths():
                 % default_branch_name
             )
 
-        return _getChangedPathsForRef(merge_base.strip())
+        result.update(_getChangedPathsForRef(merge_base.strip()))
+
+    return tuple(sorted(result))
 
 
 def getFileHashContent(object_hash):
@@ -348,9 +353,9 @@ def addGitArguments(parser, verb="Analyze"):
         dest="un_pushed",
         default=False,
         help="""\
-%s the changed files in git not yet pushed, or for branches without an
-upstream, the changed files compared to the default branch.
-Default is %%default.""" % verb,
+%s the changed files in git not yet pushed, including modified files that are
+not committed, or for branches without an upstream, the changed files compared
+to the default branch. Default is %%default.""" % verb,
     )
 
 
@@ -364,7 +369,7 @@ def getGitPaths(options, positional_args, default_positional_args):
         goHome()
 
         result = OrderedSet()
-        if options.diff:
+        if options.diff and not options.un_pushed:
             result.update(getModifiedPaths())
 
         if options.un_pushed:

@@ -25,7 +25,6 @@ __package__ = "nuitka.build"  # pylint: disable=redefined-builtin
 # isort:start
 
 from nuitka.Tracing import scons_logger
-from nuitka.utils.FileOperations import getExternalUsePath
 
 from .SconsCompilerSettings import (
     createNuitkaSconsEnvironment,
@@ -33,19 +32,11 @@ from .SconsCompilerSettings import (
     setupCCompiler,
 )
 from .SconsControl import executeSconsBuild
-from .SconsPythonBuild import (
-    addPythonHaclLib,
-    addWin32PythonLib,
-    applyPythonBuildSettings,
-)
+from .SconsPythonBuild import applyPythonBuildSettings
 from .SconsSourceIndex import getSourceFilenamesFromIndex
-from .SconsUtils import (
-    getArgumentList,
-    getArgumentRequired,
-    makeResultPathFileSystemEncodable,
-)
+from .SconsUtils import getArgumentRequired, makeResultPathFileSystemEncodable
 
-# spell-checker: ignore cppdefines,cpppath
+# spell-checker: ignore cpppath
 
 env = createNuitkaSconsEnvironment()
 env.low_memory = False
@@ -54,11 +45,14 @@ env.debugger_mode = False
 env.unstripped_mode = False
 env.console_mode = "force"
 env.resource_mode = "absent"
+env.module_mode = False
+env.dll_mode = False
+env.exe_mode = True
+env.standalone_mode = False
+env.onefile_mode = False
+env.onefile_dll_mode = False
 
 result_exe = getArgumentRequired("result_exe")
-
-python_version_str = getArgumentRequired("python_version")
-python_version = tuple(int(d) for d in python_version_str.split("."))
 
 reportCCompiler(env, "Backend", scons_logger.info)
 
@@ -69,43 +63,7 @@ setupCCompiler(
     onefile_compile=False,
 )
 
-python_prefix = getArgumentRequired("python_prefix")
-python_prefix_external = getExternalUsePath(python_prefix)
-
-link_module_libs = getArgumentList("link_module_libs", "")
-
-if env.target_os != "WASI" and not env.msvc_mode:
-    env.Append(LIBS=["m"])
-
-if env.python_debug:
-    env.Append(CPPDEFINES=["Py_DEBUG"])
-
-if env.static_libpython:
-    env.Append(CPPDEFINES=["Py_NO_ENABLE_SHARED"])
-
-# To support self-built Python on Windows, need to also add the "PC" directory,
-# that a normal install won't have.
-if os.name == "nt":
-    python_header_path = os.path.join(python_prefix_external, "PC")
-
-    if os.path.exists(python_header_path):
-        env.Append(CPPPATH=[python_header_path])
-
-if env.monolithpy:
-    env.Append(CPPDEFINES=["_MONOLITHPY"])
-
-if env.static_libpython:
-    env.Append(CPPDEFINES=["_NUITKA_STATIC_LIBPYTHON"])
-
-applyPythonBuildSettings(env)
-
-link_module_libs = addPythonHaclLib(env, link_module_libs=link_module_libs)
-
-# TODO: Make backend libpython handling reusable.
-if env.gcc_mode and env.static_libpython:
-    env.Append(LIBS=[env.File(env.static_libpython)])
-elif os.name == "nt":
-    addWin32PythonLib(env)
+applyPythonBuildSettings(env, link_dynamic_libpython=False)
 
 nuitka_include = os.path.join(env.nuitka_src, "include")
 

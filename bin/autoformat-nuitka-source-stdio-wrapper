@@ -1,16 +1,8 @@
 #!/bin/sh
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
-# Zed project settings cannot select a different formatter command per OS, so
-# this wrapper is invoked through Git's POSIX shell on all platforms.
-case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*)
-        exec cmd.exe //c "$(cygpath -w "$(pwd)/bin/autoformat-nuitka-source-stdio.cmd")" "$@"
-        ;;
-    *)
-        exec bin/autoformat-nuitka-source-stdio "$@"
-        ;;
-esac
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+exec sh "$script_dir/nuitka-tool-wrapper" bin/autoformat-nuitka-source-stdio "$@"
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and
 #     integrates with CPython, but also works on its own.

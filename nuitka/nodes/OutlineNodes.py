@@ -9,6 +9,7 @@ own anything by themselves. It's just a way of having try/finally for the
 expressions, or multiple returns, without running in a too different context.
 """
 
+from nuitka.__past__ import basestring
 from nuitka.ModuleRegistry import addUsedModule
 from nuitka.tree.Extractions import (
     getClonedProvider,
@@ -16,7 +17,7 @@ from nuitka.tree.Extractions import (
     withClonedProvider,
 )
 
-from .ChildrenHavingMixins import ChildHavingBodyOptionalMixin
+from .ChildrenHavingMixins import ChildrenExpressionOutlineBodyMixin
 from .ConstantRefNodes import makeConstantRefNode
 from .ExceptionNodes import ExpressionRaiseException
 from .ExpressionBases import ExpressionBase
@@ -207,7 +208,7 @@ class ExpressionOutlineMixin(object):
 
 
 class ExpressionOutlineBody(
-    ExpressionOutlineMixin, ChildHavingBodyOptionalMixin, ExpressionBase
+    ExpressionOutlineMixin, ChildrenExpressionOutlineBodyMixin, ExpressionBase
 ):
     """Outlined expression code.
 
@@ -228,7 +229,7 @@ class ExpressionOutlineBody(
     def __init__(self, provider, name, source_ref, body=None):
         assert name != ""
 
-        ChildHavingBodyOptionalMixin.__init__(self, body=body)
+        ChildrenExpressionOutlineBodyMixin.__init__(self, body=body)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -385,6 +386,9 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
         for taken_variable in self.taken:
             result.taken.add(variable_translations.get(taken_variable, taken_variable))
 
+        for variable in result.taken:
+            variable.addVariableUser(result)
+
         updateVariableUsage(
             provider=result,
             old_locals_scope=self.locals_scope,
@@ -431,13 +435,16 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
                 trace_collection.initVariableLate(variable)
                 need_removal.add(variable)
 
-        trace_collection.addOutlineFunction(self)
-
-        return self._computeOutlineBody(
+        result = self._computeOutlineBody(
             trace_collection=trace_collection,
             need_removal=need_removal,
             outline_description="Outline function",
         )
+
+        if result[0] is self:
+            trace_collection.addOutlineFunction(self)
+
+        return result
 
     def collectVariableAccesses(self, emit_variable):
         local_variable_values = self.getLocalsScope().local_variables.values()
@@ -473,21 +480,94 @@ class ExpressionOutlineFunctionBase(ExpressionOutlineMixin, ExpressionFunctionBo
 class ExpressionOutlineFunction(ExpressionOutlineFunctionBase):
     kind = "EXPRESSION_OUTLINE_FUNCTION"
 
-    __slots__ = ("locals_scope",)
+    __slots__ = ("locals_scope", "type_param_mangling", "type_params_owner_name")
 
-    def __init__(self, provider, name, source_ref, body=None):
+    def __init__(
+        self,
+        provider,
+        name,
+        source_ref,
+        body=None,
+        flags=None,
+        type_param_mangling=None,
+        type_params_owner_name=None,
+    ):
         ExpressionOutlineFunctionBase.__init__(
             self,
             provider=provider,
             name=name,
             code_prefix="outline",
             body=body,
+            flags=flags,
             source_ref=source_ref,
         )
 
         self.locals_scope = getLocalsDictHandle(
             "locals_%s" % self.getCodeName(), "python_function", self
         )
+
+        self.type_param_mangling = type_param_mangling
+        self.type_params_owner_name = type_params_owner_name
+
+    def getTypeParamMangling(self):
+        return self.type_param_mangling
+
+    def getTypeParamsOwnerName(self):
+        return self.type_params_owner_name
+
+    def getDetails(self):
+        result = ExpressionOutlineFunctionBase.getDetails(self)
+
+        if self.flags is not None:
+            result["flags"] = frozenset(self.flags)
+
+        if self.type_param_mangling is not None:
+            result["type_param_mangling"] = self.type_param_mangling
+
+        if self.type_params_owner_name is not None:
+            result["type_params_owner_name"] = self.type_params_owner_name
+
+        return result
+
+    def getDetailsForDisplay(self):
+        result = ExpressionOutlineFunctionBase.getDetailsForDisplay(self)
+
+        if self.flags:
+            result["flags"] = ",".join(sorted(self.flags))
+
+        if self.type_param_mangling is not None:
+            class_name, type_param_names = self.type_param_mangling
+            result["type_param_mangling"] = "%s:%s" % (
+                class_name,
+                ",".join(sorted(type_param_names)),
+            )
+
+        if self.type_params_owner_name is not None:
+            result["type_params_owner_name"] = self.type_params_owner_name
+
+        return result
+
+    @classmethod
+    def fromXML(cls, provider, source_ref, **args):
+        if "flags" in args and isinstance(args["flags"], basestring):
+            args["flags"] = (
+                frozenset(args["flags"].split(",")) if args["flags"] else None
+            )
+
+        if "type_param_mangling" in args and isinstance(
+            args["type_param_mangling"], basestring
+        ):
+            class_name, type_param_names = args["type_param_mangling"].split(":", 1)
+            args["type_param_mangling"] = (
+                class_name,
+                (
+                    frozenset(type_param_names.split(","))
+                    if type_param_names
+                    else frozenset()
+                ),
+            )
+
+        return cls(provider=provider, source_ref=source_ref, **args)
 
     def getChildQualname(self, function_name):
         return self.provider.getChildQualname(function_name)

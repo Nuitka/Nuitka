@@ -13,11 +13,16 @@ import os
 import re
 import sys
 
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    shallAllowDownloadChecksumMismatch,
+)
+from nuitka.plugins.Hooks import getContainerNamesAvailable
 from nuitka.tools.release.Release import (
     getBranchName,
     getBranchRemoteIdentifier,
 )
-from nuitka.Tracing import containers_logger
+from nuitka.Tracing import containers_logger, isTerminalStream
 from nuitka.utils.Download import getCachedDownloadedMinGW64, getDownloadMode
 from nuitka.utils.Execution import (
     callProcess,
@@ -30,6 +35,8 @@ from nuitka.utils.FileOperations import (
     copyFile,
     copyTree,
     getFileContents,
+    getFileList,
+    getFilenameNextTo,
     getUserInputNormalizedPath,
     makePath,
     putTextFileContents,
@@ -45,6 +52,26 @@ def isPodman(podman_path):
 
 def isTermuxContainer(container_name):
     return "termux" in container_name.lower()
+
+
+def isPyPAContainer(container_name):
+    name_lower = container_name.lower()
+    return "manylinux" in name_lower or "musllinux" in name_lower
+
+
+def checkContainerPythonVersion(container_name, container_python_version):
+    if container_python_version is None:
+        return
+
+    if isPyPAContainer(container_name):
+        if not re.match(r"^\d+\.\d+(?:\.\d+|t)?$", container_python_version):
+            return containers_logger.sysexit(
+                "Error, '--container-python-version' for PyPA containers must be like '3.14', '3.14t', or '3.14.4'."
+            )
+    elif not re.match(r"^\d+\.\d+\.\d+$", container_python_version):
+        return containers_logger.sysexit(
+            "Error, '--container-python-version' must be a full version like '3.12.3'."
+        )
 
 
 def _copyContainerReferences(container_content, repo_root, build_context_dir):
@@ -72,6 +99,18 @@ def getContainerPython(container_name, container_python_version):
         return "python"
 
     if container_python_version is not None:
+        if isPyPAContainer(container_name):
+            free_threaded = container_python_version.endswith("t")
+            version_str = (
+                container_python_version[:-1]
+                if free_threaded
+                else container_python_version
+            )
+            parts = version_str.split(".")
+            cp_tag = "cp%s%s" % (parts[0], parts[1])
+            abi_tag = cp_tag + ("t" if free_threaded else "")
+            return "/opt/python/%s-%s/bin/python" % (cp_tag, abi_tag)
+
         python_binary = (
             "python2" if container_python_version.startswith("2.") else "python3"
         )
@@ -349,12 +388,10 @@ def updateContainer(
 ):
     containers_logger.info("Updating container '%s'..." % container_tag_name)
 
-    if container_python_version is not None and not re.match(
-        r"^\d+\.\d+\.\d+$", container_python_version
-    ):
-        return containers_logger.sysexit(
-            "Error, '--container-python-version' must be a full version like '3.12.3'."
-        )
+    checkContainerPythonVersion(
+        container_name=container_tag_name,
+        container_python_version=container_python_version,
+    )
 
     container_content = getFileContents(container_file_path)
 
@@ -391,11 +428,10 @@ def getCppPath():
 
     # Windows extra ball, attempt the downloaded one.
     if isWin32Windows() and cpp_path is None:
-        from nuitka.options.Options import assumeYesForDownloads
-
         mingw64_gcc_path = getCachedDownloadedMinGW64(
             target_arch=getArchitecture(),
             download_mode=getDownloadMode(assumeYesForDownloads()),
+            allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
             experimental=False,
         )
 
@@ -514,8 +550,28 @@ def renderContainerTemplate(
         putTextFileContents(container_file_path, output, encoding="utf8")
 
 
+def getAvailableContainerNames():
+    """Get the names of built-in containers and those offered by active plugins."""
+
+    result = set()
+    container_directory = getFilenameNextTo(path=__file__, filename="containers")
+    suffixes = (".containerfile", ".containerfile.in", ".containerfile.j2")
+
+    for filename in getFileList(container_directory, only_suffixes=suffixes):
+        basename = os.path.basename(filename)
+        for suffix in suffixes:
+            if basename.endswith(suffix):
+                result.add(basename[: -len(suffix)])
+                break
+
+    result.update(getContainerNamesAvailable())
+    return sorted(result)
+
+
 def _getContainerFilePath(container_name, plugin_container_files):
-    default_container_directory = os.path.join(os.path.dirname(__file__), "containers")
+    default_container_directory = getFilenameNextTo(
+        path=__file__, filename="containers"
+    )
 
     (
         container_name,
@@ -543,6 +599,32 @@ def _getContainerFilePath(container_name, plugin_container_files):
         )
 
     return container_name, container_file_path
+
+
+def _getContainerPythonPathSetup(container_name, container_python_version):
+    if not isPyPAContainer(container_name) or container_python_version is not None:
+        return ""
+
+    preferred = "cp%d%d" % sys.version_info[:2]
+
+    return (
+        'preferred="/opt/python/%s-%s/bin"; '
+        'if [ -x "$preferred/python3" ]; then '
+        'export PATH="$preferred:$PATH"; '
+        "else "
+        'best_version=0; best_dir=""; '
+        "for python in /opt/python/cp*-cp*/bin/python3; do "
+        '[ -x "$python" ] || continue; '
+        "tag=${python#/opt/python/cp}; tag=${tag%%%%-*}; "
+        "abi=${python#*-cp}; abi=${abi%%%%/*}; "
+        '[ "$tag" = "$abi" ] || continue; '
+        'if [ "$tag" -gt "$best_version" ]; then '
+        'best_version="$tag"; best_dir="${python%%/*}"; '
+        "fi; done; "
+        'if [ -z "$best_dir" ]; then '
+        'echo "No supported Python found in container." >&2; exit 1; fi; '
+        'export PATH="$best_dir:$PATH"; fi; '
+    ) % (preferred, preferred)
 
 
 def _makePodmanRunCommand(
@@ -602,7 +684,7 @@ def _makePodmanRunCommand(
         )
 
     # Interactive if possible only.
-    if sys.stdout.isatty():
+    if isTerminalStream(sys.stdout):
         run_command.append("-it")
 
     run_command += [
@@ -668,7 +750,11 @@ def runContainer(
 
     branch_tag = getBranchRemoteIdentifier() + "-" + getBranchName()
 
-    if container_python_version is None:
+    build_python_version = (
+        None if isPyPAContainer(container_name) else container_python_version
+    )
+
+    if build_python_version is None:
         container_tag_name = "nuitka-build-%s-%s:latest" % (
             container_name.lower(),
             branch_tag,
@@ -676,7 +762,7 @@ def runContainer(
     else:
         container_tag_name = "nuitka-build-%s-python%s-%s:latest" % (
             container_name.lower(),
-            container_python_version,
+            build_python_version,
             branch_tag,
         )
 
@@ -688,13 +774,17 @@ def runContainer(
             container_tag_name=container_tag_name,
             container_file_path=container_file_path,
             quiet=quiet,
-            container_python_version=container_python_version,
+            container_python_version=build_python_version,
         )
+
+    python_path_setup = _getContainerPythonPathSetup(
+        container_name, container_python_version
+    )
 
     run_command = _makePodmanRunCommand(
         podman_path=podman_path,
         container_tag_name=container_tag_name,
-        command=command,
+        command=python_path_setup + command,
         shared_paths=shared_paths,
         network=network,
         isolated=isolated,
@@ -704,7 +794,7 @@ def runContainer(
     logged_run_command = _makePodmanRunCommand(
         podman_path=podman_path,
         container_tag_name=container_tag_name,
-        command=logged_command,
+        command=python_path_setup + logged_command,
         shared_paths=shared_paths,
         network=network,
         isolated=isolated,

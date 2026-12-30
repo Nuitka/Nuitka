@@ -65,7 +65,7 @@ class NuitkaPluginGlfw(NuitkaPluginBase):
             ):
                 plugin_name_part = ModuleName(plugin_name_part).getPackageName()
 
-                if os_part == "nt":
+                if os_part in ("nt", "angle"):
                     if isWin32Windows():
                         yield plugin_name_part
                 elif os_part.startswith("linux"):

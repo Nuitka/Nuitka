@@ -33,9 +33,7 @@ from nuitka.utils.Importing import (
 from nuitka.utils.ModuleNames import ModuleName
 from nuitka.Variables import makeModuleVariable, updateVariablesFromCollection
 
-from .ChildrenHavingMixins import (
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin,
-)
+from .ChildrenHavingMixins import ChildrenCompiledPythonModuleMixin
 from .FutureSpecs import fromFlags
 from .IndicatorMixins import EntryPointMixin, MarkNeedsAnnotationsMixin
 from .LocalsDictNodes import LocalsScopePropagationVisitor
@@ -227,7 +225,7 @@ class PythonModuleBase(NodeBase):
 
 
 class CompiledPythonModule(
-    ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin,
+    ChildrenCompiledPythonModuleMixin,
     ClosureGiverNodeMixin,
     MarkNeedsAnnotationsMixin,
     EntryPointMixin,
@@ -254,7 +252,6 @@ class CompiledPythonModule(
         "mode",
         "variables",
         "active_functions",
-        "python_source_only_functions",
         "visited_functions",
         "cross_used_functions",
         "used_modules",
@@ -280,7 +277,7 @@ class CompiledPythonModule(
             code_prefix="module",
         )
 
-        ModuleChildrenHavingBodyOptionalStatementsOrNoneFunctionsTupleMixin.__init__(
+        ChildrenCompiledPythonModuleMixin.__init__(
             self,
             body=None,
             functions=(),
@@ -303,7 +300,6 @@ class CompiledPythonModule(
         self.variables = {}
 
         self.active_functions = OrderedSet()
-        self.python_source_only_functions = set()
         self.visited_functions = set()
         self.cross_used_functions = OrderedSet()
         self.used_modules = OrderedSet()
@@ -490,7 +486,6 @@ class CompiledPythonModule(
     def startTraversal(self):
         self.used_modules = None
         self.active_functions = OrderedSet()
-        self.python_source_only_functions = set()
 
     def restartTraversal(self):
         self.visited_functions = set()
@@ -512,7 +507,7 @@ class CompiledPythonModule(
 
         return self.trace_collection.getUsedDistributions()
 
-    def addUsedFunction(self, function_body, only_used_by_python_source):
+    def addUsedFunction(self, function_body):
         assert function_body in self.subnode_functions, function_body
 
         assert (
@@ -525,21 +520,10 @@ class CompiledPythonModule(
 
         self.active_functions.add(function_body)
 
-        if only_used_by_python_source:
-            self.python_source_only_functions.add(function_body)
-        else:
-            self.python_source_only_functions.discard(function_body)
-
         result = function_body not in self.visited_functions
         self.visited_functions.add(function_body)
 
         return result
-
-    def isPythonSourceOnlyFunction(self, function_body):
-        return function_body in self.python_source_only_functions
-
-    def clearPythonSourceOnlyFunctions(self):
-        self.python_source_only_functions = set()
 
     def getUsedFunctions(self):
         return self.active_functions
@@ -651,6 +635,11 @@ class CompiledPythonModule(
                 for outline_body in outline_bodies:
                     markAsComplete(outline_body, body.trace_collection)
 
+                    if not scopes_were_incomplete:
+                        outline_body.optimizeUnusedClosureVariables(
+                            body.trace_collection
+                        )
+
             body.optimizeUnusedTempVariables()
 
         markEntryPointAsComplete(self)
@@ -666,7 +655,9 @@ class CompiledPythonModule(
             # Only remove closure variables when module variables were already
             # complete during this pass, otherwise usages may not be visible yet.
             if not scopes_were_incomplete:
-                function_body.optimizeUnusedClosureVariables()
+                function_body.optimizeUnusedClosureVariables(
+                    function_body.trace_collection
+                )
 
             function_body.optimizeVariableReleases()
 
@@ -766,6 +757,8 @@ class CompiledPythonModule(
                 return ""
             else:
                 return None
+        elif python_version >= 0x300:
+            return ""
         else:
             return None
 

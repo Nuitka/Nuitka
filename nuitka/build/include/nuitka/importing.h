@@ -40,8 +40,7 @@ extern PyObject *IMPORT_MODULE_FIXED(PyThreadState *tstate, PyObject *module_nam
 extern bool IMPORT_FIXED_MODULE_FROMLIST_ELEMENT(PyThreadState *tstate, PyObject *module, PyObject *import_name,
                                                  PyObject *module_name);
 
-// Import an embedded module directly. Returns a borrowed reference, the module
-// is kept alive through its "sys.modules" entry and its load state.
+// Import an embedded module directly. Returns a new reference, or NULL on error.
 extern PyObject *IMPORT_EMBEDDED_MODULE(PyThreadState *tstate, char const *name, bool internal);
 
 // Replacement for "pkgutil.iter_modules" that enumerates compiled packages
@@ -53,10 +52,13 @@ extern PyObject *EXECUTE_EMBEDDED_MODULE(PyThreadState *tstate, PyObject *module
 
 extern PyObject *IMPORT_NAME_FROM_MODULE(PyThreadState *tstate, PyObject *module, PyObject *import_name);
 
-// Import a name from a module, importing a submodule if necessary.
-#if PYTHON_VERSION >= 0x350
-extern PyObject *IMPORT_NAME_OR_MODULE(PyThreadState *tstate, PyObject *module, PyObject *globals,
-                                       PyObject *import_name, PyObject *level);
+extern void RAISE_IMPORT_ERROR(PyThreadState *tstate, PyObject *message);
+extern void RAISE_IMPORT_ERROR_STR(PyThreadState *tstate, char const *message);
+extern void RAISE_IMPORT_ERROR_FORMAT(PyThreadState *tstate, char const *format, ...);
+
+#if PYTHON_VERSION >= 0x330
+extern void RAISE_IMPORT_ERROR_SUBCLASS(PyThreadState *tstate, PyObject *exception_type, PyObject *message,
+                                        PyObject *name, PyObject *path, PyObject *name_from);
 #endif
 
 #if PYTHON_VERSION >= 0x300
@@ -150,7 +152,7 @@ NUITKA_MAY_BE_UNUSED static PyObject *Nuitka_GetFilenameObject(PyThreadState *ts
 
     if (unlikely(filename == NULL)) {
         CLEAR_ERROR_OCCURRED(tstate);
-        filename = PyUnicode_FromString("unknown location");
+        filename = Nuitka_String_FromString("unknown location");
     }
 
     return filename;

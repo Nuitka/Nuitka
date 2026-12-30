@@ -20,6 +20,7 @@ class GlobalState(object):
         "is_debug",
         "is_non_debug",
         "is_full_compat",
+        "has_guaranteed_runtime_gil",
         "report_missing_code_helpers",
         "report_missing_trust",
         "is_verbose",
@@ -31,6 +32,7 @@ class GlobalState(object):
         self.is_debug = None
         self.is_non_debug = None
         self.is_full_compat = None
+        self.has_guaranteed_runtime_gil = None
         self.report_missing_code_helpers = None
         self.report_missing_trust = None
         self.is_verbose = None

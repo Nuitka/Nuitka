@@ -210,6 +210,12 @@ These rules should generally be adhered when working on Nuitka code.
 It's not library code and it's optimized for readability, and avoids all
 performance optimization for itself.
 
+The authoritative, up-to-date coding rules are maintained in
+``.agents/references/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/references/coding-standards.md),
+which is the single source of truth for naming, docstring, and comment
+rules. Where this manual summarizes them, that file prevails.
+
 Tool to format
 ==============
 
@@ -373,59 +379,12 @@ easier write syntax.
 Comments and Docstrings
 =======================
 
-Comments must only state non-code reasons ("why") that cannot be
-expressed through clear identifiers, helper functions, or assertions:
-
--  External CPython version, bytecode, AST, or C-API quirks,
-   OS/compiler/linker/tool bugs, third-party package runtime hazards,
-   licensing constraints, or deliberate counter-intuitive trade-offs
-   (for example, an intentional reference leak on shutdown or why a
-   result cannot be cached).
-
--  Never write comments that merely narrate what the surrounding code
-   does ("what" or "how"), and never write comments speculating about or
-   restating conditions that *other* Nuitka code (callers, earlier
-   passes, other compilation modes, or callees) might or might not have.
-   Prose assumptions about remote code silently rot when that code
-   changes. When a precondition from another pass or caller must hold
-   locally, enforce it with an executable ``assert`` instead of a
-   comment.
-
--  Do not leave leftover ``# print(...)`` calls or pure ``#if 0`` debug
-   print blocks in the tree; ``git`` preserves history. However, keep
-   disabled or work-in-progress blocks (such as ``#if ... && 0``, ``#if
-   0`` draft helpers, or commented-out ``assert`` checks) that carry a
-   ``TODO`` or document unfinished optimization/check work, and write
-   new ``TODO`` comments only when specific and actionable.
-
--  Never delete or reword comments in C runtime files
-   (``nuitka/build/static_src/*.c``) or code templates
-   (``nuitka/code_generation/templates/*.py``) that serve as string
-   replacement hooks for commercial plugins (via ``injectCodeAtMarker``
-   or ``.replace(...)``, including ``// NUITKA_...`` markers and stage
-   marker comments in ``OnefileBootstrap.c``).
-
--  In Jinja2 templates (``*.c.j2``, ``*.py.j2``), always use Jinja ``{#
-   ... #}`` comments for template notes and ``TODO`` items rather than
-   target-language comments that get stamped out across generated files.
-
--  Whenever modifying a function, class, or template (or copying an
-   existing node, helper, or plugin), re-read all comments and
-   docstrings in the touched scope and update or remove any stale or
-   copy-pasted text in the same change.
-
-Docstrings use Google/Nuitka style with single quotes ``'...'`` around
-identifiers. Because ``PyLint`` runs with ``--no-docstring-rgx=.*``,
-docstrings (and ``Args:``/``Returns:`` sections) are optional on local
-functions, classes, and node methods whose names and parameters already
-make their behavior clear. For internal API helpers (including C runtime
-helpers in ``nuitka/build/include/``), keep a brief doc comment or
-docstring stating the purpose, any equivalent CPython API, and contract
-differences (reference ownership, error clearing, return values) rather
-than removing it outright. Reserve full docstrings for non-obvious
-contracts (ownership, mutability, tri-state return values, tuple shapes)
-and public plugin or option surfaces (``PluginBase.py``,
-``Options.py``).
+Comment and docstring rules are defined in one place only: the "Comments
+(Python, C, and Templates)" section of
+``.agents/references/coding-standards.md`` in the repository
+(https://github.com/Nuitka/Nuitka/blob/develop/.agents/references/coding-standards.md).
+This manual intentionally does not restate them, so the rules cannot
+drift between copies; follow that file.
 
 ****************
  Coding Rules C
@@ -688,6 +647,9 @@ For fine grained control, it has the following options:
                          standalone mode, e.g. not referring to outside,
                          important 3rd library packages like PyQt fine. Default
                          is True.
+   --skip-dll-tests      The DLL mode tests, execute these to check if Nuitka
+                         works in '--mode=dll' when loaded from a native C host
+                         program. Default is True.
    --skip-reflection-test
                          The reflection test compiles Nuitka with Nuitka, and
                          then Nuitka with the compile Nuitka and compares the
@@ -843,6 +805,19 @@ constants. These can be run like this:
 .. code:: bash
 
    ./tests/generated/run_all.py search
+
+DLL Tests
+=========
+
+There are tests and complete C host examples for ``--mode=dll`` in
+``tests/dll``. Each subdirectory pairs a Python main program with a
+standalone C host executable that loads the produced shared library and
+invokes ``run_code`` (including host threading and ``multiprocessing``
+via ``fork_only``):
+
+.. code:: bash
+
+   ./tests/dll/run_all.py search
 
 Compile Nuitka with Nuitka
 ==========================
@@ -1158,6 +1133,29 @@ processes:
 -  ``icon_path``
 
    The icon to use for Windows programs if given.
+
+Cached Onefile Payload Validation
+=================================
+
+In cached onefile mode, the bootstrap in
+``nuitka/build/static_src/OnefileBootstrap.c`` avoids reading or
+decompressing unchanged payload files on startup. It checks the file
+type, size and the CRC32 remainder stored in the fractional part of the
+modification time. The seconds part is the extraction time; on Windows
+the remainder uses 100-nanosecond units, and on POSIX it uses
+microseconds. The CRC32 value zero does not permit the metadata-only
+fast path. When the metadata does not match, the normal extraction path
+checks the file contents to determine whether rewriting is necessary.
+
+This is deliberately a performance optimization for a trusted cache,
+typically using a separate extraction directory for each application
+version. Two files of the same size may have different CRC32 values with
+the same remainder, and we accept that possibility in this design.
+Encoding the full CRC32 in an artificial timestamp range would add
+complexity and make the timestamps less natural without providing
+security. Neither a CRC32 nor its remainder is a cryptographic integrity
+check. The cache validation is not intended to detect deliberate
+modification of cached files.
 
 Locating Modules and Packages
 =============================
@@ -2001,10 +1999,17 @@ call of the functions below is a hint that it should be replaced.
       -  Same helper and unconditional override as ``PyDict_Merge``.
 
    -  -  ``PyDict_Copy``
-      -  ``DICT_COPY``
+
+      -  ``DICT_COPY``, ``DICT_SUBCLASS_COPY``
+
       -  ``helper/dictionaries.h``
-      -  Exact ``dict`` only; direct table copy that shares split-table
-         keys where CPython does.
+
+      -  ``DICT_COPY`` requires an exact ``dict``. Use
+         ``DICT_SUBCLASS_COPY`` for a ``dict`` or subtype when
+         ``DICT_CHECK_BUILTIN_ITERATION`` holds, not arbitrary mappings.
+         Both return a new exact dictionary, share split-table keys
+         where CPython does, and return ``NULL`` with an exception set
+         on failure (including key equality during sparse copying).
 
    -  -  ``PyDict_Contains``
       -  ``DICT_HAS_ITEM``
@@ -2013,9 +2018,11 @@ call of the functions below is a hint that it should be replaced.
          1/0/-1 contract, no exception suppression.
 
    -  -  ``PyDict_New``
-      -  ``MAKE_DICT_EMPTY``, ``MAKE_DICT``
+      -  ``MAKE_DICT_EMPTY``, ``MAKE_DICT_EMPTY_UNTRACKED``,
+         ``MAKE_DICT``
       -  ``helper/dictionaries.h``
-      -  ``MAKE_DICT`` fills from a C array, no per-item C-API calls.
+      -  ``MAKE_DICT_EMPTY_UNTRACKED`` leaves private dicts out of GC;
+         ``MAKE_DICT`` fills from a C array, no per-item C-API calls.
 
    -  -  string dict keys
 
@@ -2104,12 +2111,6 @@ call of the functions below is a hint that it should be replaced.
          or the context-manager protocol complaint instead of a silent
          not-found.
 
-   -  -  module/global lookup
-      -  ``LOOKUP_MODULE_VALUE``
-      -  ``helper/attributes.h``
-      -  Assumes an exact string-key module dict fast path and falls
-         back to the builtins dict; returns a borrowed reference.
-
    -  -  ``PySequence_Contains``
       -  no enhanced form yet, see the TODO
       -  ``helper/sequences.h``
@@ -2141,6 +2142,22 @@ call of the functions below is a hint that it should be replaced.
       -  Returns the ``Py_True``/``Py_False`` singleton without
          incrementing the reference count; callers needing a new
          reference must incref.
+
+   -  -  ``Py_INCREF`` / ``Py_DECREF`` / ``Py_NewRef`` (immortal
+         singletons)
+
+      -  ``Py_INCREF_IMMORTAL``, ``Py_DECREF_IMMORTAL``,
+         ``Py_NewRef_IMMORTAL``
+
+      -  ``allocator.h``
+
+      -  Use only on values guaranteed to be immortal on Python 3.12+
+         (such as ``Py_None``, ``Py_True``, ``Py_False``,
+         ``Py_NotImplemented``, and ``const_str_empty`` on Python 3).
+         Avoids reference-count traffic on 3.12+ and increments or
+         decrements normally on older versions; use ``return
+         Py_NewRef_IMMORTAL(Py_NotImplemented);`` instead of
+         ``Py_RETURN_NOTIMPLEMENTED``.
 
    -  -  ``Py_IsNone``
 
@@ -2321,6 +2338,52 @@ call of the functions below is a hint that it should be replaced.
          it fast-paths empty operands and copies Unicode data directly.
          Python 2 delegates to ``PyUnicode_Concat``.
 
+   -  -  ``PyUnicode_FromObject``
+
+      -  ``Nuitka_PyUnicode_FromObject``
+
+      -  ``helper/strings.h``
+
+      -  Returns exact ``unicode``/``str`` with a new reference
+         (readying legacy strings on Python 3.4-3.11), copies
+         ``unicode``/``str`` subtypes into an exact instance, and raises
+         ``TypeError`` on Python 3 or delegates to
+         ``PyUnicode_FromEncodedObject`` on Python 2 for other types.
+
+   -  -  ``PyUnicode_GetLength``
+
+      -  ``PyUnicode_GET_LENGTH``
+
+      -  ``string_functions.h``
+
+      -  Direct macro returning the code-point length (aliased to
+         ``PyUnicode_GET_SIZE`` on Python 2). Asserts a ready
+         ``unicode`` object on Python 3.4-3.11 instead of calling
+         ``PyUnicode_READY`` or checking the type.
+
+   -  -  ``PyUnicode_FindChar`` / single-character ``PyUnicode_Find``
+
+      -  ``Nuitka_Unicode_FindChar``
+
+      -  ``helper/strings.h``
+
+      -  Asserts ``PyUnicode_Check``; readies legacy strings on Python
+         3.4-3.11 (returning ``-2`` on error), clamps slice bounds like
+         ``PyUnicode_FindChar`` (allowing ``PY_SSIZE_T_MAX`` for
+         ``end``), and scans PEP 393 or Python 2 ``Py_UNICODE`` buffers
+         directly.
+
+   -  -  ``PyUnicode_Substring``
+
+      -  ``Nuitka_Unicode_Substring``
+
+      -  ``helper/strings.h``
+
+      -  Asserts ``PyUnicode_Check``; raises ``IndexError`` on negative
+         ``start`` or ``end``, clamps ``end`` to length, and copies the
+         slice directly with the tightest PEP 393 character width on
+         Python 3.
+
    -  -  ``PyUnicode_CompareWithASCIIString``
 
       -  ``Nuitka_Unicode_CompareWithASCIIString``
@@ -2331,15 +2394,44 @@ call of the functions below is a hint that it should be replaced.
          and no exception raised. The C string argument must be ASCII,
          which is asserted in debug builds.
 
-   -  -  ``PyObject_Str`` / ``str()``
+   -  -  ``PyUnicode_AsWideCharString``
 
-      -  ``BUILTIN_UNICODE1``
+      -  ``Nuitka_Unicode_AsWideCharString``
+
+      -  ``helper/strings.h``
+
+      -  Allocates the NUL-terminated ``wchar_t`` buffer with
+         ``NuitkaMem_Malloc`` (release with ``NuitkaMem_Free`` on all
+         Python versions), handles PEP 393 kinds and UTF-16 surrogate
+         pairs directly on Python 3 (and converts non-unicode strings on
+         Python 2), and raises ``ValueError`` on embedded NUL characters
+         when ``size`` is ``NULL``.
+
+   -  -  ``PyObject_Str`` / ``PyObject_Unicode``
+
+      -  ``BUILTIN_STR_OR_UNICODE1``, ``BUILTIN_UNICODE1``,
+         ``BUILTIN_STR``
 
       -  ``helpers.h``
 
-      -  Returns exact ``unicode`` unchanged, calls ``tp_str`` directly,
-         falls back to ``repr`` when ``tp_str`` is absent, and rejects
+      -  ``BUILTIN_STR_OR_UNICODE1`` matches ``PyObject_Str`` across
+         Python 2 (``BUILTIN_STR``) and Python 3 (``BUILTIN_UNICODE1``).
+         ``BUILTIN_UNICODE1`` implements Python 3 ``str()`` and Python 2
+         ``unicode()``, returning exact ``unicode`` unchanged, calling
+         ``tp_str`` directly with ``repr`` fallback, and rejecting
          non-unicode ``__str__`` results.
+
+   -  -  ``PyOS_FSPath``
+
+      -  ``OS_FSPATH``
+
+      -  ``helpers.h``
+
+      -  Python 3.6+ only. Returns ``str`` or ``bytes`` (including
+         subtypes) with a new reference, invokes ``__fspath__`` via
+         ``LOOKUP_SPECIAL_NO_ERROR``, treats ``__fspath__ = None`` as
+         unsupported on Python 3.13+, and raises the matching
+         ``TypeError`` messages.
 
    -  -  ``PyMapping_HasKey``
 
@@ -2402,22 +2494,41 @@ call of the functions below is a hint that it should be replaced.
          not generic ``PyNumber_*`` replacements.
 
    -  -  ``PyObject_RichCompare``
-      -  ``RICH_COMPARE_*`` families
-      -  ``helper/comparisons_*.h``
-      -  The ``BOOL`` variants return a tri-state with an exception
-         sentinel instead of ``-1``; comparison semantics are the same.
+
+      -  ``RICH_COMPARE_OBJECT_OBJECT_OBJECT``, ``RICH_COMPARE_*``
+         families
+
+      -  ``helper/richcomparisons.h``, ``helper/comparisons_*.h``
+
+      -  ``RICH_COMPARE_OBJECT_OBJECT_OBJECT`` dispatches runtime
+         ``Py_EQ``..``Py_GT`` opcodes (asserting on invalid opcodes);
+         per-operator ``BOOL`` variants return a tri-state with an
+         exception sentinel instead of ``-1``.
 
    -  -  ``PyObject_RichCompareBool``
 
-      -  ``RICH_COMPARE_*_NBOOL_*``
+      -  ``RICH_COMPARE_NBOOL_OBJECT_OBJECT``,
+         ``RICH_COMPARE_*_NBOOL_*``
 
-      -  ``helper/comparisons_*.h``
+      -  ``helper/richcomparisons.h``, ``helper/comparisons_*.h``
 
       -  Returns ``nuitka_bool`` instead of ``int``. The identity
          shortcut for ``Py_EQ``/``Py_NE`` only applies to sane builtin
          types, so other types are compared normally, e.g. a ``NaN``
          compares unequal to itself, unlike CPython's
          ``PyObject_RichCompareBool``.
+
+   -  -  ``PyUnicode_RichCompare``
+
+      -  ``RICH_COMPARE_OBJECT_UNICODE_UNICODE``,
+         ``RICH_COMPARE_CBOOL_UNICODE_UNICODE``,
+         ``RICH_COMPARE_*_UNICODE_UNICODE``
+
+      -  ``helper/richcomparisons.h``, ``helper/comparisons_*.h``
+
+      -  Assert exact ``unicode`` operands (``PyUnicode_CheckExact``)
+         and compare code points directly in C instead of returning
+         ``NotImplemented`` on non-unicode inputs.
 
    -  -  ``PyImport_ImportModule``
 
@@ -2482,6 +2593,69 @@ call of the functions below is a hint that it should be replaced.
       -  ``exceptions.h``
       -  Sets into Nuitka's error state without creating a temporary
          exception object.
+
+   -  -  ``PyErr_Format``
+
+      -  ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT1``,
+         ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT2``,
+         ``SET_CURRENT_EXCEPTION_TYPE0_FORMAT3``
+
+      -  ``exceptions.h``
+
+      -  Non-inline helpers formatting 1-3 C string arguments to avoid
+         inlined formatting bloat. For ``ImportError`` and subclasses,
+         use ``RAISE_IMPORT_ERROR*`` instead.
+
+   -  -  ``PyErr_SetImportError`` / ``PyErr_SetImportErrorSubclass`` /
+         ``PyErr_Format(PyExc_ImportError, ...)``
+
+      -  ``RAISE_IMPORT_ERROR``, ``RAISE_IMPORT_ERROR_STR``,
+         ``RAISE_IMPORT_ERROR_FORMAT``, ``RAISE_IMPORT_ERROR_SUBCLASS``
+
+      -  ``importing.h``
+
+      -  Allocates and populates ``PyImportErrorObject`` directly on
+         Python 3.3+ (setting ``name``, ``path``, and Python 3.12+
+         ``name_from`` via ``RAISE_IMPORT_ERROR_SUBCLASS``), and falls
+         back to ``SET_CURRENT_EXCEPTION_TYPE0_VALUE0`` on older
+         versions. ``RAISE_IMPORT_ERROR`` and
+         ``RAISE_IMPORT_ERROR_SUBCLASS`` borrow ``message``;
+         ``RAISE_IMPORT_ERROR_STR`` and ``RAISE_IMPORT_ERROR_FORMAT``
+         construct and release the message string internally.
+
+   -  -  ``PyMem_Malloc`` / ``PyMem_Calloc`` / ``PyMem_Realloc`` /
+         ``PyMem_Free`` / ``PyMem_New``
+
+      -  ``NuitkaMem_Malloc``, ``NuitkaMem_Calloc``,
+         ``NuitkaMem_Realloc``, ``NuitkaMem_Free``
+
+      -  ``allocator.h``
+
+      -  Cache the ``PYMEM_DOMAIN_MEM`` allocator function pointers
+         captured by ``initNuitkaAllocators()`` on Python 3.5+ (falling
+         back to CPython's public API when allocator hooks use a
+         context, or to ``PyMem_*`` on Windows and ``PyMem_*`` uppercase
+         macros elsewhere on older versions). ``NuitkaMem_Realloc`` is
+         unavailable on free-threaded builds, runtime-sized element
+         counts check overflow before calling ``NuitkaMem_Malloc``, and
+         ``PyMem_Raw*`` stays on its own raw domain.
+
+   -  -  ``PyObject_Malloc`` / ``PyObject_Realloc`` / ``PyObject_Free``
+         / ``PyObject_DEL``
+
+      -  ``NuitkaObject_Malloc``, ``NuitkaObject_Realloc``,
+         ``NuitkaObject_Free``
+
+      -  ``allocator.h``
+
+      -  Cache the ``PYMEM_DOMAIN_OBJ`` allocator function pointers
+         captured by ``initNuitkaAllocators()`` on Python 3.5+ (falling
+         back to CPython's public API when allocator hooks use a
+         context, or to
+         ``PyObject_Malloc``/``PyObject_Realloc``/``PyObject_Free`` on
+         Windows and
+         ``PyObject_MALLOC``/``PyObject_REALLOC``/``PyObject_FREE``
+         elsewhere on older versions).
 
 Generated helper families
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2555,6 +2729,14 @@ Practical caveats
 -  ``Nuitka_Bytes_AsString``/``Nuitka_Bytes_AsStringAndSize`` assert
    bytes compatibility instead of reporting a type error; use them only
    after establishing the type.
+
+-  ``Nuitka_Unicode_FindChar`` and ``Nuitka_Unicode_Substring`` assert
+   ``PyUnicode_Check`` instead of raising a type error, and
+   ``PyUnicode_GET_LENGTH`` requires a ready ``unicode`` object on
+   Python 3.4-3.11. When searching to the end of a ``unicode`` value
+   whose readiness has not yet been checked on Python 3.4-3.11, pass
+   ``PY_SSIZE_T_MAX`` as ``end`` to ``Nuitka_Unicode_FindChar`` rather
+   than evaluating ``PyUnicode_GET_LENGTH`` first.
 
 -  ``CHECK_AND_CLEAR_*_OCCURRED`` (and
    ``CHECK_AND_CLEAR_STOP_ITERATION_STATE``) return ``true`` whenever no
@@ -3458,6 +3640,35 @@ dedicated nodes too.
 These new nodes, present the evaluation of the left value, checking for
 its truth value, and depending on it, to pick it, or use the right
 value.
+
+None-coalescing expressions ``??``
+----------------------------------
+
+Python 3.16 evaluates the operands of ``??`` from left to right and
+returns the first value that is not ``None``. If all operands are
+``None``, the result is ``None``. The operator tests identity, so ``0 ??
+fallback()`` returns ``0`` without calling ``fallback``.
+
+CPython represents ``a() ?? b() ?? c()`` as a single ``BoolOp`` with the
+operator ``Coalesce``. In ``ReformulationBooleanExpressions.py``, Nuitka
+builds an ``ExpressionOutlineBody`` equivalent to the following
+sequence.
+
+.. code:: python
+
+   value = a()
+   if value is not None:
+       return value
+
+   value = b()
+   if value is not None:
+       return value
+
+   return c()
+
+The temporary holds each intermediate result so that selecting it does
+not repeat the call. Each ``return`` exits only the outline and supplies
+the value of the expression.
 
 Simple Calls
 ------------

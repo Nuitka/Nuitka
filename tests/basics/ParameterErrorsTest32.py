@@ -70,6 +70,52 @@ try:
 except TypeError as e:
     print(repr(e))
 
+
+def testRenamedArguments():
+    class Name(str):
+        def __str__(self):
+            raise AssertionError("Unexpected name conversion")
+
+    def empty():
+        pass
+
+    def optional(a=None):
+        pass
+
+    def keywordOnly(*, k):
+        pass
+
+    for function, args, kwargs in (
+        (kwfunc, (), {}),
+        (kwfunc, (1,), {}),
+        (kwfunc, (1, 2), {}),
+        (kwfunc, (1,), {"a": 2}),
+        (kwfunc, (), {"wrong": 1}),
+        (optional, (1, 2), {}),
+        (empty, (1,), {}),
+        (empty, (1, 2), {}),
+        (empty, (), {"wrong\x00key": 1}),
+        (empty, (), {"wrong\ud801key": 1}),
+        (empty, (), {1: 2}),
+        (keywordOnly, (1,), {}),
+        (keywordOnly, (1,), {"k": 2}),
+    ):
+        function.__name__ = "renamed"
+        function.__qualname__ = Name("outer\x00name\ud800")
+        try:
+            raise LookupError("caller")
+        except LookupError as original:
+            try:
+                function(*args, **kwargs)
+            except TypeError as error:
+                print(repr(error))
+                assert error.__context__ is original
+            else:
+                raise AssertionError("Invalid arguments accepted")
+
+
+testRenamedArguments()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

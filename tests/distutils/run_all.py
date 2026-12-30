@@ -76,10 +76,7 @@ def _adaptPyProjectFile(case_dir, variant):
         extra_options.extend(nuitka_extra_options.split())
 
     if extra_options:
-        # May need to add it.
-        assert "[tool.nuitka]" in contents
-
-        contents += "\n"
+        extra_option_lines = []
 
         for extra_option in extra_options:
             assert extra_option.startswith("--"), extra_option
@@ -87,7 +84,19 @@ def _adaptPyProjectFile(case_dir, variant):
             if "=" not in extra_option:
                 extra_option += "=true"
 
-            contents += "%s\n" % extra_option
+            extra_option_lines.append(extra_option)
+
+        contents_lines = contents.splitlines()
+
+        try:
+            insert_at = contents_lines.index("[tool.nuitka]") + 1
+        except ValueError:
+            contents_lines.append("[tool.nuitka]")
+            insert_at = len(contents_lines)
+
+        contents_lines[insert_at:insert_at] = extra_option_lines
+
+        contents = "\n".join(contents_lines) + "\n"
 
     putTextFileContents(
         filename=pyproject_filename,

@@ -33,6 +33,185 @@ class ClassWithInitSubclassSuperChild(
         super().__init__()
 
 
+class ExplicitSuperParent:
+    def getValue(self):
+        return 42
+
+
+class ExplicitSuperChild(ExplicitSuperParent):
+    def getValue(self):
+        return super(ExplicitSuperChild, self).getValue()
+
+
+assert ExplicitSuperChild().getValue() == 42
+
+
+class MixedSuperChild(ExplicitSuperParent):
+    def getExplicitValue(self):
+        return super(MixedSuperChild, self).getValue()
+
+    def getZeroArgValue(self):
+        return super().getValue()
+
+
+assert MixedSuperChild().getExplicitValue() == 42
+assert MixedSuperChild().getZeroArgValue() == 42
+
+
+class ClassWithLocalsAndSuper(ExplicitSuperParent):
+    class_locals = locals()
+
+    def getZeroArgValue(self):
+        return super().getValue()
+
+
+assert ClassWithLocalsAndSuper().getZeroArgValue() == 42
+assert "getZeroArgValue" in ClassWithLocalsAndSuper.class_locals
+
+
+class DeadUserParent(object):
+    pass
+
+
+class DeadUserClass(DeadUserParent):
+    if False:
+
+        class Nested:
+            value = __class__
+
+    if False:
+
+        def deadSuper(self):
+            super()
+
+    if False:
+
+        def deadExplicitSuper(self):
+            super(DeadUserClass, self)
+
+
+class LiveNestedDeadUserClass(DeadUserParent):
+    class Nested:
+        if False:
+
+            value = __class__
+
+
+class LiveNestedClassCell(DeadUserParent):
+    class Nested:
+        if False:
+
+            value = __class__
+
+        def getClass(self):
+            return __class__
+
+
+assert LiveNestedClassCell.Nested().getClass() is LiveNestedClassCell.Nested
+
+
+class DeadComprehensionClass:
+    x = 0 and [__class__ for _ in (1,)]
+    y = 1 or [__class__ for _ in (1,)]
+    z = [__class__ for _ in (1,)] if False else 0
+    w = [__class__ for _ in (1,) if False]
+    d1 = 0 and {i: __class__ for i in (1,)}
+    d2 = 0 and {__class__ for i in (1,)}
+
+
+def makeDeadComprehensionClass():
+    class Inner:
+        x = 0 and [__class__ for _ in (1,)]
+
+    return Inner
+
+
+assert DeadComprehensionClass.x == 0
+assert DeadComprehensionClass.y == 1
+assert DeadComprehensionClass.z == 0
+assert DeadComprehensionClass.w == []
+assert DeadComprehensionClass.d1 == 0
+assert DeadComprehensionClass.d2 == 0
+assert makeDeadComprehensionClass().x == 0
+
+
+def makeClassWithCell(meta):
+    class WithCell(metaclass=meta):
+        def who(self):
+            return __class__
+
+    return WithCell
+
+
+namespace = makeClassWithCell(lambda name, bases, ns: ns)
+try:
+    namespace["who"](None)
+except NameError:
+    pass
+else:
+    raise AssertionError("A namespace result must leave the class cell empty")
+
+
+def wrapClass(name, bases, ns):
+    return (type(name, bases, ns),)
+
+
+(wrapped_class,) = makeClassWithCell(wrapClass)
+assert wrapped_class().who() is wrapped_class
+
+
+def replaceClass(name, bases, ns):
+    type(name, bases, ns)
+    return int
+
+
+try:
+    raise KeyError("original")
+except KeyError as original:
+    try:
+        makeClassWithCell(replaceClass)
+    except TypeError as e:
+        assert "__class__ set to" in str(e)
+        assert e.__context__ is original
+    else:
+        raise AssertionError("Accepted a different class from the one in the cell")
+
+
+class BrokenClassRepr(type):
+    def __repr__(cls):
+        raise LookupError("class repr failed")
+
+
+def replaceClassWithBrokenRepr(name, bases, ns):
+    BrokenClassRepr(name, bases, ns)
+    return int
+
+
+try:
+    makeClassWithCell(replaceClassWithBrokenRepr)
+except (TypeError, LookupError) as e:
+    print("Class cell repr error:", type(e).__name__, e.args)
+else:
+    raise AssertionError("Accepted a different class with a broken repr")
+
+
+def dropCell(name, bases, ns):
+    del ns["__classcell__"]
+    return type(name, bases, ns)
+
+
+if sys.version_info < (3, 8):
+    fallback_class = makeClassWithCell(dropCell)
+    assert fallback_class().who() is fallback_class
+else:
+    try:
+        makeClassWithCell(dropCell)
+    except RuntimeError as e:
+        assert "__class__ not set" in str(e)
+    else:
+        raise AssertionError("Accepted a class without its class cell")
+
+
 def identityDecorator(func):
     func.marked = True
     return func
@@ -347,6 +526,28 @@ if sys.version_info >= (3, 7):
     reportClassSubscript("missing [int]:", lambda: ClassGetItemPlainMissing[int])
     reportClassSubscript("key type [0]:", lambda: ClassGetItemKeyType[0])
     reportClassSubscript("key type [True]:", lambda: ClassGetItemKeyType[True])
+
+print("Testing nested explicit super with outer zero-arg super:")
+
+
+class NestedExplicitSuperParent:
+    def fit(self):
+        return 42
+
+
+class NestedExplicitSuperChild(NestedExplicitSuperParent):
+    def fit(self, use_fallback=False):
+        def fallback():
+            return super(NestedExplicitSuperChild, self).fit()
+
+        if not use_fallback:
+            return super().fit()
+
+        return fallback()
+
+
+assert NestedExplicitSuperChild().fit() == 42
+assert NestedExplicitSuperChild().fit(True) == 42
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

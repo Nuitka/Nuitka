@@ -6,7 +6,10 @@
 import os
 
 from nuitka.containers.OrderedSets import OrderedSet
-from nuitka.options.Options import assumeYesForDownloads
+from nuitka.options.Options import (
+    assumeYesForDownloads,
+    shallAllowDownloadChecksumMismatch,
+)
 from nuitka.Tracing import inclusion_logger
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
 from nuitka.utils.Execution import (
@@ -149,8 +152,11 @@ def getWinDependsExePath():
 Nuitka will make use of WinDepends (https://github.com/hfiref0x/WinDepends) tool
 to analyze the dependencies of Python extension modules when using the
 '--experimental=force-dependencies-windepends' backend.""",
-        reject="Nuitka cannot use '--experimental=force-dependencies-windepends' without WinDepends.",
+        reject="""\
+Nuitka cannot use '--experimental=force-dependencies-windepends' without WinDepends.
+For unattended builds, use '--assume-yes-for-downloads' to allow the download.""",
         download_mode=getDownloadMode(assumeYesForDownloads()),
+        allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
     )
 
 

@@ -19,11 +19,9 @@ static PyObject *_Nuitka_Frame_get_locals(PyObject *self, void *data);
 #endif
 #endif
 
-#if PYTHON_VERSION >= 0x300
+#if 0x300 <= PYTHON_VERSION && PYTHON_VERSION < 0x3f0
+// From 3.15 inspect reads the state descriptors directly.
 static PyObject *module_inspect;
-#if PYTHON_VERSION >= 0x350
-static PyObject *module_types;
-#endif
 
 static char *kw_list_object[] = {(char *)"object", NULL};
 
@@ -43,9 +41,10 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
     if (Nuitka_Generator_Check(obj)) {
         struct Nuitka_GeneratorObject *generator = (struct Nuitka_GeneratorObject *)obj;
 
-        if (generator->m_running) {
+        uint8_t status = Nuitka_Generator_GetState(generator);
+        if (status == status_Executing) {
             return PyObject_GetAttrString(module_inspect, "GEN_RUNNING");
-        } else if (generator->m_status == status_Finished) {
+        } else if (status == status_Finished) {
 #if PYTHON_VERSION == 0x3c0
             // CPython 3.12.0 fails to clear the frame of a generator that is
             // closed before it started, and therefore reports it as created.
@@ -54,7 +53,7 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
             }
 #endif
             return PyObject_GetAttrString(module_inspect, "GEN_CLOSED");
-        } else if (generator->m_status == status_Unused) {
+        } else if (status == status_Unused) {
             return PyObject_GetAttrString(module_inspect, "GEN_CREATED");
         } else {
             return PyObject_GetAttrString(module_inspect, "GEN_SUSPENDED");
@@ -63,6 +62,9 @@ static PyObject *_inspect_getgeneratorstate_replacement(PyObject *self, PyObject
         return old_getgeneratorstate->ob_type->tp_call(old_getgeneratorstate, args, kwds);
     }
 }
+
+static PyMethodDef _method_def_inspect_getgeneratorstate_replacement = {
+    "getgeneratorstate", CAST_METHOD_KW(_inspect_getgeneratorstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
 
 #if PYTHON_VERSION >= 0x350
 static PyObject *old_getcoroutinestate = NULL;
@@ -77,9 +79,10 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
     if (Nuitka_Coroutine_Check(obj)) {
         struct Nuitka_CoroutineObject *coroutine = (struct Nuitka_CoroutineObject *)obj;
 
-        if (coroutine->m_running) {
+        uint8_t status = Nuitka_Coroutine_GetState(coroutine);
+        if (status == status_Executing) {
             return PyObject_GetAttrString(module_inspect, "CORO_RUNNING");
-        } else if (coroutine->m_status == status_Finished) {
+        } else if (status == status_Finished) {
 #if PYTHON_VERSION == 0x3c0
             // CPython 3.12.0 fails to clear the frame of a coroutine that is
             // closed before it started, and therefore reports it as created.
@@ -88,7 +91,7 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
             }
 #endif
             return PyObject_GetAttrString(module_inspect, "CORO_CLOSED");
-        } else if (coroutine->m_status == status_Unused) {
+        } else if (status == status_Unused) {
             return PyObject_GetAttrString(module_inspect, "CORO_CREATED");
         } else {
             return PyObject_GetAttrString(module_inspect, "CORO_SUSPENDED");
@@ -98,6 +101,48 @@ static PyObject *_inspect_getcoroutinestate_replacement(PyObject *self, PyObject
     }
 }
 
+#if PYTHON_VERSION >= 0x3c0
+static PyObject *old_getasyncgenstate = NULL;
+
+static PyObject *_inspect_getasyncgenstate_replacement(PyObject *self, PyObject *args, PyObject *kwds) {
+    static char *kw_list_agen[] = {(char *)"agen", NULL};
+    PyObject *obj;
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O:getasyncgenstate", kw_list_agen, &obj)) {
+        return NULL;
+    }
+
+    if (!Nuitka_Asyncgen_Check(obj)) {
+        return old_getasyncgenstate->ob_type->tp_call(old_getasyncgenstate, args, kwds);
+    }
+
+    // Through 3.14 inspect uses ag_running even when PyIter_Send
+    // executes the frame directly without starting an asend.
+    struct Nuitka_AsyncgenObject *asyncgen = (struct Nuitka_AsyncgenObject *)obj;
+    if (Nuitka_Asyncgen_IsRunning(asyncgen)) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_RUNNING);
+    }
+
+    uint8_t state = Nuitka_Asyncgen_GetState(asyncgen);
+    if (state == status_Finished) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_CLOSED);
+    } else if (state == status_Suspended) {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_SUSPENDED);
+    } else {
+        return LOOKUP_ATTRIBUTE(PyThreadState_GET(), module_inspect, const_str_plain_AGEN_CREATED);
+    }
+}
+
+static PyMethodDef _method_def_inspect_getasyncgenstate_replacement = {
+    "getasyncgenstate", CAST_METHOD_KW(_inspect_getasyncgenstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+#endif
+
+static PyMethodDef _method_def_inspect_getcoroutinestate_replacement = {
+    "getcoroutinestate", CAST_METHOD_KW(_inspect_getcoroutinestate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+#endif
+#endif
+
+#if PYTHON_VERSION >= 0x350
+static PyObject *module_types;
 static PyObject *old_types_coroutine = NULL;
 static PyObject *types_coroutine_wrapped = NULL;
 
@@ -135,20 +180,229 @@ static PyObject *_types_coroutine_replacement(PyObject *self, PyObject *args, Py
     return old_types_coroutine->ob_type->tp_call(old_types_coroutine, args, kwds);
 }
 
-#endif
+static PyMethodDef _method_def_types_coroutine_replacement = {"coroutine", CAST_METHOD_KW(_types_coroutine_replacement),
+                                                              METH_VARARGS | METH_KEYWORDS, NULL};
 
 #endif
 
 #if PYTHON_VERSION >= 0x300
-static PyMethodDef _method_def_inspect_getgeneratorstate_replacement = {
-    "getgeneratorstate", CAST_METHOD_KW(_inspect_getgeneratorstate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+#if PYTHON_VERSION >= 0x3b0 && PYTHON_VERSION < 0x3d0
 
-#if PYTHON_VERSION >= 0x350
-static PyMethodDef _method_def_inspect_getcoroutinestate_replacement = {
-    "getcoroutinestate", CAST_METHOD_KW(_inspect_getcoroutinestate_replacement), METH_VARARGS | METH_KEYWORDS, NULL};
+// CPython 3.11 and 3.12 "BaseExceptionGroup.split()" and ".subgroup()" check
+// "PyFunction_Check()" for predicate functions, which rejects compiled
+// functions. Patch both method descriptors to handle compiled functions.
 
-static PyMethodDef _method_def_types_coroutine_replacement = {"coroutine", CAST_METHOD_KW(_types_coroutine_replacement),
-                                                              METH_VARARGS | METH_KEYWORDS, NULL};
+static PyCFunction orig_base_exception_group_split = NULL;
+static PyCFunction orig_base_exception_group_subgroup = NULL;
+
+static PyMethodDef base_exception_group_split_method_def;
+static PyMethodDef base_exception_group_subgroup_method_def;
+
+static int _splitExceptionGroupByPredicate(PyThreadState *tstate, PyObject *exc, PyObject *predicate,
+                                           bool construct_rest, PyObject **match, PyObject **rest) {
+    *match = NULL;
+    *rest = NULL;
+
+    PyObject *exc_matches = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, predicate, exc);
+
+    if (unlikely(exc_matches == NULL)) {
+        return -1;
+    }
+
+    int is_match = CHECK_IF_TRUE(exc_matches);
+    Py_DECREF(exc_matches);
+
+    if (unlikely(is_match < 0)) {
+        return -1;
+    }
+
+    if (is_match) {
+        *match = Py_NewRef(exc);
+        return 0;
+    }
+
+    if (!_PyBaseExceptionGroup_Check(exc)) {
+        if (construct_rest) {
+            *rest = Py_NewRef(exc);
+        }
+
+        return 0;
+    }
+
+    PyBaseExceptionGroupObject *eg = (PyBaseExceptionGroupObject *)exc;
+    assert(PyTuple_CheckExact(eg->excs));
+
+    Py_ssize_t num_excs = PyTuple_GET_SIZE(eg->excs);
+    assert(num_excs > 0);
+
+    PyObject *match_list = MAKE_LIST_EMPTY(tstate, 0);
+    if (unlikely(match_list == NULL)) {
+        return -1;
+    }
+
+    PyObject *rest_list = NULL;
+    if (construct_rest) {
+        rest_list = MAKE_LIST_EMPTY(tstate, 0);
+        if (unlikely(rest_list == NULL)) {
+            Py_DECREF(match_list);
+            return -1;
+        }
+    }
+
+    int retval = -1;
+
+    for (Py_ssize_t i = 0; i < num_excs; i++) {
+        PyObject *element = PyTuple_GET_ITEM(eg->excs, i);
+        PyObject *rec_match = NULL;
+        PyObject *rec_rest = NULL;
+
+        if (unlikely(Py_EnterRecursiveCall((char *)" in exceptiongroup_split_recursive"))) {
+            goto done;
+        }
+
+        int res = _splitExceptionGroupByPredicate(tstate, element, predicate, construct_rest, &rec_match, &rec_rest);
+
+        Py_LeaveRecursiveCall();
+
+        if (unlikely(res < 0)) {
+            assert(rec_match == NULL);
+            assert(rec_rest == NULL);
+            goto done;
+        }
+
+        if (rec_match != NULL) {
+            if (unlikely(LIST_APPEND1(match_list, rec_match) == false)) {
+                Py_XDECREF(rec_rest);
+                goto done;
+            }
+        }
+
+        if (rec_rest != NULL) {
+            assert(construct_rest);
+            if (unlikely(LIST_APPEND1(rest_list, rec_rest) == false)) {
+                goto done;
+            }
+        }
+    }
+
+    if (unlikely(_makeExceptionGroupSubset(tstate, exc, match_list, match) < 0)) {
+        goto done;
+    }
+
+    if (construct_rest) {
+        if (unlikely(_makeExceptionGroupSubset(tstate, exc, rest_list, rest) < 0)) {
+            Py_CLEAR(*match);
+            goto done;
+        }
+    }
+
+    retval = 0;
+
+done:
+    Py_DECREF(match_list);
+    Py_XDECREF(rest_list);
+
+    return retval;
+}
+
+static PyObject *Nuitka_BaseExceptionGroup_split(PyObject *self, PyObject *args) {
+    CHECK_OBJECT(args);
+    assert(PyTuple_Check(args));
+
+    if (PyTuple_GET_SIZE(args) == 1) {
+        PyObject *matcher_value = PyTuple_GET_ITEM(args, 0);
+
+        if (Nuitka_Function_Check(matcher_value)) {
+            assert(_PyBaseExceptionGroup_Check(self));
+
+            PyThreadState *tstate = PyThreadState_GET();
+            PyObject *match = NULL;
+            PyObject *rest = NULL;
+
+            if (unlikely(_splitExceptionGroupByPredicate(tstate, self, matcher_value, true, &match, &rest) < 0)) {
+                return NULL;
+            }
+
+            if (match == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                match = Py_None;
+            }
+
+            if (rest == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                rest = Py_None;
+            }
+
+            return MAKE_TUPLE2_0(tstate, match, rest);
+        }
+    }
+
+    return orig_base_exception_group_split(self, args);
+}
+
+static PyObject *Nuitka_BaseExceptionGroup_subgroup(PyObject *self, PyObject *args) {
+    CHECK_OBJECT(args);
+    assert(PyTuple_Check(args));
+
+    if (PyTuple_GET_SIZE(args) == 1) {
+        PyObject *matcher_value = PyTuple_GET_ITEM(args, 0);
+
+        if (Nuitka_Function_Check(matcher_value)) {
+            assert(_PyBaseExceptionGroup_Check(self));
+
+            PyThreadState *tstate = PyThreadState_GET();
+            PyObject *match = NULL;
+            PyObject *rest = NULL;
+
+            if (unlikely(_splitExceptionGroupByPredicate(tstate, self, matcher_value, false, &match, &rest) < 0)) {
+                return NULL;
+            }
+
+            assert(rest == NULL);
+
+            if (match == NULL) {
+                Py_INCREF_IMMORTAL(Py_None);
+                return Py_None;
+            }
+
+            return match;
+        }
+    }
+
+    return orig_base_exception_group_subgroup(self, args);
+}
+
+static void patchExceptionGroupMethod(char const *attribute_name, PyCFunction replacement, PyCFunction *original,
+                                      PyMethodDef *method_def) {
+    PyObject *descr = PyObject_GetAttrString(PyExc_BaseExceptionGroup, attribute_name);
+
+    CHECK_OBJECT(descr);
+    assert(Py_TYPE(descr) == &PyMethodDescr_Type);
+
+    PyMethodDescrObject *method_descr = (PyMethodDescrObject *)descr;
+    PyMethodDef *original_def = method_descr->d_method;
+
+    assert(original_def != NULL);
+    assert(original_def->ml_flags == METH_VARARGS);
+    assert(original_def->ml_meth != replacement);
+
+    *original = original_def->ml_meth;
+    *method_def = *original_def;
+    method_def->ml_meth = replacement;
+
+    method_descr->d_method = method_def;
+
+    Py_DECREF(descr);
+}
+
+static void patchExceptionGroupMethods(void) {
+    patchExceptionGroupMethod("split", Nuitka_BaseExceptionGroup_split, &orig_base_exception_group_split,
+                              &base_exception_group_split_method_def);
+    patchExceptionGroupMethod("subgroup", Nuitka_BaseExceptionGroup_subgroup, &orig_base_exception_group_subgroup,
+                              &base_exception_group_subgroup_method_def);
+
+    PyType_Modified((PyTypeObject *)PyExc_BaseExceptionGroup);
+}
 
 #endif
 
@@ -184,15 +438,16 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
     int overflow;
     long depth_long = Nuitka_PyLong_AsLongAndOverflow(index_value, &overflow);
 
-    Py_DECREF(index_value);
-
     PyThreadState *tstate = PyThreadState_GET();
 
     if (unlikely(depth_long == -1 && HAS_ERROR_OCCURRED(tstate))) {
+        Py_DECREF(index_value);
         return NULL;
     }
 
     if (unlikely(overflow != 0 || depth_long > INT_MAX || depth_long < INT_MIN)) {
+        Py_DECREF(index_value);
+
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_OverflowError, "Python int too large to convert to C int");
 
         return NULL;
@@ -206,7 +461,9 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
     }
 
     if ((frame != NULL) && (Nuitka_FrameIsCompiled(frame))) {
-        PyObject *result = DICT_GET_ITEM0(tstate, frame->f_globals, const_str_plain___name__);
+        Py_DECREF(index_value);
+
+        PyObject *result = DICT_GET_ITEM_WITH_HASH_ERROR1(tstate, frame->f_globals, const_str_plain___name__);
 
         if (result == NULL) {
             if (unlikely(HAS_ERROR_OCCURRED(tstate))) {
@@ -217,11 +474,13 @@ static PyObject *_sys_getframemodulename_replacement(PyObject *self, PyObject *a
             return Py_None;
         }
 
-        Py_INCREF(result);
         return result;
     }
 
-    return CALL_FUNCTION_WITH_SINGLE_ARG(tstate, orig_sys_getframemodulename, depth_arg ? depth_arg : const_int_0);
+    PyObject *result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, orig_sys_getframemodulename, index_value);
+    Py_DECREF(index_value);
+
+    return result;
 }
 
 // spell-checker: ignore getframemodulename
@@ -734,6 +993,7 @@ void patchInspectModule(PyThreadState *tstate) {
     }
 #endif
 
+#if PYTHON_VERSION < 0x3f0
     // TODO: Change this into an import hook that is executed after it is imported.
     module_inspect = IMPORT_MODULE5(tstate, const_str_plain_inspect, Py_None, Py_None, const_tuple_empty, const_int_0);
 
@@ -764,7 +1024,22 @@ void patchInspectModule(PyThreadState *tstate) {
 
         PyObject_SetAttrString(module_inspect, "getcoroutinestate", inspect_getcoroutinestate_replacement);
     }
+#endif
 
+#if PYTHON_VERSION >= 0x3c0
+    old_getasyncgenstate = LOOKUP_ATTRIBUTE(tstate, module_inspect, const_str_plain_getasyncgenstate);
+    CHECK_OBJECT(old_getasyncgenstate);
+
+    // Each compiled extension has its own type, so chain earlier replacements.
+    PyObject *inspect_getasyncgenstate_replacement =
+        PyCFunction_New(&_method_def_inspect_getasyncgenstate_replacement, NULL);
+    CHECK_OBJECT(inspect_getasyncgenstate_replacement);
+    SET_ATTRIBUTE(tstate, module_inspect, const_str_plain_getasyncgenstate, inspect_getasyncgenstate_replacement);
+    Py_DECREF(inspect_getasyncgenstate_replacement);
+#endif
+#endif
+
+#if PYTHON_VERSION >= 0x350
     module_types = IMPORT_MODULE5(tstate, const_str_plain_types, Py_None, Py_None, const_tuple_empty, const_int_0);
 
     if (module_types == NULL) {
@@ -865,6 +1140,10 @@ inspect._get_code_position=_get_code_position\n\
 
 #endif
 
+#endif
+
+#if PYTHON_VERSION >= 0x3b0 && PYTHON_VERSION < 0x3d0
+    patchExceptionGroupMethods();
 #endif
 
 #if PYTHON_VERSION >= 0x3c0

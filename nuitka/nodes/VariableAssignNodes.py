@@ -40,8 +40,8 @@ from .StatementBasesGenerated import (
     StatementAssignmentVariableFromTempVariableBase,
     StatementAssignmentVariableFromVariableBase,
     StatementAssignmentVariableGenericBase,
-    StatementAssignmentVariableHardValueBase,
     StatementAssignmentVariableIteratorBase,
+    StatementAssignmentVariableVeryTrustedBaseGeneratedBase,
 )
 from .SubscriptNodes import ExpressionSubscriptLookupForUnpack
 from .VariableDelNodes import makeStatementDelVariable
@@ -188,71 +188,57 @@ class StatementAssignmentVariableMixin(object):
                 very_trusted=old_source.isExpressionImportName(),
                 source_ref=self.source_ref,
             )
-
-            return (
-                result,
-                "new_statements",
+            change_desc = (
                 "Assignment source of '%s' is now compile time constant."
-                % self.getVariableName(),
+                % self.getVariableName()
             )
-
-        if source.isExpressionVariableRef():
+        elif source.isExpressionVariableRef():
             result = StatementAssignmentVariableFromVariable(
                 source=source,
                 variable=self.variable,
                 variable_version=self.variable_version,
                 source_ref=self.source_ref,
             )
-
-            return (
-                result,
-                "new_statements",
-                "Assignment source is now variable reference.",
-            )
-
-        if source.isExpressionTempVariableRef():
+            change_desc = "Assignment source is now variable reference."
+        elif source.isExpressionTempVariableRef():
             result = StatementAssignmentVariableFromTempVariable(
                 source=source,
                 variable=self.variable,
                 variable_version=self.variable_version,
                 source_ref=self.source_ref,
             )
-
-            return (
-                result,
-                "new_statements",
-                "Assignment source is now temp variable reference.",
-            )
-
-        if source.getTypeShape().isShapeIterator():
+            change_desc = "Assignment source is now temp variable reference."
+        elif source.getTypeShape().isShapeIterator():
             result = StatementAssignmentVariableIterator(
                 source=source,
                 variable=self.variable,
                 variable_version=self.variable_version,
                 source_ref=self.source_ref,
             )
-
-            return (
-                result,
-                "new_statements",
-                "Assignment source is now known to be iterator.",
-            )
-
-        if source.hasVeryTrustedValue():
+            change_desc = "Assignment source is now known to be iterator."
+        elif source.hasVeryTrustedValue():
             result = StatementAssignmentVariableHardValue(
                 source=source,
                 variable=self.variable,
                 variable_version=self.variable_version,
                 source_ref=self.source_ref,
             )
-
-            return (
-                result,
-                "new_statements",
-                "Assignment source is now known to be hard value.",
+            change_desc = "Assignment source is now known to be hard value."
+        elif source.isLazyImport() and (
+            old_source.isExpressionBuiltinImport()
+            or old_source.isExpressionImportName()
+        ):
+            result = StatementAssignmentVariableLazyImport(
+                source=source,
+                variable=self.variable,
+                variable_version=self.variable_version,
+                source_ref=self.source_ref,
             )
+            change_desc = "Assignment source is now known to be lazy import."
+        else:
+            return self, None, None
 
-        return self, None, None
+        return result, "new_statements", change_desc
 
     def collectVariableAccesses(self, emit_variable):
         emit_variable(self.variable)
@@ -882,11 +868,10 @@ class StatementAssignmentVariableConstantImmutableTrusted(
         return True
 
 
-class StatementAssignmentVariableHardValue(
-    StatementAssignmentVariableMixin, StatementAssignmentVariableHardValueBase
+class StatementAssignmentVariableVeryTrustedBase(
+    StatementAssignmentVariableMixin,
+    StatementAssignmentVariableVeryTrustedBaseGeneratedBase,
 ):
-    kind = "STATEMENT_ASSIGNMENT_VARIABLE_HARD_VALUE"
-
     named_children = ("source",)
     nice_children = ("assignment source",)
     node_attributes = ("variable", "variable_version")
@@ -907,9 +892,7 @@ class StatementAssignmentVariableHardValue(
     def getReleaseEscape():
         return ControlFlowDescriptionNoEscape
 
-    def computeStatement(self, trace_collection):
-        variable = self.variable
-
+    def _computeStatementSource(self, trace_collection):
         source = trace_collection.onExpression(self.subnode_source)
 
         if source.willRaiseAnyException():
@@ -920,28 +903,49 @@ class StatementAssignmentVariableHardValue(
             del self.parent
 
             return (
-                result,
-                "new_raise",
-                """\
+                None,
+                (
+                    result,
+                    "new_raise",
+                    """\
 Assignment raises exception in assigned value, removed assignment.""",
+                ),
             )
 
+        return source, None
+
+    def computeStatementAssignmentTraceUpdate(self, trace_collection, source):
+        self.variable_trace = trace_collection.onVariableSetToVeryTrustedValue(
+            variable=self.variable, version=self.variable_version, assign_node=self
+        )
+
+    @staticmethod
+    def hasVeryTrustedValue():
+        return True
+
+
+class StatementAssignmentVariableHardValue(StatementAssignmentVariableVeryTrustedBase):
+    kind = "STATEMENT_ASSIGNMENT_VARIABLE_HARD_VALUE"
+
+    def computeStatement(self, trace_collection):
+        source, raise_result = self._computeStatementSource(trace_collection)
+        if raise_result is not None:
+            return raise_result
+
+        variable = self.variable
         current_trace = trace_collection.getVariableCurrentTrace(variable)
 
-        if current_trace.isAssignTraceVeryTrusted() and (
-            source.isExpressionImportModuleHard()
-            or source.isExpressionImportModuleFixed()
+        if (
+            current_trace.isAssignTraceVeryTrusted()
+            and source.isExpressionImportModule()
         ):
-            prev_assign_node = current_trace.getAssignNode()
-            prev_source = prev_assign_node.subnode_source
+            prev_source = current_trace.getAttributeNodeVeryTrusted()
 
-            assert (
-                prev_source.isExpressionImportModuleHard()
-                or prev_source.isExpressionImportModuleFixed()
-                or prev_source.isExpressionImportModuleNameHard()
-            ), prev_source
-
-            if prev_source.getValueName() == source.getValueName():
+            if (
+                prev_source is not None
+                and prev_source.isExpressionImportModule()
+                and prev_source.getValueName() == source.getValueName()
+            ):
                 trace_collection.updateVeryTrustedModuleVariable(
                     variable,
                     old_node=source,
@@ -963,14 +967,62 @@ Assignment raises exception in assigned value, removed assignment.""",
 
         return self, None, None
 
-    def computeStatementAssignmentTraceUpdate(self, trace_collection, source):
-        self.variable_trace = trace_collection.onVariableSetToVeryTrustedValue(
-            variable=self.variable, version=self.variable_version, assign_node=self
-        )
 
-    @staticmethod
-    def hasVeryTrustedValue():
-        return True
+class StatementAssignmentVariableLazyImport(StatementAssignmentVariableVeryTrustedBase):
+    kind = "STATEMENT_ASSIGNMENT_VARIABLE_LAZY_IMPORT"
+
+    def postInitNode(self):
+        StatementAssignmentVariableVeryTrustedBase.postInitNode(self)
+        assert self.variable.getOwner().isCompiledPythonModule(), self.variable
+        assert self.subnode_source.isLazyImport(), self.subnode_source
+
+    def computeStatement(self, trace_collection):
+        variable = self.variable
+        last_trace = self.variable_trace
+
+        if (
+            last_trace is not None
+            and not last_trace.getUsageCount()
+            and last_trace.hasNoMergeOrNameUsage()
+            and variable.hasAccessesOutsideOf(trace_collection.getOwner()) is False
+        ):
+            return (
+                None,
+                "new_statements",
+                "Dropped propagated lazy import assignment to '%s'."
+                % self.getVariableName(),
+            )
+
+        source, raise_result = self._computeStatementSource(trace_collection)
+        if raise_result is not None:
+            return raise_result
+
+        assert source.isLazyImport(), source
+
+        self.computeStatementAssignmentTraceUpdate(trace_collection, source)
+
+        return self, None, None
+
+    def computeStatementAssignmentTraceUpdate(self, trace_collection, source):
+        if self.variable.isTempVariable():
+            self.variable_trace = (
+                trace_collection.onVariableSetToUnescapablePropagatedValue(
+                    variable=self.variable,
+                    version=self.variable_version,
+                    assign_node=self,
+                    replacement=lambda _replaced_node: self.subnode_source.makeClone(),
+                )
+            )
+        elif trace_collection.getVariableCurrentTrace(
+            self.variable
+        ).isUnknownStartTrace():
+            StatementAssignmentVariableVeryTrustedBase.computeStatementAssignmentTraceUpdate(
+                self, trace_collection=trace_collection, source=source
+            )
+        else:
+            self.variable_trace = trace_collection.onVariableSet(
+                variable=self.variable, version=self.variable_version, assign_node=self
+            )
 
 
 class StatementAssignmentVariableFromVariable(

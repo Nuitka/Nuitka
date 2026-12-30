@@ -10,7 +10,7 @@ scons with mismatching Python major versions. Also a binary distribution
 is enforced, to avoid being cached with wrong inline copies for the
 Python version.
 
-spellchecker: ignore chdir,pythonw,tqdm,distutil,atomicwrites,markupsafe
+spellchecker: ignore chdir,pythonw,tqdm,distutil,markupsafe
 spellchecker: ignore wininst,distclass,Containerfile,orderedset
 """
 
@@ -37,10 +37,9 @@ import fnmatch
 import re
 
 from setuptools import Distribution, setup
-from setuptools.command import easy_install
 
 from nuitka.PythonFlavors import isMSYS2MingwPython
-from nuitka.utils.Utils import isMacOS
+from nuitka.utils.Utils import isLinux, isMacOS, isWin32OrPosixWindows
 from nuitka.Version import getNuitkaVersion
 
 version = getNuitkaVersion()
@@ -115,9 +114,6 @@ addInlineCopy("tqdm")
 
 addInlineCopy("stubgen")
 
-if os.name == "nt" or sys.version_info < (3,) or sdist_mode:
-    addInlineCopy("atomicwrites")
-
 if os.name == "nt" or sdist_mode:
     addInlineCopy("clcache")
     addInlineCopy("colorama")
@@ -127,11 +123,6 @@ if (os.name == "nt" and sys.version_info >= (3, 6)) or sdist_mode:
 
 if sys.version_info < (3,) or sdist_mode:
     addInlineCopy("pkg_resources_27", do_byte_compile=sys.version_info < (3,))
-    addInlineCopy("yaml_27", do_byte_compile=sys.version_info < (3,))
-if (3,) < sys.version_info < (3, 6) or sdist_mode:
-    addInlineCopy("yaml_35", do_byte_compile=(3,) < sys.version_info < (3, 6))
-if sys.version_info >= (3, 6) or sdist_mode:
-    addInlineCopy("yaml", do_byte_compile=sys.version_info >= (3, 6))
 
 if sys.version_info < (3, 6) or sdist_mode:
     addInlineCopy("jinja2_35", do_byte_compile=sys.version_info < (3, 6))
@@ -145,8 +136,9 @@ addInlineCopy("pkg_resources")
 addInlineCopy("bin")
 
 # Needs to match the version dispatch in "nuitka/build/inline_copy/bin/scons.py".
-# Scons may be executed with a different Python than the one used
-# to install Nuitka, so include the supported inline copies regardless.
+# Scons may be executed with a different Python than the one used to install
+# Nuitka (Python 3.4 and Windows Python < 3.5 cannot run Scons themselves, and
+# --python-for-scons may select Python 3.7+), so always include scons-4.10.1.
 
 
 def addSconsInlineCopy(name, condition, do_byte_compile):
@@ -154,18 +146,14 @@ def addSconsInlineCopy(name, condition, do_byte_compile):
         addInlineCopy(name, do_byte_compile=do_byte_compile)
 
 
-# On Windows Scons is always executed with Python 3.5 or higher, regardless of
-# the Python version used to install Nuitka, so include the Scons versions for
-# those Python versions unconditionally there.
-addSconsInlineCopy(
-    "lib/scons-4.3.0",
-    condition=os.name == "nt",
-    do_byte_compile=(3, 5) <= sys.version_info < (3, 7),
+addInlineCopy(
+    "lib/scons-4.10.1",
+    do_byte_compile=sys.version_info >= (3, 7),
 )
 addSconsInlineCopy(
-    "lib/scons-4.10.1",
-    condition=os.name == "nt" or sys.version_info >= (3, 7),
-    do_byte_compile=sys.version_info >= (3, 7),
+    "lib/scons-4.3.0",
+    condition=os.name == "nt" and sys.version_info < (3, 7),
+    do_byte_compile=(3, 5) <= sys.version_info < (3, 7),
 )
 addSconsInlineCopy(
     "lib/scons-2.3.2",
@@ -201,9 +189,6 @@ package_data = {
         "inline_copy/zlib/LICENSE",
         "inline_copy/zlib/*.h",
         "inline_copy/zlib/*.c",
-        "inline_copy/hmac_sha256/LICENSE.txt",
-        "inline_copy/hmac_sha256/*.h",
-        "inline_copy/hmac_sha256/*.c",
         "inline_copy/python_hacl/LICENSE.txt",
         "inline_copy/python_hacl/hacl_312/*.h",
         "inline_copy/python_hacl/hacl_312/*.c",
@@ -229,13 +214,13 @@ package_data = {
         "containers/*.containerfile.in",
         "containers/*.containerfile.j2",
     ],
-    "nuitka.utils": ["requirements-private.txt"],
+    "nuitka.utils": ["requirements-private.txt", "tool-download-hashes.json"],
     "nuitka.format": ["biome.json"],
     "nuitka.package_config": ["nuitka-package-config-schema.json"],
 }
 
 
-data_files = []
+cmdclass = {}
 try:
     import distutils.util
 except ImportError:
@@ -269,15 +254,29 @@ if distutils_util is not None:
     distutils_util.byte_compile = byte_compile
 
 
-# We monkey patch easy install script generation to not load pkg_resources,
+try:
+    from setuptools import _scripts as setuptools_scripts
+except ImportError:
+    from setuptools.command import easy_install as setuptools_scripts
+
+# We monkey patch script generation to not load pkg_resources,
 # which is very slow to launch. This can save one second or more per launch
 # of Nuitka.
 runner_script_template = """\
 # -*- coding: utf-8 -*-
 # Launcher for Nuitka
 
-import %(package_name)s
-%(package_name)s.%(function_name)s()
+import sys
+
+if __name__ == "__main__":
+    for _suffix in ("-script.pyw", "-script.py", ".exe"):
+        if sys.argv[0].lower().endswith(_suffix):
+            sys.argv[0] = sys.argv[0][: -len(_suffix)]
+            break
+
+    import %(package_name)s
+
+    sys.exit(%(package_name)s.%(function_name)s())
 """
 
 
@@ -321,15 +320,52 @@ def get_args(cls, dist, header=None):
 
 
 try:
-    easy_install.ScriptWriter.get_args = get_args
+    setuptools_scripts.ScriptWriter.get_args = get_args
 except AttributeError:
     pass
+
+if hasattr(setuptools_scripts, "load_launcher_manifest"):
+    orig_load_launcher_manifest = setuptools_scripts.load_launcher_manifest
+
+    def load_launcher_manifest(name):
+        try:
+            return orig_load_launcher_manifest(name)
+        except (TypeError, OSError):
+            # Setuptools 80.3.1 moved load_launcher_manifest into
+            # setuptools._scripts while passing __name__ to pkg_resources (until
+            # 80.6.0) and then importlib.resources.files() (which raises
+            # TypeError for module names on Python < 3.12). The 'launcher
+            # manifest.xml' file moved from setuptools.command to setuptools in
+            # version 82.0.1.
+            if hasattr(setuptools_scripts, "resources"):
+                for package_name in ("setuptools", "setuptools.command"):
+                    res = setuptools_scripts.resources.files(package_name).joinpath(
+                        "launcher manifest.xml"
+                    )
+                    if res.is_file():
+                        return res.read_text(encoding="utf-8") % {"name": name}
+            elif hasattr(setuptools_scripts, "pkg_resources"):
+                for package_name in ("setuptools", "setuptools.command"):
+                    try:
+                        manifest = setuptools_scripts.pkg_resources.resource_string(
+                            package_name, "launcher manifest.xml"
+                        )
+                    except OSError:
+                        continue
+                    if str is bytes:
+                        return manifest % {"name": name}
+                    else:
+                        return manifest.decode("utf8") % {"name": name}
+
+            raise
+
+    setuptools_scripts.load_launcher_manifest = load_launcher_manifest
 
 
 # This is for older setuptools:
 def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=False):
     """Yield write_script() argument tuples for a distribution's entrypoints"""
-    header = easy_install.get_script_header("", executable, wininst)
+    header = setuptools_scripts.get_script_header("", executable, wininst)
     for group in "console_scripts", "gui_scripts":
         for name, package_name, function_name in _getEntryPoints(dist, group):
             script_text = runner_script_template % {
@@ -358,17 +394,17 @@ def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=F
                 yield (name + ext, hdr + script_text, "t", [name + x for x in old])
                 yield (
                     name + ".exe",
-                    easy_install.get_win_launcher(launcher_type),
-                    "b",  # write in binary mode
+                    setuptools_scripts.get_win_launcher(launcher_type),
+                    "b",
                 )
-                if not easy_install.is_64bit():
+                if not setuptools_scripts.is_64bit():
                     # install a manifest for the launcher to prevent Windows
                     #  from detecting it as an installer (which it will for
                     #  launchers like easy_install.exe). Consider only
                     #  adding a manifest for launchers detected as installers.
                     #  See Distribute #143 for details.
                     m_name = name + ".exe.manifest"
-                    yield (m_name, easy_install.load_launcher_manifest(name), "t")
+                    yield (m_name, setuptools_scripts.load_launcher_manifest(name), "t")
             else:
                 # On other platforms, we assume the right thing to do is to
                 # just write the stub with no extension.
@@ -376,11 +412,11 @@ def get_script_args(dist, executable=os.path.normpath(sys.executable), wininst=F
 
 
 try:
-    easy_install.get_script_args
+    setuptools_scripts.get_script_args
 except AttributeError:
     pass
 else:
-    easy_install.get_script_args = get_script_args
+    setuptools_scripts.get_script_args = get_script_args
 
 if str is bytes:
     binary_suffix = "2"
@@ -395,16 +431,15 @@ else:
         "nuitka%s-run = nuitka.__main__:main" % binary_suffix,
     ]
 
-
 scripts = []
 
-if sdist_mode or (os.name != "nt" and not isMacOS()):
+if sdist_mode or isLinux():
     scripts.append("bin/compile-python-for-nuitka-linux.sh")
 
 if sdist_mode or isMacOS():
     scripts.append("bin/compile-python-for-nuitka-mac.sh")
 
-if sdist_mode or os.name == "nt":
+if sdist_mode or isWin32OrPosixWindows():
     scripts.append("bin/compile-python-for-nuitka-windows.cmd")
 
 # For Windows, there are CMD batch files to launch Nuitka.
@@ -520,7 +555,7 @@ Python compiler with full language support and CPython compatibility""",
     },
     zip_safe=False,
     scripts=scripts,
-    data_files=data_files,
+    cmdclass=cmdclass,
     entry_points={
         "distutils.commands": [
             "bdist_nuitka = \

@@ -410,6 +410,382 @@ def conditionalExpressionSliceGet(given):
 
 conditionalExpressionSliceGet(True)
 
+
+def assertLambdaAndShortCircuitSideEffects():
+    events = []
+
+    def side(tag, value=1):
+        events.append(tag)
+        return value
+
+    def assertLambdaSimple():
+        assert lambda x: x
+
+    def assertLambdaDefaults():
+        assert lambda x=side("def"): x
+        assert bool(lambda x=side("bool_def"): x) is True
+        assert (not (lambda x=side("not_def"): x)) is False
+
+    def conditionalLambdaBool(cond, value):
+        res1 = 1 if (value if cond else (lambda a=side("cond1"): a)) else 0
+        res2 = 1 if not (value if cond else (lambda a=side("cond2"): a)) else 0
+        res3 = bool(value if cond else (lambda a=side("cond3"): a))
+        res4 = not (value if cond else (lambda a=side("cond4"): a))
+        res5 = 1 if (value if cond else (i for i in range(1))) else 0
+        return res1, res2, res3, res4, res5
+
+    def shortCircuitOrLambda(flag):
+        return 1 if (flag or (lambda a=side("or_lambda"): a)) else 2
+
+    def shortCircuitAndLambda(flag):
+        return 1 if (flag and (lambda a=side("and_lambda"): a)) else 2
+
+    def shortCircuitOrUnassigned(flag):
+        if flag or [un_assigned_in_branch()]:  # pylint: disable=undefined-variable
+            return "yes"
+        return "no"
+
+    def andOrInVoidSideEffects(a, b):
+        r1 = not (a or b(), 1)
+        r2 = bool((a and b(), 1))
+        return r1, r2
+
+    assertLambdaSimple()
+    assertLambdaDefaults()
+    print("assertLambdaDefaults events:", events)
+
+    del events[:]
+    print("conditionalLambdaBool True:", conditionalLambdaBool(True, 0), events)
+    del events[:]
+    print("conditionalLambdaBool False:", conditionalLambdaBool(False, 0), events)
+
+    del events[:]
+    print("shortCircuitOrLambda True:", shortCircuitOrLambda(True), events)
+    del events[:]
+    print("shortCircuitOrLambda False:", shortCircuitOrLambda(False), events)
+
+    del events[:]
+    print("shortCircuitAndLambda False:", shortCircuitAndLambda(False), events)
+    del events[:]
+    print("shortCircuitAndLambda True:", shortCircuitAndLambda(True), events)
+
+    print("shortCircuitOrUnassigned True:", shortCircuitOrUnassigned(True))
+    try:
+        shortCircuitOrUnassigned(False)
+    except NameError:
+        print("shortCircuitOrUnassigned False raised NameError")
+
+    del events[:]
+    print(
+        "andOrInVoidSideEffects 0:",
+        andOrInVoidSideEffects(0, lambda: side("void_rhs_0")),
+        events,
+    )
+    del events[:]
+    print(
+        "andOrInVoidSideEffects 1:",
+        andOrInVoidSideEffects(1, lambda: side("void_rhs_1")),
+        events,
+    )
+
+
+assertLambdaAndShortCircuitSideEffects()
+
+
+def dictTruthHashingSideEffects():
+    events = []
+
+    class CustomHashKey(object):
+        def __init__(self, tag):
+            self.tag = tag
+
+        def __hash__(self):
+            events.append(("hash", self.tag))
+            return 42
+
+        def __eq__(self, other):
+            events.append(("eq", self.tag, other.tag))
+            return False
+
+    def notDict(value):
+        return not {value: 1}
+
+    def boolDict(value):
+        return bool({value: 1})
+
+    def ifDict(value):
+        if {value: 1}:
+            return "truthy"
+        return "falsy"
+
+    def notDictPair(k1, k2):
+        return not {k1: 1, k2: 2}
+
+    def valueSide(tag):
+        events.append(("value", tag))
+        return 1
+
+    class OrderedHashKey(object):
+        def __init__(self, tag):
+            self.tag = tag
+            events.append(("key", tag))
+
+        def __hash__(self):
+            events.append(("hash", self.tag))
+            return 7
+
+    class RaisingHashKey(object):
+        def __hash__(self):
+            events.append("raising_hash")
+            raise TypeError("hash boom")
+
+    def raiseValue():
+        events.append("raise_value")
+        raise ValueError("value boom")
+
+    def dropDictOrder():
+        {
+            OrderedHashKey("drop"): valueSide("drop")
+        }  # pylint: disable=pointless-statement
+
+    def boolDictOrder():
+        return bool({OrderedHashKey("bool"): valueSide("bool")})
+
+    def notDictOrder():
+        return not {OrderedHashKey("not"): valueSide("not")}
+
+    def boolDictExceptionOrder():
+        return bool({RaisingHashKey(): raiseValue()})
+
+    def priorPairUnhashableOrder():
+        return {OrderedHashKey("prior"): valueSide("prior"), []: 1}
+
+    def nestedSideEffectsDictNot(value):
+        return not ([valueSide("nested")] and {value: 1})
+
+    def laterPairDivZeroOrder():
+        return {
+            OrderedHashKey("late"): valueSide("late"),
+            1: 1 // 0,  # pylint: disable=division-by-zero
+        }
+
+    def dictHashMutatesTrackedList():
+        state = [1]
+
+        class MutatingHashKey(object):
+            def __hash__(self):
+                state[0] = 2
+                return 1
+
+        key = MutatingHashKey()
+        state[0] = 1
+        d = {key: 1}
+        return state[0], len(d)
+
+    def multiPairRuntimeDictOrder():
+        return {
+            OrderedHashKey("m1"): valueSide("m1"),
+            OrderedHashKey("m2"): valueSide("m2"),
+        }
+
+    def multiPairRuntimeLaterRaise():
+        return {
+            OrderedHashKey("r1"): valueSide("r1"),
+            "r2": raiseValue(),
+        }
+
+    def multiPairHashMutatesLaterBorrowed():
+        box = ["before"]
+
+        class RebindKey(object):
+            def __hash__(self):
+                box[0] = "after"
+                return 1
+
+        k = RebindKey()
+        val = box[0]
+        d = {k: 1, "second": val}
+        return d["second"], box[0]
+
+    def nestedMultiPairError():
+        return {
+            OrderedHashKey("outer"): {
+                OrderedHashKey("inner"): valueSide("inner"),
+                []: 1,
+            },
+            "last": 2,
+        }
+
+    def nestedOuterFail():
+        return {
+            OrderedHashKey("outer"): {OrderedHashKey("inner"): 1},
+            []: 2,
+        }
+
+    def nonRaisingStagedDict(value):
+        key = "x" if value is None else "y"
+        return {key: 1, "z": 2}
+
+    def unhashableNotLastOrder():
+        return {1: valueSide("a"), []: valueSide("b"), 3: valueSide("c")}
+
+    def unhashableNotLastLaterRaise():
+        return {
+            1: valueSide("a"),
+            []: valueSide("b"),
+            1 // 0: 0,  # pylint: disable=division-by-zero
+        }
+
+    def sideEffectsEarlyRaisePath():
+        return {
+            1: valueSide("e1"),
+            2: 1 // 0,  # pylint: disable=division-by-zero
+            []: 3,
+        }
+
+    for name, fn in (
+        ("notDict", notDict),
+        ("boolDict", boolDict),
+        ("ifDict", ifDict),
+    ):
+        try:
+            fn([])
+        except TypeError:
+            print(name, "unhashable raised TypeError")
+
+    del events[:]
+    print("notDict custom:", notDict(CustomHashKey("d1")), events)
+    del events[:]
+    print("boolDict custom:", boolDict(CustomHashKey("d2")), events)
+    del events[:]
+    print("ifDict custom:", ifDict(CustomHashKey("d3")), events)
+    del events[:]
+    print(
+        "notDictPair custom:",
+        notDictPair(CustomHashKey("dp1"), CustomHashKey("dp2")),
+        events,
+    )
+    del events[:]
+    dropDictOrder()
+    print("dropDictOrder:", events)
+    del events[:]
+    print("boolDictOrder:", boolDictOrder(), events)
+    del events[:]
+    print("notDictOrder:", notDictOrder(), events)
+    del events[:]
+    try:
+        boolDictExceptionOrder()
+    except Exception as e:
+        print("boolDictExceptionOrder:", type(e).__name__, events)
+    del events[:]
+    try:
+        priorPairUnhashableOrder()
+    except TypeError:
+        print("priorPairUnhashableOrder raised TypeError:", events)
+    del events[:]
+    try:
+        nestedSideEffectsDictNot([])
+    except TypeError:
+        print("nestedSideEffectsDictNot unhashable raised TypeError:", events)
+    del events[:]
+    print(
+        "nestedSideEffectsDictNot custom:",
+        nestedSideEffectsDictNot(CustomHashKey("nd1")),
+        events,
+    )
+    del events[:]
+    try:
+        laterPairDivZeroOrder()
+    except ZeroDivisionError:
+        print("laterPairDivZeroOrder raised ZeroDivisionError:", events)
+    print("dictHashMutatesTrackedList:", dictHashMutatesTrackedList())
+    del events[:]
+    print("multiPairRuntimeDictOrder:", len(multiPairRuntimeDictOrder()), events)
+    del events[:]
+    try:
+        multiPairRuntimeLaterRaise()
+    except ValueError:
+        print("multiPairRuntimeLaterRaise raised ValueError:", events)
+    print("multiPairHashMutatesLaterBorrowed:", multiPairHashMutatesLaterBorrowed())
+    del events[:]
+    try:
+        nestedMultiPairError()
+    except TypeError:
+        print("nestedMultiPairError raised TypeError:", events)
+    del events[:]
+    try:
+        nestedOuterFail()
+    except TypeError:
+        print("nestedOuterFail raised TypeError:", events)
+    print("nonRaisingStagedDict:", nonRaisingStagedDict(None), nonRaisingStagedDict(1))
+    del events[:]
+    try:
+        1 // 0
+    except ZeroDivisionError:
+        try:
+            {OrderedHashKey("except"): 1, []: 2}
+        except TypeError:
+            print("stagedDictInExcept raised TypeError:", events)
+    del events[:]
+    try:
+        unhashableNotLastOrder()
+    except TypeError:
+        print("unhashableNotLastOrder raised TypeError:", events)
+    del events[:]
+    try:
+        unhashableNotLastLaterRaise()
+    except Exception as e:
+        print("unhashableNotLastLaterRaise:", type(e).__name__, events)
+    del events[:]
+    try:
+        sideEffectsEarlyRaisePath()
+    except Exception as e:
+        print("sideEffectsEarlyRaisePath:", type(e).__name__, events)
+
+
+dictTruthHashingSideEffects()
+
+
+g_dict_borrowed_val = None
+
+
+def dictHashClearsBorrowedGlobal():
+    global g_dict_borrowed_val  # pylint: disable=global-statement
+
+    class ClearingKey(object):
+        def __hash__(self):
+            global g_dict_borrowed_val  # pylint: disable=global-statement
+            g_dict_borrowed_val = None
+            return 1
+
+    class CollidingEqKey(object):
+        def __hash__(self):
+            return hash("const")
+
+        def __eq__(self, other):
+            global g_dict_borrowed_val  # pylint: disable=global-statement
+            g_dict_borrowed_val = None
+            return False
+
+    g_dict_borrowed_val = ["single_alive"]
+    d1 = {ClearingKey(): g_dict_borrowed_val}
+
+    g_dict_borrowed_val = ["multi_alive"]
+    d2 = {ClearingKey(): g_dict_borrowed_val, 1: 2}
+
+    g_dict_borrowed_val = ["colliding_alive"]
+    d3 = {CollidingEqKey(): 1, "const": g_dict_borrowed_val}
+
+    print(
+        "dictHashClearsBorrowedGlobal:",
+        list(d1.values()),
+        [v for v in d2.values() if isinstance(v, list)],
+        d3["const"],
+    )
+
+
+dictHashClearsBorrowedGlobal()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

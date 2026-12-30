@@ -75,7 +75,10 @@ from nuitka.nodes.ConstantRefNodes import (
     ExpressionConstantNoneRef,
     makeConstantRefNode,
 )
-from nuitka.nodes.ExceptionNodes import StatementRaiseException
+from nuitka.nodes.ExceptionNodes import (
+    StatementRaiseException,
+    StatementReraiseExceptionExplicit,
+)
 from nuitka.nodes.FunctionNodes import (
     ExpressionFunctionRef,
     makeExpressionFunctionCreation,
@@ -132,6 +135,8 @@ from nuitka.options.Options import (
 )
 from nuitka.pgo.Pgo import decideCompilationFromPGO
 from nuitka.plugins.Hooks import (
+    decideBytecodeCache,
+    decideBytecodeLineNumbers,
     decideCompilation,
     decideDocStrings,
     onModuleDiscovered,
@@ -161,7 +166,10 @@ from .ReformulationAssignmentStatements import (
     buildTypeVarNode,
     buildTypeVarTupleNode,
 )
-from .ReformulationBooleanExpressions import buildBoolOpNode
+from .ReformulationBooleanExpressions import (
+    buildBoolOpNode,
+    buildBranchCondition,
+)
 from .ReformulationCallExpressions import buildCallNode
 from .ReformulationClasses import buildClassNode
 from .ReformulationComparisonExpressions import buildComparisonNode
@@ -229,7 +237,6 @@ from .TreeHelpers import (
     getBuildContext,
     getKind,
     makeModuleFrame,
-    makeReraiseExceptionStatement,
     makeStatementsSequenceFromStatement,
     mangleName,
     parseSourceCodeToAst,
@@ -276,7 +283,7 @@ def buildConditionNode(provider, node, source_ref):
     # into nested conditional statements. spell-checker: ignore orelse
 
     return makeStatementConditional(
-        condition=buildNode(provider, node.test, source_ref),
+        condition=buildBranchCondition(provider, node.test, source_ref),
         yes_branch=buildStatementsNode(
             provider=provider, nodes=node.body, source_ref=source_ref
         ),
@@ -369,7 +376,7 @@ def buildRaiseNode(provider, node, source_ref):
         assert exception_trace is None
         assert exception_cause is None
 
-        result = makeReraiseExceptionStatement(source_ref=source_ref)
+        result = StatementReraiseExceptionExplicit(source_ref=source_ref)
     else:
         result = StatementRaiseException(
             exception_type=exception_type,
@@ -635,7 +642,7 @@ def buildReprNode(provider, node, source_ref):
 
 def buildConditionalExpressionNode(provider, node, source_ref):
     return ExpressionConditional(
-        condition=buildNode(provider, node.test, source_ref),
+        condition=buildBranchCondition(provider, node.test, source_ref),
         expression_yes=buildNode(provider, node.body, source_ref),
         expression_no=buildNode(provider, node.orelse, source_ref),
         source_ref=source_ref,
@@ -814,7 +821,9 @@ def _makeModuleDeferredAnnotateStatement(provider, source_ref):
     # annotation values are built inside the annotate function body, so a module-level
     # forward reference is only resolved when "__annotations__" is accessed, not at import.
     outer_body, return_statement = makeDeferredAnnotateFunctionBody(
-        provider=provider, source_ref=source_ref
+        provider=provider,
+        ast_nodes=[ast_node for _, ast_node, _ in provider.deferred_annotations],
+        source_ref=source_ref,
     )
 
     annotations = []
@@ -1138,8 +1147,10 @@ def _loadUncompiledModuleFromCache(
             module_name=module_name,
             source_code=source_code,
             filename=source_ref.getFilename(),
+            source_filename=source_ref.getFilename(),
             is_package=is_package,
             remove_doc_strings=not decideDocStrings(result),
+            remove_line_numbers=not decideBytecodeLineNumbers(result),
         )
     )
 
@@ -1215,6 +1226,7 @@ def _createModule(
             mode == "bytecode"
             and not is_top
             and not shallDisableBytecodeCacheUsage()
+            and decideBytecodeCache(module_name=module_name) is not False
             and hasCachedImportedModuleUsageAttempts(
                 module_name=module_name, source_code=source_code, source_ref=source_ref
             )
@@ -1383,8 +1395,10 @@ Cannot compile module '%s' because its code is too complex, included as bytecode
             module_name=module_name,
             source_code=source_code,
             filename=module_filename,
+            source_filename=module_filename,
             is_package=is_package,
             remove_doc_strings=not decideDocStrings(result),
+            remove_line_numbers=not decideBytecodeLineNumbers(result),
         )
     )
 

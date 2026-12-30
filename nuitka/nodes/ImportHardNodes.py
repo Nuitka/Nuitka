@@ -3,6 +3,8 @@
 
 """Nodes representing more trusted imports."""
 
+from abc import abstractmethod
+
 from nuitka.importing.Importing import (
     locateModule,
     makeModuleUsageAttempt,
@@ -11,6 +13,48 @@ from nuitka.importing.Importing import (
 from nuitka.utils.ModuleNames import ModuleName
 
 from .ExpressionBases import ExpressionBase
+
+
+class ExpressionImportModuleMixin(object):
+    __slots__ = ()
+
+    @staticmethod
+    def isExpressionImportModule():
+        return True
+
+    @abstractmethod
+    def getValueName(self):
+        pass
+
+
+def makeHardModuleUsageAttempts(module_name, source_ref):
+    module_name = ModuleName(module_name)
+
+    (
+        _module_name,
+        module_filename,
+        module_kind,
+        finding,
+    ) = locateModule(
+        module_name=module_name,
+        parent_package=None,
+        level=0,
+    )
+
+    assert finding != "not-found", module_name
+    assert _module_name == module_name, (module_name, _module_name)
+
+    return makeParentModuleUsagesAttempts(
+        makeModuleUsageAttempt(
+            module_name=module_name,
+            filename=module_filename,
+            module_kind=module_kind,
+            finding=finding,
+            level=0,
+            source_ref=source_ref,
+            reason="import",
+        )
+    )
 
 
 class ExpressionImportHardBase(ExpressionBase):
@@ -28,31 +72,15 @@ class ExpressionImportHardBase(ExpressionBase):
 
         self.module_name = ModuleName(module_name)
 
-        (
-            _module_name,
-            self.module_filename,
-            self.module_kind,
-            self.finding,
-        ) = locateModule(
-            module_name=self.module_name,
-            parent_package=None,
-            level=0,
+        self.module_usages = makeHardModuleUsageAttempts(
+            module_name=self.module_name, source_ref=self.source_ref
         )
 
-        assert self.finding != "not-found", self.module_name
-        assert _module_name == self.module_name, (self.module_name, _module_name)
-
-        self.module_usages = makeParentModuleUsagesAttempts(
-            makeModuleUsageAttempt(
-                module_name=self.module_name,
-                filename=self.module_filename,
-                module_kind=self.module_kind,
-                finding=self.finding,
-                level=0,
-                source_ref=self.source_ref,
-                reason="import",
-            )
-        )
+        target_usage = self.module_usages[-1]
+        assert target_usage.module_name == self.module_name
+        self.module_filename = target_usage.filename
+        self.module_kind = target_usage.module_kind
+        self.finding = target_usage.finding
 
     def getModuleUsageAttempts(self):
         return self.module_usages
@@ -117,6 +145,10 @@ class ExpressionImportModuleNameHardMaybeExists(ExpressionImportModuleNameHardBa
     def mayRaiseException(exception_type):
         return True
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 class ExpressionImportModuleNameHardExists(ExpressionImportModuleNameHardBase):
     """Hard-coded attribute import (e.g. 'sys.stdout') known to exist."""
@@ -135,6 +167,9 @@ class ExpressionImportModuleNameHardExists(ExpressionImportModuleNameHardBase):
         return not self.module_guaranteed
 
     def mayRaiseException(self, exception_type):
+        return not self.module_guaranteed
+
+    def mayRaiseExceptionOperation(self):
         return not self.module_guaranteed
 
     def computeExpressionCallViaVariable(

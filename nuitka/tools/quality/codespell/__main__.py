@@ -39,7 +39,7 @@ def _isIgnoredFile(filename):
 
 
 def _isSpellcheckerIgnoringFile(filename):
-    return "spell-checker: disable" in getFileContents(filename)
+    return "spell-checker: disable" in getFileContents(filename, encoding="utf-8")
 
 
 def _isGeneratedFile(contents):
@@ -121,7 +121,7 @@ def runCodespell(codespell_binary, filenames, verbose, write):
             if areSamePaths(__file__, filename):
                 continue
 
-            contents = getFileContents(filename)
+            contents = getFileContents(filename, encoding="utf-8")
 
             if not _isGeneratedFile(contents):
                 unused_ignores = _checkIgnoreWords(contents)

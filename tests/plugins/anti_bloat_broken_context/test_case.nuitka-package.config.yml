@@ -1,0 +1,34 @@
+# yamllint disable rule:line-length
+# yamllint disable rule:indentation
+# yamllint disable rule:comments-indentation
+# yamllint disable rule:comments
+# too many spelling things, spell-checker: disable
+---
+- module-name: 'broken_context_pkg' # checksum: 3162c96
+  anti-bloat:
+    - description: 'test that broken context code does not abort compilation'
+      context:
+        - 'raise ImportError("first line\nIMPORTANT: second line\nOriginal error was: broken")'
+      replacements_plain:
+        'PLAIN_MARKER = 1': 'PLAIN_MARKER = 2'
+      replacements:
+        'CODE_MARKER = 1': '"CODE_MARKER = " + repr(definitely_not_installed_package.VALUE)'
+      change_class:
+        'ChangedClass': 'un-usable'
+      change_function:
+        'changed_function': "'(lambda: 2)'"
+      append_result: 'repr(definitely_not_installed_package.VALUE)'
+    - description: 'sibling package config still applies'
+      replacements_plain:
+        'SIBLING_MARKER = 1': 'SIBLING_MARKER = 2'
+    - description: 'context code is not evaluated for non-matching replacements'
+      context:
+        - 'raise SystemExit("context code must not be evaluated")'
+      replacements_re:
+        'NEVER_MATCHES_ANYTHING': 'unreachable'
+    - description: 'deletion-created coded replacement evaluates context'
+      context:
+        - 'raise ImportError("broken deletion context")'
+      replacements:
+        'XX': '""'
+        'AB': 'repr(undefined_context_name)'

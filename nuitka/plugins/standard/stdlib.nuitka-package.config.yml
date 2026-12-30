@@ -4,11 +4,11 @@
 # yamllint disable rule:comments
 # too many spelling things, spell-checker: disable
 ---
-- module-name: '_ctypes' # checksum: 65b980ed
+- module-name: '_ctypes' # checksum: b8e03901
   implicit-imports:
     - depends:
         - 'ctypes._layout'
-      when: 'not has_builtin_module("_ctypes")'
+      when: 'python314_or_higher and not has_builtin_module("_ctypes")'
 
 - module-name: '_curses_panel' # checksum: c9b072ec
   implicit-imports:
@@ -50,13 +50,6 @@
       change_function:
         '_test': "'(lambda: None)'"
 
-- module-name: 'bisect' # checksum: 8255002d
-  anti-bloat:
-    - description: 'avoid _bisect module usage'
-      no-auto-follow:
-        '_bisect': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_bisect")'
-
 - module-name: 'calendar' # checksum: 6a44b57d
   anti-bloat:
     - description: 'remove module ability to run as a binary'
@@ -76,18 +69,34 @@
         '_crypt module was not built as part of CPython': '_crypt module was not included, used --include-module=_crypt'
       when: 'not has_builtin_module("_crypt")'
 
+- module-name: 'ctypes' # checksum: 6f1cf90c
+  anti-bloat:
+    - description: 'remove comtypes dependency'
+      no-auto-follow:
+        'comtypes': 'ignore'
+    - description: 'avoid unused sysconfig import on platforms with direct libpython access'
+      replacements_plain:
+        'import sysconfig as _sysconfig': ''
+      when: 'python313_or_higher and before_python315 and not android and not posix_windows'
+    - description: 'avoid unused lazy sysconfig import on platforms with direct libpython access'
+      replacements_plain:
+        'lazy import sysconfig as _sysconfig': ''
+      when: 'python315_or_higher and not android and not posix_windows'
+  implicit-imports:
+    - depends:
+        - 'ctypes._layout'
+      when: 'python314_or_higher and has_builtin_module("_ctypes")'
+
 - module-name: 'ctypes.util' # checksum: 820d21fd
   anti-bloat:
     - description: 'remove module ability to run as a binary'
       change_function:
         'test': "'(lambda: None)'"
 
-- module-name: 'datetime' # checksum: e5cb7fa3
-  anti-bloat:
-    - description: 'avoid _datetime module usage'
-      no-auto-follow:
-        '_datetime': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_datetime")'
+- module-name: 'curses' # checksum: 6982eea
+  implicit-imports:
+    - depends:
+        - '_curses'
 
 - module-name: 'difflib' # checksum: 167cb032
   anti-bloat:
@@ -148,12 +157,10 @@
         '_test': "'(lambda: None)'"
         'main': "'(lambda: None)'"
 
-- module-name: 'heapq' # checksum: 406ad100
-  anti-bloat:
-    - description: 'avoid _heapq module usage'
-      no-auto-follow:
-        '_datetime': 'may slow down by using fallback implementation'
-      when: 'not has_builtin_module("_heapq")'
+- module-name: 'idlelib' # checksum: 8d059869
+  data-files:
+    - dirs:
+        - 'Icons'
 
 - module-name: 'imghdr' # checksum: 820d21fd
   anti-bloat:
@@ -226,6 +233,12 @@
     - description: "workaround for 'sys.frozen' not being set"
       replacements_plain:
         "getattr(sys, 'frozen', False)": 'True'
+
+- module-name: 'multiprocessing.util' # checksum: df30b465
+  anti-bloat:
+    - description: 'avoid test module usage'
+      no-auto-follow:
+        'test': 'ignore'
 
 - module-name: 'opcode' # checksum: bef1771d
   implicit-imports:
@@ -324,11 +337,18 @@
       change_function:
         'test': "'(lambda: None)'"
 
-- module-name: 'sysconfig' # checksum: f2059e78
+- module-name: 'sysconfig' # checksum: 59e0512e
   anti-bloat:
     - replacements:
         'osname, host, release, version, machine = os.uname()': "'osname, host, release, version, machine = os.uname(); osname = %r' % os.uname()[0]"
       when: 'not win32'
+    - description: 'avoid probing CPython source tree layout and non-existent sys.executable in standalone mode'
+      replacements_plain:
+        '_safe_realpath(sys.executable)': 'os.path.abspath(sys.executable)'
+        '_safe_realpath(_PROJECT_BASE).startswith(': 'False and ('
+        'for fn in ("Setup", "Setup.local"):': 'for fn in ():'
+        'for fn in ("Setup.dist", "Setup.local"):': 'for fn in ():'
+      when: 'standalone'
 
 - module-name: 'tabnanny' # checksum: 6a44b57d
   anti-bloat:
@@ -371,11 +391,6 @@
     - description: 'remove module ability to run as a binary'
       change_function:
         'test': "'(lambda: None)'"
-
-- module-name: 'wsgiref.simple_server' # checksum: 24359f69
-  implicit-imports:
-    - depends:
-        - 'http.server'
 
 - module-name: 'xml.sax' # checksum: 82b0a965
   implicit-imports:

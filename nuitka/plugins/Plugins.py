@@ -7,6 +7,7 @@ Plugin author documentation and hook contracts live on 'NuitkaPluginBase' in
 'PluginBase'.
 """
 
+import ast
 import fnmatch
 import inspect
 import os
@@ -67,6 +68,7 @@ from nuitka.utils.FileOperations import (
 from nuitka.utils.Importing import importFileAsModule
 from nuitka.utils.ModuleNames import (
     ModuleName,
+    checkAbsoluteModuleName,
     checkModuleName,
     makeTriggerModuleName,
     post_module_load_trigger_name,
@@ -82,13 +84,18 @@ active_plugins = OrderedDict()
 active_plugins_with_implicit_imports = []
 active_plugins_with_create_virtual_module = []
 active_plugins_with_decide_compilation = []
+active_plugins_with_decide_bytecode_cache = []
 active_plugins_with_decide_annotations = []
 active_plugins_with_decide_doc_strings = []
 active_plugins_with_decide_assertions = []
+active_plugins_with_decide_bytecode_line_numbers = []
+active_plugins_with_decide_bytecode_column_numbers = []
 active_plugins_with_decide_needs_frame_locals_proxy = []
+active_plugins_with_frozen_module_ast = []
 active_plugins_with_function_body_parsing = []
 active_plugins_with_class_body_parsing = []
 active_plugins_with_variable_constant_value = []
+active_plugins_with_lazy_import_targets = []
 plugin_name2plugin_classes = {}
 plugin_options = OrderedDict()
 plugin_values = {}
@@ -132,15 +139,41 @@ def withPluginModuleProblemReporting(plugin, module):
     return withPluginModuleNameProblemReporting(plugin, module.getFullName())
 
 
-def _addActivePlugin(plugin_class, args, force=False):
+def _insertPluginSorted(plugin_list, plugin_instance):
+    plugin_priority = plugin_instance.plugin_priority
+
+    for index, existing in enumerate(plugin_list):
+        if existing.plugin_priority > plugin_priority:
+            plugin_list.insert(index, plugin_instance)
+            return
+
+    plugin_list.append(plugin_instance)
+
+
+def _insertActivePluginSorted(plugin_name, plugin_instance):
+    plugin_priority = plugin_instance.plugin_priority
+
+    items = list(active_plugins.items())
+
+    for index, (_existing_name, existing_plugin) in enumerate(items):
+        if existing_plugin.plugin_priority > plugin_priority:
+            items.insert(index, (plugin_name, plugin_instance))
+            break
+    else:
+        items.append((plugin_name, plugin_instance))
+
+    active_plugins.clear()
+    active_plugins.update(items)
+
+
+def _addActivePlugin(plugin_class, args):
     plugin_name = plugin_class.plugin_name
 
     # No duplicates please.
-    if not force:
-        assert plugin_name not in active_plugins, (
-            plugin_name,
-            active_plugins[plugin_name],
-        )
+    assert plugin_name not in active_plugins, (
+        plugin_name,
+        active_plugins[plugin_name],
+    )
 
     if args:
         plugin_args = getPluginOptions(plugin_name)
@@ -152,7 +185,7 @@ def _addActivePlugin(plugin_class, args, force=False):
 
     assert isinstance(plugin_instance, NuitkaPluginBase), plugin_instance
 
-    active_plugins[plugin_name] = plugin_instance
+    _insertActivePluginSorted(plugin_name, plugin_instance)
 
     plugin_type = type(plugin_instance)
 
@@ -160,21 +193,35 @@ def _addActivePlugin(plugin_class, args, force=False):
         ("getImplicitImports", active_plugins_with_implicit_imports),
         ("createVirtualModule", active_plugins_with_create_virtual_module),
         ("decideCompilation", active_plugins_with_decide_compilation),
+        ("decideBytecodeCache", active_plugins_with_decide_bytecode_cache),
         ("decideAnnotations", active_plugins_with_decide_annotations),
         ("decideDocStrings", active_plugins_with_decide_doc_strings),
         ("decideAssertions", active_plugins_with_decide_assertions),
         (
+            "decideBytecodeLineNumbers",
+            active_plugins_with_decide_bytecode_line_numbers,
+        ),
+        (
+            "decideBytecodeColumnNumbers",
+            active_plugins_with_decide_bytecode_column_numbers,
+        ),
+        (
             "decideNeedsFrameLocalsProxy",
             active_plugins_with_decide_needs_frame_locals_proxy,
         ),
+        ("onFrozenModuleAst", active_plugins_with_frozen_module_ast),
         ("onFunctionBodyParsing", active_plugins_with_function_body_parsing),
         ("onClassBodyParsing", active_plugins_with_class_body_parsing),
         ("getVariableConstantValue", active_plugins_with_variable_constant_value),
+        ("getLazyImportTargets", active_plugins_with_lazy_import_targets),
     ):
-        if getattr(plugin_type, callback_name) is not getattr(
-            NuitkaPluginBase, callback_name
+        plugin_callback = getattr(plugin_type, callback_name)
+        base_callback = getattr(NuitkaPluginBase, callback_name)
+
+        if getattr(plugin_callback, "__func__", plugin_callback) is not getattr(
+            base_callback, "__func__", base_callback
         ):
-            plugin_collection.append(plugin_instance)
+            _insertPluginSorted(plugin_collection, plugin_instance)
 
     is_gui_toolkit_plugin = getattr(plugin_class, "plugin_gui_toolkit", False)
 
@@ -230,40 +277,6 @@ def _getFullLongOptionName(option_name):
     return None
 
 
-def _getPluginSortKey(plugin):
-    return plugin.plugin_priority
-
-
-def _sortActivePlugins():
-    """Sort active plugins by their requested callback priority.
-
-    Notes:
-        This is a stable sort, so plugins with equal priority keep their
-        previous order, i.e. standard plugins remain sorted by name, and
-        user plugins remain last. Higher priorities are called later.
-    """
-    for plugin_list in (
-        active_plugins_with_implicit_imports,
-        active_plugins_with_create_virtual_module,
-        active_plugins_with_decide_compilation,
-        active_plugins_with_decide_annotations,
-        active_plugins_with_decide_doc_strings,
-        active_plugins_with_decide_assertions,
-        active_plugins_with_decide_needs_frame_locals_proxy,
-        active_plugins_with_function_body_parsing,
-        active_plugins_with_class_body_parsing,
-        active_plugins_with_variable_constant_value,
-    ):
-        plugin_list.sort(key=_getPluginSortKey)
-
-    active_plugins_sorted = sorted(
-        active_plugins.items(), key=lambda item: _getPluginSortKey(item[1])
-    )
-
-    active_plugins.clear()
-    active_plugins.update(active_plugins_sorted)
-
-
 def getActivePlugins():
     """Return list of active plugins.
 
@@ -275,54 +288,6 @@ def getActivePlugins():
     return active_plugins.values()
 
 
-def getContainerNamesAvailable():
-    """Get container files announced by active plugins.
-
-    Returns:
-        dict of container name to plugin offering it
-
-    """
-    result = {}
-
-    for plugin in getActivePlugins():
-        for container_name in plugin.getContainerNamesAvailable():
-            result[container_name] = plugin
-
-    return result
-
-
-def getContainerFileContents(container_name):
-    """Ask the providing plugin for a container file's contents.
-
-    Args:
-        container_name: name of the container to create the file for
-
-    Returns:
-        str or None, contents of the container file
-
-    """
-    plugin = getContainerNamesAvailable().get(container_name, None)
-
-    if plugin is None:
-        return None
-
-    return plugin.getContainerFileContents(container_name)
-
-
-def onContainerSelection(container_name):
-    """Notify active plugins about the container that was selected.
-
-    Args:
-        container_name: name of the container to be used
-
-    Returns:
-        None
-
-    """
-    for plugin in getActivePlugins():
-        plugin.onContainerSelection(container_name)
-
-
 def getActiveQtPlugin():
     """Get active Qt plugin name."""
     for plugin_name in getQtPluginNames():
@@ -330,6 +295,16 @@ def getActiveQtPlugin():
             return plugin_name
 
     return None
+
+
+def getActiveQtPluginInstance():
+    """Get active Qt plugin instance, or None."""
+    plugin_name = getActiveQtPlugin()
+
+    if plugin_name is None:
+        return None
+    else:
+        return active_plugins[plugin_name]
 
 
 def getActiveQtPluginBindingName():
@@ -930,6 +905,38 @@ through implicit import by '%s' plugin encountered."""
             plugin.onPostProcessingResources(result_filename, onefile)
 
     @staticmethod
+    def _getContainerNameProviders():
+        result = {}
+
+        for plugin in getActivePlugins():
+            for container_name in plugin.getContainerNamesAvailable():
+                result[container_name] = plugin
+
+        return result
+
+    @classmethod
+    def getContainerNamesAvailable(cls):
+        """Get container names announced by active plugins."""
+        return tuple(cls._getContainerNameProviders())
+
+    @classmethod
+    def getContainerFileContents(cls, container_name):
+        """Ask the providing plugin for a container file's contents."""
+        plugin = cls._getContainerNameProviders().get(container_name, None)
+
+        if plugin is None:
+            return None
+
+        return plugin.getContainerFileContents(container_name)
+
+    @staticmethod
+    @counted_plugin_method
+    def onContainerSelection(container_name):
+        """Notify active plugins about the container that was selected."""
+        for plugin in getActivePlugins():
+            plugin.onContainerSelection(container_name)
+
+    @staticmethod
     @counted_plugin_method
     def onFinalResult(filename):
         """Let plugins add to final binary in some way, then let them see it final"""
@@ -975,10 +982,9 @@ through implicit import by '%s' plugin encountered."""
 
         for plugin in getActivePlugins():
             with withPluginModuleProblemReporting(plugin, module):
-                for entry_point in _iterateExtraBinaries(
-                    plugin, plugin.getExtraDlls(module)
-                ):
-                    result.append(entry_point)
+                result.extend(
+                    _iterateExtraBinaries(plugin, plugin.getExtraDlls(module))
+                )
 
         return result
 
@@ -1390,6 +1396,21 @@ through implicit import by '%s' plugin encountered."""
 
     @staticmethod
     @counted_plugin_method
+    def onFrozenModuleAst(module_name, source_filename, is_package, tree):
+        assert type(module_name) is ModuleName
+        assert isinstance(tree, ast.Module), tree
+
+        for plugin in active_plugins_with_frozen_module_ast:
+            with withPluginModuleNameProblemReporting(plugin, module_name):
+                plugin.onFrozenModuleAst(
+                    module_name=module_name,
+                    source_filename=source_filename,
+                    is_package=is_package,
+                    tree=tree,
+                )
+
+    @staticmethod
+    @counted_plugin_method
     def onFrozenModuleBytecode(module_name, is_package, bytecode):
         assert type(module_name) is ModuleName
         assert bytecode.__class__.__name__ == "code"
@@ -1680,6 +1701,21 @@ through incomplete set import by '%s' plugin encountered."""
             plugins_list=active_plugins_with_decide_compilation,
             registered_values=cls.registered_compilation_decisions.get(module_name),
         )
+
+    @classmethod
+    @counted_plugin_method
+    def decideBytecodeCache(cls, module_name):
+        """Return whether plugins allow bytecode caching for a module.
+
+        Notes:
+            Any plugin returning False vetoes caching, so that a module is
+            compiled again rather than reusing potentially incomplete results.
+        """
+        for plugin in active_plugins_with_decide_bytecode_cache:
+            if plugin.decideBytecodeCache(module_name=module_name) is False:
+                return False
+
+        return True
 
     @staticmethod
     @counted_plugin_method
@@ -1994,6 +2030,55 @@ through incomplete set import by '%s' plugin encountered."""
         cls._variable_constant_cache[cache_key] = None
         return None
 
+    _lazy_import_targets_cache = {}
+
+    @classmethod
+    def getLazyImportTargets(cls, module_name):
+        if not active_plugins_with_lazy_import_targets:
+            return ()
+
+        cached = cls._lazy_import_targets_cache.get(module_name)
+        if cached is not None:
+            return cached
+
+        targets = OrderedSet()
+
+        for plugin in active_plugins_with_lazy_import_targets:
+            with withPluginModuleNameProblemReporting(plugin, module_name):
+                plugin_targets = plugin.getLazyImportTargets(module_name=module_name)
+
+                if plugin_targets is None or isinstance(plugin_targets, basestring):
+                    return plugin.sysexit(
+                        """\
+Plugin '%s' must return an iterable of module names from \
+'getLazyImportTargets', not %r (for module '%s')."""
+                        % (plugin.plugin_name, plugin_targets, module_name)
+                    )
+
+                try:
+                    iterator = iter(plugin_targets)
+                except TypeError:
+                    return plugin.sysexit(
+                        """\
+Plugin '%s' must return an iterable of module names from \
+'getLazyImportTargets', not %r (for module '%s')."""
+                        % (plugin.plugin_name, plugin_targets, module_name)
+                    )
+
+                for target in iterator:
+                    if not checkAbsoluteModuleName(target):
+                        return plugin.sysexit(
+                            """\
+Plugin '%s' returned an invalid lazy-import module name %r (for module '%s')."""
+                            % (plugin.plugin_name, target, module_name)
+                        )
+
+                    targets.add(ModuleName(target))
+
+        result = tuple(targets)
+        cls._lazy_import_targets_cache[module_name] = result
+        return result
+
     cache_contribution_values_cache = {}
 
     @classmethod
@@ -2085,24 +2170,20 @@ through incomplete set import by '%s' plugin encountered."""
 
     @classmethod
     def decideAnnotations(cls, module_name):
-        # For Python2 it's not a thing.
+        # Python 2 has no annotation syntax.
+        if str is bytes:
+            return False
+
         if module_name not in cls.decide_annotations_cache:
-            if str is bytes:
-                cls.decide_annotations_cache[module_name] = False
-            else:
-                cls.decide_annotations_cache[module_name] = (
-                    cls._decideWithoutDisagreement(
-                        call_per_plugin=lambda plugin: plugin.decideAnnotations(
-                            module_name
-                        ),
-                        legal_values=(None, True, False),
-                        abstain_values=(None,),
-                        method_name="decideAnnotations",
-                        default_value=not hasPythonFlagNoAnnotations(),
-                        plugins_list=active_plugins_with_decide_annotations,
-                        registered_values=None,
-                    )
-                )
+            cls.decide_annotations_cache[module_name] = cls._decideWithoutDisagreement(
+                call_per_plugin=lambda plugin: plugin.decideAnnotations(module_name),
+                legal_values=(None, True, False),
+                abstain_values=(None,),
+                method_name="decideAnnotations",
+                default_value=not hasPythonFlagNoAnnotations(),
+                plugins_list=active_plugins_with_decide_annotations,
+                registered_values=None,
+            )
 
         return cls.decide_annotations_cache[module_name]
 
@@ -2168,6 +2249,59 @@ through incomplete set import by '%s' plugin encountered."""
             )
 
         return cls.decide_assertions_cache[module_name]
+
+    decide_bytecode_line_numbers_cache = {}
+
+    @classmethod
+    def decideBytecodeLineNumbers(cls, module):
+        assert states.is_full_compat is not None
+
+        module_name = module.getFullName()
+
+        if module_name not in cls.decide_bytecode_line_numbers_cache:
+            cls.decide_bytecode_line_numbers_cache[module_name] = (
+                cls._decideWithoutDisagreement(
+                    call_per_plugin=lambda plugin: plugin.decideBytecodeLineNumbers(
+                        module_name
+                    ),
+                    legal_values=(None, True, False),
+                    abstain_values=(None,),
+                    method_name="decideBytecodeLineNumbers",
+                    default_value=states.is_full_compat
+                    or not module.isStandardLibraryModule(),
+                    plugins_list=active_plugins_with_decide_bytecode_line_numbers,
+                    registered_values=None,
+                )
+            )
+
+        return cls.decide_bytecode_line_numbers_cache[module_name]
+
+    decide_bytecode_column_numbers_cache = {}
+
+    @classmethod
+    def decideBytecodeColumnNumbers(cls, module_name):
+        assert states.is_full_compat is not None
+
+        # Python < 3.11 bytecode has no PEP 657 column table, so nothing to remove.
+        if python_version < 0x3B0:
+            return True
+
+        if module_name not in cls.decide_bytecode_column_numbers_cache:
+            cls.decide_bytecode_column_numbers_cache[module_name] = (
+                cls._decideWithoutDisagreement(
+                    call_per_plugin=lambda plugin: plugin.decideBytecodeColumnNumbers(
+                        module_name
+                    ),
+                    legal_values=(None, True, False),
+                    abstain_values=(None,),
+                    method_name="decideBytecodeColumnNumbers",
+                    default_value=states.is_full_compat,
+                    plugins_list=active_plugins_with_decide_bytecode_column_numbers,
+                    registered_values=None,
+                )
+            )
+
+        return cls.decide_bytecode_column_numbers_cache[module_name]
 
     decide_needs_frame_locals_proxy_cache = {}
 
@@ -2541,8 +2675,6 @@ def activatePlugins():
             or plugin_detector.plugin_name not in getGuiPluginNames()
         ):
             _addActivePlugin(plugin_detector, args=False)
-
-    _sortActivePlugins()
 
 
 def _addPluginCommandLineOptions(parser, plugin_class, plugin_help_mode):

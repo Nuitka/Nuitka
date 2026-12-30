@@ -18,9 +18,10 @@ from nuitka.Constants import isCompileTimeConstantValue
 from nuitka.PythonVersions import python_version
 from nuitka.States import states
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinSingleArgBaseMixin
 from .NodeBases import NodeBase
 from .NodeMakingHelpers import (
+    MAX_STR_SIZE,
     makeConstantReplacementNode,
     makeRaiseTypeErrorExceptionReplacementFromTemplateAndValue,
     wrapExpressionWithNodeSideEffects,
@@ -34,7 +35,7 @@ from .shapes.BuiltinTypeShapes import (
     tshape_type,
     tshape_unicode,
 )
-from .shapes.StandardShapes import tshape_unknown
+from .shapes.StandardShapes import ShapeLargeConstantValue, tshape_unknown
 
 
 class ExpressionBase(NodeBase):
@@ -323,9 +324,10 @@ class ExpressionBase(NodeBase):
                     "Predicted 'len' result from value shape.",
                 )
 
-        self.onContentEscapes(trace_collection)
-        trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if len_node.mayRaiseExceptionOperation():
+            self.onContentEscapes(trace_collection)
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return len_node, None, None
 
@@ -502,9 +504,11 @@ class ExpressionBase(NodeBase):
         return iter_node, None, None
 
     def computeExpressionOperationNot(self, not_node, trace_collection):
-        # pylint: disable=no-self-use
-        trace_collection.onControlFlowEscape(not_node)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if self.mayHaveSideEffectsBool():
+            trace_collection.onControlFlowEscape(not_node)
+
+        if self.mayRaiseExceptionBool(BaseException):
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return not_node, None, None
 
@@ -767,6 +771,10 @@ class ExpressionBase(NodeBase):
         """Trust that value will not be overwritten from the outside."""
         return False
 
+    @staticmethod
+    def isLazyImport():
+        return False
+
 
 class ExpressionNoSideEffectsMixin(object):
     __slots__ = ()
@@ -790,6 +798,10 @@ class ExpressionNoSideEffectsMixin(object):
     @staticmethod
     def mayRaiseException(exception_type):
         # pylint: disable=unused-argument
+        return False
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return False
 
 
@@ -903,7 +915,11 @@ Compile time constant float value pre-computed.""",
     def computeExpressionBytes(self, bytes_node, trace_collection):
         constant_value = self.getCompileTimeConstant()
 
-        if type(constant_value) in (int, long) and constant_value > 1000:
+        if type(constant_value) in (int, long) and constant_value > MAX_STR_SIZE:
+            bytes_node.shape = ShapeLargeConstantValue(
+                size=constant_value, shape=tshape_bytes
+            )
+            trace_collection.onExceptionRaiseExit((MemoryError, OverflowError))
             return bytes_node, None, None
 
         return trace_collection.getCompileTimeComputationResult(
@@ -1039,6 +1055,10 @@ class ExpressionSpecBasedComputationMixin(object):
 
     builtin_spec = None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
     def computeBuiltinSpec(self, trace_collection, given_values):
         assert self.builtin_spec is not None, self
 
@@ -1061,6 +1081,10 @@ class ExpressionSpecBasedComputationNoRaiseMixin(object):
 
     builtin_spec = None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
     def computeBuiltinSpec(self, trace_collection, given_values):
         assert self.builtin_spec is not None, self
 
@@ -1076,7 +1100,9 @@ class ExpressionSpecBasedComputationNoRaiseMixin(object):
 
 
 class ExpressionBuiltinSingleArgBase(
-    ExpressionSpecBasedComputationMixin, ChildHavingValueMixin, ExpressionBase
+    ExpressionSpecBasedComputationMixin,
+    ChildrenExpressionBuiltinSingleArgBaseMixin,
+    ExpressionBase,
 ):
     named_children = ("value",)
 
@@ -1085,7 +1111,7 @@ class ExpressionBuiltinSingleArgBase(
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinSingleArgBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 

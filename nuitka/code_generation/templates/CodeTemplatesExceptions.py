@@ -3,19 +3,6 @@
 
 """Templates for handling exceptions."""
 
-template_publish_exception_to_handler = """\
-{
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(&%(keeper_exception_state_name)s);
-    if (exception_tb == NULL) {
-        exception_tb = %(tb_making)s;
-        SET_EXCEPTION_STATE_TRACEBACK(&%(keeper_exception_state_name)s, exception_tb);
-    } else if (%(keeper_lineno)s != 0) {
-        exception_tb = ADD_TRACEBACK(exception_tb, %(frame_identifier)s, %(keeper_lineno)s);
-        SET_EXCEPTION_STATE_TRACEBACK(&%(keeper_exception_state_name)s, exception_tb);
-    }
-}
-"""
-
 template_error_catch_fetched_exception = """\
 if (unlikely(%(condition)s)) {
     assert(HAS_EXCEPTION_STATE(&%(exception_state_name)s));

@@ -35,6 +35,7 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         "owner",
         "version_number",
         "shared_users",
+        "cell_referenced",
         "traces",
         "writers",
     )
@@ -49,7 +50,8 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
 
         self.version_number = 0
 
-        self.shared_users = False
+        self.shared_users = None
+        self.cell_referenced = False
 
         self.traces = {}
 
@@ -60,8 +62,15 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         __del__ = counted_del()
 
     def finalize(self):
+        if self.shared_users is not None:
+            for user in self.shared_users:
+                user.unregisterVariableUser(self)
+
+        _variables_in_shared_scopes.discard(self)
+
         del self.writers
         del self.traces
+        del self.shared_users
         del self.owner
 
     def __repr__(self):
@@ -124,9 +133,15 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         return False
 
     def addVariableUser(self, user):
-        # Update the shared scopes flag.
         if user is not self.owner:
-            self.shared_users = True
+            user_entry_point = user.getEntryPoint()
+
+            if user_entry_point is not self.owner.getEntryPoint():
+                if self.shared_users is None:
+                    self.shared_users = set()
+
+                self.shared_users.add(user_entry_point)
+                user_entry_point.registerVariableUser(self)
 
             # These are not really scopes, just shared uses.
             if (
@@ -139,7 +154,26 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
 
             _variables_in_shared_scopes.add(self)
 
+    def removeVariableUser(self, user):
+        """Drop a user entry point and its reverse link from the shared set."""
+        if self.shared_users is not None:
+            user_entry_point = user.getEntryPoint()
+
+            if user_entry_point in self.shared_users:
+                self.shared_users.remove(user_entry_point)
+                user_entry_point.unregisterVariableUser(self)
+
+            if not self.shared_users:
+                self.shared_users = None
+                _variables_in_shared_scopes.discard(self)
+
+    def markAsCellReferenced(self):
+        self.cell_referenced = True
+
     def isSharedTechnically(self):
+        if self.cell_referenced:
+            return True
+
         if not self.shared_users:
             return False
 
@@ -168,9 +202,20 @@ class Variable(getMetaClassBase("Variable", require_slots=True)):
         Notes:
             Function bodies consumed by CPython, e.g. source backed functions
             re-wrapped by 'annotationlib', reject Nuitka cells for closures.
+            Only variables from enclosing scopes become closures of such a
+            function, variables local to it, including outlined code, do not.
         """
+        if self.cell_referenced or self.variable_name == "__class__":
+            return True
+
+        owner_entry_point = self.getEntryPoint()
+
         for user in self.traces:
-            if user.isExpressionFunctionBodyBase() and user.hasFlag("python_closure"):
+            if (
+                user.getEntryPoint() is not owner_entry_point
+                and user.isExpressionFunctionBodyBase()
+                and user.hasFlag("python_closure")
+            ):
                 return True
 
         return False
@@ -531,24 +576,32 @@ def updateVariablesFromCollection(old_collection, new_collection, source_ref):
         if variable in old_traces:
             for version, new_trace in iterItems(variable_traces):
                 old_trace = old_traces[variable].get(version)
-                if old_trace is not None:
-                    if (
-                        old_trace.hasNoMergeOrNameUsage() is False
-                        and new_trace.hasNoMergeOrNameUsage() is True
-                    ):
-                        # pylint: disable=cell-var-from-loop
-                        new_collection.signalChange(
-                            "var_usage",
-                            source_ref,
-                            lambda: "Variable '%s' usage ceased." % variable.getName(),
-                        )
-                        break
+                if (
+                    old_trace is not None
+                    and old_trace.hasNoMergeOrNameUsage() is False
+                    and new_trace.hasNoMergeOrNameUsage() is True
+                ):
+                    new_collection.signalChange(
+                        "var_usage",
+                        source_ref,
+                        lambda variable=variable: "Variable '%s' usage ceased."
+                        % variable.getName(),
+                    )
+                    break
 
     for variable in old_traces:
         # Remove traces for variables that are not in the new collection unless
         # they are finalized, then we don't need to update them.
         if variable not in new_traces and hasattr(variable, "traces"):
             variable.removeTracesForUser(owner)
+
+            if variable.getOwner() is not owner:
+                new_collection.signalChange(
+                    "var_usage",
+                    source_ref,
+                    lambda variable=variable: "Variable '%s' trace removed."
+                    % variable.getName(),
+                )
 
     for variable, old_loop_nodes in iterItems(old_collection.loop_variables):
         removed_loop_nodes = old_loop_nodes - new_collection.loop_variables.get(

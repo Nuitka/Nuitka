@@ -6,41 +6,110 @@
 
 For editor/formatter integration:
 - Content is read from stdin.
-- The first argument is the filename, used for type detection.
+- The filename argument is used for type detection.
+- Under Python 2, input is passed through unchanged.
 """
 
+import contextlib
 import os
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), "..")))
+if __name__ == "__main__" and sys.version_info < (3,):
+    if os.name == "nt":
+        import msvcrt  # pylint: disable=I0021,import-error
+
+        msvcrt.setmode(0, os.O_BINARY)
+        msvcrt.setmode(1, os.O_BINARY)
+
+    sys.stdout.write(sys.stdin.read())
+    sys.stdout.flush()
+    sys.exit(0)
+
+repo_root = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+)
+sys.path.insert(0, repo_root)
 
 # isort:start
 
 from nuitka.tools.quality.auto_format.AutoFormat import autoFormatFile
 
 
+def _relativizePath(filename, root):
+    try:
+        rel_filename = os.path.relpath(filename, root)
+    except ValueError:
+        return None
+
+    if rel_filename == ".." or rel_filename.startswith(".." + os.path.sep):
+        return None
+
+    return rel_filename
+
+
+def _getEffectiveFilename(filename):
+    rel_filename = _relativizePath(os.path.abspath(filename), repo_root)
+    if rel_filename is not None:
+        return rel_filename
+
+    rel_filename = _relativizePath(
+        os.path.realpath(filename), os.path.realpath(repo_root)
+    )
+    if rel_filename is not None:
+        return rel_filename
+
+    return filename
+
+
+@contextlib.contextmanager
+def withStdoutRedirectedToStderr():
+    sys.stdout.flush()
+    saved_stdout_fd = os.dup(1)
+    saved_stdout = sys.stdout
+    try:
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+        yield
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.dup2(saved_stdout_fd, 1)
+        os.close(saved_stdout_fd)
+        sys.stdout = saved_stdout
+
+
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    assume_yes_for_downloads = False
+
+    if "--assume-yes-for-downloads" in args:
+        assume_yes_for_downloads = True
+        args = [arg for arg in args if arg != "--assume-yes-for-downloads"]
+
+    if not args:
         sys.exit("Error, filename argument required.")
 
-    src = sys.argv[1]
+    src = _getEffectiveFilename(args[0])
     ext = os.path.splitext(src)[1]
 
     fd, tmp_name = tempfile.mkstemp(suffix=ext)
     try:
-        os.write(fd, sys.stdin.buffer.read())
-        os.close(fd)
+        with os.fdopen(fd, "wb") as tmp_file:
+            tmp_file.write(sys.stdin.buffer.read())
 
-        autoFormatFile(
-            tmp_name,
-            git_stage=False,
-            effective_filename=src,
-            trace=False,
-        )
+        with withStdoutRedirectedToStderr():
+            autoFormatFile(
+                tmp_name,
+                git_stage=False,
+                effective_filename=src,
+                trace=False,
+                assume_yes_for_downloads=assume_yes_for_downloads,
+            )
 
         with open(tmp_name, "rb") as f:
             sys.stdout.buffer.write(f.read())
+        sys.stdout.buffer.flush()
     finally:
         os.unlink(tmp_name)
 

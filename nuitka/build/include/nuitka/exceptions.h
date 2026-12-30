@@ -192,17 +192,6 @@ struct Nuitka_FrameObject;
 
 extern PyTracebackObject *MAKE_TRACEBACK(struct Nuitka_FrameObject *frame, int lineno);
 
-NUITKA_MAY_BE_UNUSED static PyTracebackObject *ADD_TRACEBACK(PyTracebackObject *exception_tb,
-                                                             struct Nuitka_FrameObject *frame, int lineno) {
-    CHECK_OBJECT(exception_tb);
-    CHECK_OBJECT(frame);
-
-    PyTracebackObject *traceback_new = MAKE_TRACEBACK(frame, lineno);
-    traceback_new->tb_next = exception_tb;
-    Py_INCREF(exception_tb);
-    return traceback_new;
-}
-
 // Need some wrapper functions for accessing exception type, value, and traceback
 // due to changes in Python 3.7
 
@@ -508,11 +497,14 @@ SET_CURRENT_EXCEPTION_TYPE0_VALUE0(PyThreadState *tstate, PyObject *exception_ty
     PyObject *old_exception_value = tstate->current_exception;
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(old_exception_value);
 
+    Py_INCREF(exception_type);
+    Py_INCREF(exception_value);
+
     // TODO: Make the call on the outside.
     NORMALIZE_EXCEPTION(tstate, &exception_type, &exception_value, NULL);
     ASSERT_NORMALIZED_EXCEPTION_VALUE(exception_value);
+    Py_XDECREF(exception_type);
     tstate->current_exception = exception_value;
-    Py_INCREF(exception_value);
 
 #if _DEBUG_EXCEPTIONS
     PRINT_STRING("SET_CURRENT_EXCEPTION_TYPE_0_VALUE0:\n");
@@ -552,9 +544,12 @@ SET_CURRENT_EXCEPTION_TYPE0_VALUE1(PyThreadState *tstate, PyObject *exception_ty
     PyObject *old_exception_value = tstate->current_exception;
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(old_exception_value);
 
+    Py_INCREF(exception_type);
+
     // TODO: Make the call, exception creation on the outside somehow.
     NORMALIZE_EXCEPTION(tstate, &exception_type, &exception_value, NULL);
     ASSERT_NORMALIZED_EXCEPTION_VALUE_X(exception_value);
+    Py_XDECREF(exception_type);
     tstate->current_exception = exception_value;
 
 #if _DEBUG_EXCEPTIONS
@@ -678,9 +673,11 @@ NUITKA_MAY_BE_UNUSED static inline void ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(PyOb
 
     PyBaseExceptionObject *e = (PyBaseExceptionObject *)exception_value;
 
-    PyObject *old = e->traceback;
-    Py_XINCREF(exception_tb);
-    e->traceback = (PyObject *)exception_tb;
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(exception_value);
+    old = e->traceback;
+    e->traceback = Py_XNewRef((PyObject *)exception_tb);
+    Py_END_CRITICAL_SECTION();
     Py_XDECREF(old);
 }
 
@@ -691,6 +688,15 @@ NUITKA_MAY_BE_UNUSED static inline PyTracebackObject *GET_EXCEPTION_TRACEBACK(Py
 
     PyBaseExceptionObject *exc_object = (PyBaseExceptionObject *)(exception_value);
     return (PyTracebackObject *)exc_object->traceback;
+}
+
+NUITKA_MAY_BE_UNUSED static inline PyTracebackObject *Nuitka_Exception_GetTracebackRef(PyObject *exception_value) {
+    PyTracebackObject *result;
+    Py_BEGIN_CRITICAL_SECTION(exception_value);
+    result = GET_EXCEPTION_TRACEBACK(exception_value);
+    Py_XINCREF(result);
+    Py_END_CRITICAL_SECTION();
+    return result;
 }
 
 #endif
@@ -716,16 +722,14 @@ NUITKA_MAY_BE_UNUSED static bool _CHECK_AND_CLEAR_EXCEPTION_OCCURRED(PyThreadSta
         CHECK_OBJECT(exception_current);
 
 #if PYTHON_VERSION < 0x3c0
-        // Clear the exception first, we believe we know it doesn't have side effects.
-        Py_DECREF(exception_current);
-        tstate->curexc_type = NULL;
-
         PyObject *old_value = tstate->curexc_value;
         PyObject *old_tb = tstate->curexc_traceback;
 
+        tstate->curexc_type = NULL;
         tstate->curexc_value = NULL;
         tstate->curexc_traceback = NULL;
 
+        Py_DECREF(exception_current);
         Py_XDECREF(old_value);
         Py_XDECREF(old_tb);
 #else
@@ -905,8 +909,8 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 }
 
 NUITKA_MAY_BE_UNUSED static PyTracebackObject *
-GET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_ExceptionPreservationItem *exception_state) {
-    return exception_state->exception_tb;
+Nuitka_ExceptionState_GetTracebackRef(struct Nuitka_ExceptionPreservationItem *exception_state) {
+    return (PyTracebackObject *)Py_XNewRef(exception_state->exception_tb);
 }
 
 // Transfer ownership of the traceback to the exception state.
@@ -1059,8 +1063,7 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 
         *exception_type = (PyObject *)PyExceptionInstance_Class(*exception_value);
         Py_INCREF(*exception_type);
-        *exception_tb = GET_EXCEPTION_TRACEBACK(*exception_value);
-        Py_XINCREF(*exception_tb);
+        *exception_tb = Nuitka_Exception_GetTracebackRef(*exception_value);
     } else {
         *exception_type = NULL;
         *exception_tb = NULL;
@@ -1068,8 +1071,8 @@ ASSIGN_ARGS_FROM_EXCEPTION_PRESERVATION_STATE(struct Nuitka_ExceptionPreservatio
 }
 
 NUITKA_MAY_BE_UNUSED static PyTracebackObject *
-GET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_ExceptionPreservationItem *exception_state) {
-    return GET_EXCEPTION_TRACEBACK(exception_state->exception_value);
+Nuitka_ExceptionState_GetTracebackRef(struct Nuitka_ExceptionPreservationItem *exception_state) {
+    return Nuitka_Exception_GetTracebackRef(exception_state->exception_value);
 }
 
 // Transfer ownership of the traceback to the exception state.
@@ -1077,7 +1080,6 @@ NUITKA_MAY_BE_UNUSED static void SET_EXCEPTION_STATE_TRACEBACK(struct Nuitka_Exc
                                                                PyTracebackObject *exception_tb) {
     ATTACH_TRACEBACK_TO_EXCEPTION_VALUE(exception_state->exception_value, exception_tb);
     Py_XDECREF(exception_tb);
-    CHECK_OBJECT_X(exception_tb);
 }
 
 NUITKA_MAY_BE_UNUSED static bool HAS_EXCEPTION_STATE(struct Nuitka_ExceptionPreservationItem const *exception_state) {
@@ -1368,7 +1370,7 @@ NUITKA_MAY_BE_UNUSED static inline void NORMALIZE_EXCEPTION(PyThreadState *tstat
                                                             PyTracebackObject **exception_tb) {
 #if _DEBUG_EXCEPTIONS
     PRINT_STRING("NORMALIZE_EXCEPTION: Enter\n");
-    PRINT_EXCEPTION(*exception_type, *exception_value, *exception_tb);
+    PRINT_EXCEPTION(*exception_type, *exception_value, exception_tb ? *exception_tb : NULL);
 #endif
     CHECK_OBJECT_X(*exception_type);
     CHECK_OBJECT_X(*exception_value);
@@ -1471,25 +1473,29 @@ static inline PyBaseExceptionObject *_Nuitka_PyBaseExceptionObject_cast(PyObject
     return (PyBaseExceptionObject *)exc;
 }
 
-// Exception context, replacement for "PyException_GetContext", it however gives no
-// reference.
-NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_Exception_GetContext(PyObject *self) {
-    return _Nuitka_PyBaseExceptionObject_cast(self)->context;
+NUITKA_MAY_BE_UNUSED static inline PyObject *Nuitka_Exception_GetContextRef(PyObject *self) {
+    PyBaseExceptionObject *exception = _Nuitka_PyBaseExceptionObject_cast(self);
+    PyObject *result;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    result = Py_XNewRef(exception->context);
+    Py_END_CRITICAL_SECTION();
+    return result;
 }
 
-// Exception context, replacement for "PyException_SetContext" it however doesn't
-// consume a reference.
+// Unlike PyException_SetContext, this borrows the context.
 NUITKA_MAY_BE_UNUSED static inline void Nuitka_Exception_SetContext(PyObject *self, PyObject *context) {
-    CHECK_OBJECT(self);
     CHECK_OBJECT(context);
 
-    Py_INCREF(context);
-    Py_XSETREF(_Nuitka_PyBaseExceptionObject_cast(self)->context, context);
+    PyBaseExceptionObject *exception = _Nuitka_PyBaseExceptionObject_cast(self);
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old = exception->context;
+    exception->context = Py_NewRef(context);
+    Py_END_CRITICAL_SECTION();
+    Py_XDECREF(old);
 }
 
-NUITKA_MAY_BE_UNUSED static inline void Nuitka_Exception_DeleteContext(PyObject *self) {
-    Py_XSETREF(_Nuitka_PyBaseExceptionObject_cast(self)->context, NULL);
-}
+extern void Nuitka_Exception_ChainContext(PyObject *exception, PyObject *handled);
 
 #if PYTHON_VERSION >= 0x370
 // Set the context of the currently raised exception to the current handled
@@ -1512,33 +1518,12 @@ NUITKA_MAY_BE_UNUSED static inline void CHAIN_EXCEPTION_STACK_ITEM(PyThreadState
     PyObject *current_exception = exception_state.exception_value;
     ASSERT_NORMALIZED_EXCEPTION_VALUE(current_exception);
 
-    if (current_exception != handled_exception) {
-        PyObject *chain_exception = handled_exception;
-
-        while (true) {
-            PyObject *context = Nuitka_Exception_GetContext(chain_exception);
-            if (context == NULL) {
-                break;
-            }
-
-            CHECK_OBJECT(context);
-
-            if (context == current_exception) {
-                Nuitka_Exception_DeleteContext(chain_exception);
-                break;
-            }
-
-            chain_exception = context;
-        }
-
-        Nuitka_Exception_SetContext(current_exception, handled_exception);
-    }
+    Nuitka_Exception_ChainContext(current_exception, handled_exception);
 
     RESTORE_ERROR_OCCURRED_STATE(tstate, &exception_state);
 }
 #endif
 
-#if PYTHON_VERSION >= 0x300
 NUITKA_MAY_BE_UNUSED static inline void
 ADD_EXCEPTION_CONTEXT(PyThreadState *tstate, struct Nuitka_ExceptionPreservationItem *exception_state) {
 #if PYTHON_VERSION >= 0x370
@@ -1554,16 +1539,41 @@ ADD_EXCEPTION_CONTEXT(PyThreadState *tstate, struct Nuitka_ExceptionPreservation
         Nuitka_Exception_SetContext(exception_state->exception_value, context);
     }
 }
-#endif
+
+NUITKA_MAY_BE_UNUSED static inline void ADD_CURRENT_EXCEPTION_CONTEXT(PyThreadState *tstate) {
+    struct Nuitka_ExceptionPreservationItem exception_state;
+    FETCH_ERROR_OCCURRED_STATE(tstate, &exception_state);
+    ADD_EXCEPTION_CONTEXT(tstate, &exception_state);
+    RESTORE_ERROR_OCCURRED_STATE(tstate, &exception_state);
+}
 
 // Our replacement for "PyException_SetCause", consumes a reference.
 NUITKA_MAY_BE_UNUSED static inline void Nuitka_Exception_SetCause(PyObject *self, PyObject *cause) {
     PyBaseExceptionObject *base_self = _Nuitka_PyBaseExceptionObject_cast(self);
+    PyObject *old;
+    Py_BEGIN_CRITICAL_SECTION(self);
+    old = base_self->cause;
     base_self->suppress_context = 1;
-    Py_XSETREF(base_self->cause, cause);
+    base_self->cause = cause;
+    Py_END_CRITICAL_SECTION();
+    Py_XDECREF(old);
 }
 
 #endif
+
+NUITKA_MAY_BE_UNUSED static inline void
+SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(PyThreadState *tstate, PyObject *exception_type, PyObject *value) {
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1(tstate, exception_type, value);
+
+#if PYTHON_VERSION >= 0x300
+    ADD_CURRENT_EXCEPTION_CONTEXT(tstate);
+#endif
+}
+
+NUITKA_MAY_BE_UNUSED static inline void
+SET_CURRENT_EXCEPTION_TYPE0_STR_WITH_CONTEXT(PyThreadState *tstate, PyObject *exception_type, char const *value) {
+    SET_CURRENT_EXCEPTION_TYPE0_VALUE1_WITH_CONTEXT(tstate, exception_type, Nuitka_String_FromString(value));
+}
 
 #endif
 

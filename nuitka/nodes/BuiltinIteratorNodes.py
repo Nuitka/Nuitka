@@ -7,11 +7,11 @@ from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingSequenceMixin,
-    ChildHavingValueMixin,
-    ChildHavingValuesTupleMixin,
-    ChildrenHavingSequenceStartMixin,
-    ChildrenHavingStrictOptionalValuesTupleMixin,
+    ChildrenExpressionBuiltinEnumerate1Mixin,
+    ChildrenExpressionBuiltinEnumerate2Mixin,
+    ChildrenExpressionBuiltinZip310Mixin,
+    ChildrenExpressionBuiltinZipMixin,
+    ChildrenExpressionIsIterableMixin,
 )
 from .ExpressionBases import ExpressionBase, ExpressionBuiltinSingleArgBase
 from .ExpressionBasesGenerated import ExpressionBuiltinIter2Base
@@ -34,13 +34,55 @@ from .NodeMakingHelpers import (
     wrapExpressionWithNodeSideEffects,
     wrapExpressionWithSideEffects,
 )
-from .shapes.BuiltinTypeShapes import tshape_dict, tshape_list, tshape_tuple
+from .shapes.BuiltinTypeShapes import (
+    tshape_bytearray,
+    tshape_bytearray_iterator,
+    tshape_bytes,
+    tshape_bytes_iterator,
+    tshape_dict,
+    tshape_frozendict,
+    tshape_frozenset,
+    tshape_list,
+    tshape_list_iterator,
+    tshape_set,
+    tshape_str,
+    tshape_str_iterator,
+    tshape_str_or_unicode,
+    tshape_tuple,
+    tshape_tuple_iterator,
+    tshape_unicode,
+    tshape_unicode_iterator,
+    tshape_xrange,
+)
 from .shapes.IteratorShapes import tshape_iterator
 from .StatementBasesGenerated import (
     StatementSpecialUnpackCheckBase,
     StatementSpecialUnpackCheckFromIteratedBase,
 )
 from .VariableRefNodes import ExpressionTempVariableRef
+
+# Exact built-in iterables whose full consumption in Python 2 'zip()' cannot
+# execute user code or raise non-OOM exceptions; 'dict'/'set' iterators are
+# excluded because prior mutation makes them raise RuntimeError.
+_non_raising_zip_iterable_shapes = (
+    tshape_bytearray,
+    tshape_bytearray_iterator,
+    tshape_bytes,
+    tshape_bytes_iterator,
+    tshape_dict,
+    tshape_frozendict,
+    tshape_frozenset,
+    tshape_list,
+    tshape_list_iterator,
+    tshape_set,
+    tshape_str,
+    tshape_str_iterator,
+    tshape_str_or_unicode,
+    tshape_tuple,
+    tshape_tuple_iterator,
+    tshape_unicode,
+    tshape_unicode_iterator,
+)
 
 
 class ExpressionBuiltinIter1(ExpressionBuiltinSingleArgBase):
@@ -172,7 +214,9 @@ class ExpressionBuiltinEnumerateMixin(object):
         self.onContentEscapes(trace_collection)
 
         trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+
+        if self.mayRaiseExceptionOperation():
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
 
@@ -188,6 +232,9 @@ class ExpressionBuiltinEnumerateMixin(object):
     def getIterationLength(self):
         return self.subnode_sequence.getIterationLength()
 
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_sequence.mayRaiseExceptionIter(BaseException)
+
     def mayRaiseException(self, exception_type):
         sequence = self.subnode_sequence
 
@@ -201,7 +248,9 @@ class ExpressionBuiltinEnumerateMixin(object):
 
 
 class ExpressionBuiltinEnumerate1(
-    ExpressionBuiltinEnumerateMixin, ChildHavingSequenceMixin, ExpressionBase
+    ExpressionBuiltinEnumerateMixin,
+    ChildrenExpressionBuiltinEnumerate1Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ENUMERATE1"
 
@@ -212,13 +261,15 @@ class ExpressionBuiltinEnumerate1(
         return True
 
     def __init__(self, sequence, source_ref):
-        ChildHavingSequenceMixin.__init__(self, sequence=sequence)
+        ChildrenExpressionBuiltinEnumerate1Mixin.__init__(self, sequence=sequence)
 
         ExpressionBase.__init__(self, source_ref)
 
 
 class ExpressionBuiltinEnumerate2(
-    ExpressionBuiltinEnumerateMixin, ChildrenHavingSequenceStartMixin, ExpressionBase
+    ExpressionBuiltinEnumerateMixin,
+    ChildrenExpressionBuiltinEnumerate2Mixin,
+    ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ENUMERATE2"
 
@@ -229,13 +280,18 @@ class ExpressionBuiltinEnumerate2(
         return True
 
     def __init__(self, sequence, start, source_ref):
-        ChildrenHavingSequenceStartMixin.__init__(
+        ChildrenExpressionBuiltinEnumerate2Mixin.__init__(
             self,
             sequence=sequence,
             start=start,
         )
 
         ExpressionBase.__init__(self, source_ref)
+
+    def mayRaiseExceptionOperation(self):
+        return ExpressionBuiltinEnumerateMixin.mayRaiseExceptionOperation(
+            self
+        ) or self.subnode_start.mayRaiseExceptionIndex(BaseException)
 
     def mayRaiseException(self, exception_type):
         if ExpressionBuiltinEnumerateMixin.mayRaiseException(self, exception_type):
@@ -261,11 +317,32 @@ class ExpressionBuiltinZipMixin(object):
         def getTypeShape():
             return tshape_list
 
+        def mayRaiseExceptionOperation(self):
+            for value in self.subnode_values:
+                shape = value.getTypeShape()
+
+                if shape is tshape_xrange:
+                    iteration_length = value.getIterationLength()
+
+                    if iteration_length is None or iteration_length > 256:
+                        return True
+                elif shape not in _non_raising_zip_iterable_shapes:
+                    return True
+
+            return False
+
     else:
 
         @staticmethod
         def getTypeShape():
             return tshape_iterator
+
+        def mayRaiseExceptionOperation(self):
+            for value in self.subnode_values:
+                if value.mayRaiseExceptionIter(BaseException):
+                    return True
+
+            return False
 
     @staticmethod
     def mayRaiseExceptionIter(exception_type):
@@ -275,8 +352,9 @@ class ExpressionBuiltinZipMixin(object):
     def computeExpression(self, trace_collection):
         self.onContentEscapes(trace_collection)
 
-        trace_collection.onControlFlowEscape(self)
-        trace_collection.onExceptionRaiseExit(BaseException)
+        if self.mayRaiseExceptionOperation():
+            trace_collection.onControlFlowEscape(self)
+            trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
 
@@ -317,18 +395,18 @@ class ExpressionBuiltinZipMixin(object):
         return min(lengths)
 
     def mayRaiseException(self, exception_type):
+        if self.mayRaiseExceptionOperation():
+            return True
+
         for value in self.subnode_values:
             if value.mayRaiseException(exception_type):
-                return True
-
-            if value.mayRaiseExceptionIter(exception_type):
                 return True
 
         return False
 
 
 class ExpressionBuiltinZip(
-    ExpressionBuiltinZipMixin, ChildHavingValuesTupleMixin, ExpressionBase
+    ExpressionBuiltinZipMixin, ChildrenExpressionBuiltinZipMixin, ExpressionBase
 ):
     kind = "EXPRESSION_BUILTIN_ZIP"
 
@@ -341,14 +419,14 @@ class ExpressionBuiltinZip(
     builtin_spec = BuiltinParameterSpecs.builtin_zip_spec
 
     def __init__(self, values, source_ref):
-        ChildHavingValuesTupleMixin.__init__(self, values=values)
+        ChildrenExpressionBuiltinZipMixin.__init__(self, values=values)
 
         ExpressionBase.__init__(self, source_ref)
 
 
 class ExpressionBuiltinZip310(
     ExpressionBuiltinZipMixin,
-    ChildrenHavingStrictOptionalValuesTupleMixin,
+    ChildrenExpressionBuiltinZip310Mixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_ZIP310"
@@ -364,13 +442,21 @@ class ExpressionBuiltinZip310(
     builtin_spec = BuiltinParameterSpecs.builtin_zip310_spec
 
     def __init__(self, strict, values, source_ref):
-        ChildrenHavingStrictOptionalValuesTupleMixin.__init__(
+        ChildrenExpressionBuiltinZip310Mixin.__init__(
             self,
             strict=strict,
             values=values,
         )
 
         ExpressionBase.__init__(self, source_ref)
+
+    def mayRaiseExceptionOperation(self):
+        strict = self.subnode_strict
+
+        if strict is not None and strict.mayRaiseExceptionBool(BaseException):
+            return True
+
+        return ExpressionBuiltinZipMixin.mayRaiseExceptionOperation(self)
 
     def mayRaiseException(self, exception_type):
         strict = self.subnode_strict
@@ -422,7 +508,7 @@ class ExpressionBuiltinIterForUnpack(ExpressionBuiltinIter1):
 class ExpressionIsIterable(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingValueMixin,
+    ChildrenExpressionIsIterableMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_IS_ITERABLE"
@@ -430,7 +516,7 @@ class ExpressionIsIterable(
     named_children = ("value",)
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionIsIterableMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -454,6 +540,10 @@ class ExpressionIsIterable(
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseException(exception_type)
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
 
 class StatementSpecialUnpackCheckFromIterated(
@@ -548,6 +638,10 @@ Determined iteration end check to always raise.""",
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 def makeStatementSpecialUnpackCheckFromIterated(
     tmp_iterated_variable, count, source_ref
@@ -580,6 +674,10 @@ class StatementSpecialUnpackCheck(StatementSpecialUnpackCheckBase):
     def getStatementNiceName():
         return "iteration check statement"
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
 
 class ExpressionBuiltinIter2(ExpressionBuiltinIter2Base):
     kind = "EXPRESSION_BUILTIN_ITER2"
@@ -601,6 +699,10 @@ class ExpressionBuiltinIter2(ExpressionBuiltinIter2Base):
         return tshape_iterator
 
     @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+    @staticmethod
     def mayRaiseExceptionIter(exception_type):
         return False
 
@@ -617,6 +719,10 @@ class ExpressionAsyncIter(ExpressionBuiltinSingleArgBase):
         return value.computeExpressionAsyncIter(
             iter_node=self, trace_collection=trace_collection
         )
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
     def isKnownToBeIterable(self, count):
         if count is None:

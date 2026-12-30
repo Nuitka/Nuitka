@@ -1,0 +1,26 @@
+# yamllint disable rule:line-length
+# yamllint disable rule:indentation
+# yamllint disable rule:comments-indentation
+# yamllint disable rule:comments
+# too many spelling things, spell-checker: disable
+---
+- module-name: 'lazy_pkg.deferred_excluded' # checksum: bf39060b
+  anti-bloat:
+    - description: 'defer optional excluded imports'
+      no-auto-follow:
+        'lazy_pkg.opt_excluded': 'ignore'
+        'lazy_pkg.opt_alias_excluded': 'ignore'
+        'lazy_pkg.opt_from_excluded': 'ignore'
+        'lazy_pkg.opt_rel_excluded': 'ignore'
+      lazy-imports:
+        - 'lazy_pkg.opt_excluded'
+        - 'lazy_pkg.opt_alias_excluded'
+        - 'lazy_pkg.opt_from_excluded'
+        - 'lazy_pkg.opt_rel_excluded'
+
+- module-name: 'lazy_pkg.deferred_included' # checksum: f01b87d6
+  anti-bloat:
+    - description: 'defer optional imports that remain included'
+      lazy-imports:
+        - 'lazy_pkg.opt_included'
+        - 'lazy_pkg.opt_builtin_shadow'

@@ -35,21 +35,32 @@
 #endif
 
 void copyStringSafe(char *buffer, char const *source, size_t buffer_size) {
-    if (strlen(source) >= buffer_size) {
+    size_t source_size = strlen(source);
+
+    if (source_size >= buffer_size) {
         abort();
     }
 
     if (buffer != source) {
-        strcpy(buffer, source);
+        memmove(buffer, source, source_size + 1);
     }
 }
 
 void copyStringSafeN(char *buffer, char const *source, size_t n, size_t buffer_size) {
-    if (n >= buffer_size - 1) {
+    if (n >= buffer_size) {
         abort();
     }
-    strncpy(buffer, source, n);
-    buffer[n] = 0;
+
+    size_t copy_size = 0;
+    while (copy_size < n && source[copy_size] != 0) {
+        copy_size++;
+    }
+
+    if (buffer != source && copy_size > 0) {
+        memmove(buffer, source, copy_size);
+    }
+
+    buffer[copy_size] = 0;
 }
 
 void copyStringSafeW(wchar_t *buffer, wchar_t const *source, size_t buffer_size) {
@@ -60,7 +71,7 @@ void copyStringSafeW(wchar_t *buffer, wchar_t const *source, size_t buffer_size)
     }
 
     if (buffer != source) {
-        memcpy(buffer, source, (source_size + 1) * sizeof(wchar_t));
+        memmove(buffer, source, (source_size + 1) * sizeof(wchar_t));
     }
 }
 
@@ -152,6 +163,13 @@ void appendStringSafeW(wchar_t *target, char const *source, size_t buffer_size) 
 
     if (unlikely(utf8_locale == (locale_t)0)) {
         utf8_locale = newlocale(LC_CTYPE_MASK, "UTF-8", (locale_t)0);
+
+        if (utf8_locale == (locale_t)0) {
+            utf8_locale = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
+        }
+        if (utf8_locale == (locale_t)0) {
+            utf8_locale = newlocale(LC_CTYPE_MASK, "en_US.UTF-8", (locale_t)0);
+        }
 
         if (unlikely(utf8_locale == (locale_t)0)) {
             abort();
@@ -271,6 +289,7 @@ void printOSErrorMessage(char const *message, error_code_t error_code) {
     }
     err_buffer[res] = L'\0';
 
+    // Called right before program exit, so 'err_buffer' needs no release.
     fprintf(stderr, "%s ([Error " ERROR_CODE_FORMAT_STR "] %ls)\n", message, error_code, err_buffer);
 #else
     fprintf(stderr, "%s: %s\n", message, strerror(error_code));

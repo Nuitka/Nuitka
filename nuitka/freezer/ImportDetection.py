@@ -289,9 +289,6 @@ def _detectStdlibAutoInclusionModules():
             if not isStandardLibraryNoAutoInclusionModule(module_name):
                 stdlib_modules.add(module_name)
 
-    # Put here ones that should be imported first.
-    first_ones = ("Tkinter",)
-
     # We have to fight zombie modules in this, some things, e.g. Tkinter
     # on newer Python 2.7, comes back after failure without a second error
     # being raised, leading to other issues. So we fight it after each
@@ -355,14 +352,7 @@ for imp in imports:
     for fail in failed:
         if fail in sys.modules:
             del sys.modules[fail]
-""" % (
-        tuple(
-            module_name.asString()
-            for module_name in sorted(
-                stdlib_modules, key=lambda name: (name not in first_ones, name)
-            )
-        ),
-    )
+""" % (tuple(module_name.asString() for module_name in sorted(stdlib_modules)),)
 
     return _detectImports(command=import_code)
 

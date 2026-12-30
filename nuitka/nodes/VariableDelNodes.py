@@ -141,7 +141,6 @@ class StatementDelVariableBase(StatementBase):
     def computeStatement(self, trace_collection):
         variable = self.variable
 
-        # Special case, boolean temp variables need no "del".
         # TODO: Later, these might not exist, if we forward propagate them not as "del"
         # at all
         if variable.isTempVariableBool():
@@ -152,7 +151,7 @@ class StatementDelVariableBase(StatementBase):
                 % (self.getVariableName(),),
             )
 
-        self.previous_trace = trace_collection.getVariableCurrentTrace(variable)
+        self.previous_trace = trace_collection.getVariableTraceForRead(variable)
 
         if self.previous_trace.mustNotHaveValue():
             return self._computeDelWithoutValue(trace_collection)

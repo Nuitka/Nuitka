@@ -12,8 +12,16 @@ import atexit
 import sys
 from contextlib import contextmanager
 
-from nuitka import Tracing
-from nuitka.Tracing import general, getDisableStylesCode
+from nuitka.Tracing import (
+    LineBufferedStreamRedirector,
+    general,
+    getDisableStylesCode,
+    getProgress,
+    isTerminalStream,
+    my_print,
+    setProgress,
+    wrapWithStyles,
+)
 from nuitka.utils.InlineCopies import importFromInlineCopy
 from nuitka.utils.ThreadedExecutor import RLock
 from nuitka.utils.Utils import isWin32Windows, withNoExceptions
@@ -27,9 +35,9 @@ _colorama = None
 _barflow = None
 
 
-def wrapWithStyles(value, styles):
+def _wrapWithStyles(value, styles):
     if use_progress_bar == "tqdm":
-        return Tracing.wrapWithStyles(value, styles)
+        return wrapWithStyles(value, styles)
     else:
         return "[%s]%s" % (" ".join(styles), value)
 
@@ -51,10 +59,10 @@ def enableThreading():
         # which are common for threaded tools do not get mixed with progress bar.
 
         if not hasattr(sys.stdout, "original_stream"):
-            sys.stdout = Tracing.LineBufferedStreamRedirector(sys.stdout)
+            sys.stdout = LineBufferedStreamRedirector(sys.stdout)
 
         if not hasattr(sys.stderr, "original_stream"):
-            sys.stderr = Tracing.LineBufferedStreamRedirector(sys.stderr)
+            sys.stderr = LineBufferedStreamRedirector(sys.stderr)
 
         _uses_threading = True
 
@@ -71,9 +79,9 @@ class NuitkaProgressBarTqdm(object):
         self.progress = 0
 
         bar_format = "%s%s|{bar:25}| {n_fmt}/{total_fmt}{unit}%s%s" % (
-            wrapWithStyles("{desc}", styles=_progress_info_style),
-            wrapWithStyles("{percentage:5.1f}%", styles=_progress_percentage_style),
-            wrapWithStyles("{postfix}", styles=_progress_info_style),
+            _wrapWithStyles("{desc}", styles=_progress_info_style),
+            _wrapWithStyles("{percentage:5.1f}%", styles=_progress_percentage_style),
+            _wrapWithStyles("{postfix}", styles=_progress_info_style),
             getDisableStylesCode(),
         )
 
@@ -83,7 +91,6 @@ class NuitkaProgressBarTqdm(object):
         if hasattr(tqdm_file, "original_stream"):
             tqdm_file = tqdm_file.original_stream
 
-        # Render immediately with 0 progress, and setting disable=None enables tty detection.
         self.tqdm = _tqdm(
             iterable=iterable,
             initial=self.progress,
@@ -91,7 +98,7 @@ class NuitkaProgressBarTqdm(object):
                 max(self.total, self.min_total) if self.min_total is not None else None
             ),
             unit=(" " + unit + "s") if unit else "",
-            disable=None,
+            disable=not isTerminalStream(tqdm_file),
             leave=False,
             dynamic_ncols=True,
             bar_format=bar_format,
@@ -205,12 +212,12 @@ class NuitkaProgressBarRich(object):
 
         self.rich_progress = _rich_progress.Progress(
             _rich_progress.TextColumn(
-                wrapWithStyles("{task.description}", styles=_progress_info_style),
+                _wrapWithStyles("{task.description}", styles=_progress_info_style),
                 justify="full",
             ),
             _rich_progress.BarColumn(bar_width=25),
             _rich_progress.TextColumn(
-                wrapWithStyles(
+                _wrapWithStyles(
                     "{task.percentage:>5.1f}%", styles=_progress_percentage_style
                 ),
                 justify="full",
@@ -222,10 +229,11 @@ class NuitkaProgressBarRich(object):
             ),
             _rich_progress.TextColumn("{task.fields[postfix_bullet]}"),
             TextColumnCropped(
-                wrapWithStyles("{task.fields[postfix]}", styles=_progress_info_style),
+                _wrapWithStyles("{task.fields[postfix]}", styles=_progress_info_style),
             ),
             refresh_per_second=10000,
             transient=True,
+            disable=not isTerminalStream(rich_file),
             redirect_stdout=False,
             redirect_stderr=False,
             console=console,
@@ -680,51 +688,61 @@ def enableProgressBar(progress_bar):
 
 
 def _cleanupRich():
-    if use_progress_bar == "rich" and Tracing.progress is not None:
+    progress = getProgress()
+
+    if use_progress_bar == "rich" and progress is not None:
         with withNoExceptions():
-            Tracing.progress.close()
+            progress.close()
 
 
 def setupProgressBar(stage, unit, total, min_total=0):
     # Make sure the other was closed.
-    assert Tracing.progress is None
+    assert getProgress() is None
 
     if use_progress_bar == "barflow":
-        Tracing.progress = NuitkaProgressBarBarflow(
-            iterable=None,
-            stage=stage,
-            total=total,
-            min_total=min_total,
-            unit=unit,
+        setProgress(
+            NuitkaProgressBarBarflow(
+                iterable=None,
+                stage=stage,
+                total=total,
+                min_total=min_total,
+                unit=unit,
+            )
         )
     elif use_progress_bar == "rich":
-        Tracing.progress = NuitkaProgressBarRich(
-            iterable=None,
-            stage=stage,
-            total=total,
-            min_total=min_total,
-            unit=unit,
+        setProgress(
+            NuitkaProgressBarRich(
+                iterable=None,
+                stage=stage,
+                total=total,
+                min_total=min_total,
+                unit=unit,
+            )
         )
     elif use_progress_bar == "tqdm":
-        Tracing.progress = NuitkaProgressBarTqdm(
-            iterable=None,
-            stage=stage,
-            total=total,
-            min_total=min_total,
-            unit=unit,
+        setProgress(
+            NuitkaProgressBarTqdm(
+                iterable=None,
+                stage=stage,
+                total=total,
+                min_total=min_total,
+                unit=unit,
+            )
         )
 
 
 def reportProgressBar(item, total=None, update=True):
-    if Tracing.progress is not None:
+    progress = getProgress()
+
+    if progress is not None:
         try:
             if total is not None:
-                Tracing.progress.updateTotal(total)
+                progress.updateTotal(total)
 
-            Tracing.progress.setCurrent(item)
+            progress.setCurrent(item)
 
             if update:
-                Tracing.progress.update()
+                progress.update()
         except Exception as e:  # Catch all the things, pylint: disable=broad-except
             # We disable the progress bar now, because it's causing issues.
             general.warning("Progress bar disabled due to bug: %s" % (str(e)))
@@ -737,16 +755,18 @@ def closeProgressBar():
     Returns: int or None - if displayed, the total used last time.
     """
 
-    if Tracing.progress is not None:
+    progress = getProgress()
+
+    if progress is not None:
         # Retrieve that previous total, for repeated progress bars, it
         # can be used as a new minimum.
-        result = Tracing.progress.total
+        result = progress.total
 
-        Tracing.progress.close()
-        Tracing.progress = None
+        progress.close()
+        setProgress(None)
 
-        if sys.stdout.isatty():
-            Tracing.my_print(Tracing.getDisableStylesCode(), end="")
+        if isTerminalStream(sys.stdout):
+            my_print(getDisableStylesCode(), end="")
 
         return result
 
@@ -767,19 +787,19 @@ def wrapWithProgressBar(iterable, stage, unit):
         result = NuitkaProgressBarBarflow(
             iterable=iterable, unit=unit, stage=stage, total=None, min_total=None
         )
-        Tracing.progress = result
+        setProgress(result)
         return result
     elif use_progress_bar == "rich":
         result = NuitkaProgressBarRich(
             iterable=iterable, unit=unit, stage=stage, total=None, min_total=None
         )
-        Tracing.progress = result
+        setProgress(result)
         return result
     elif use_progress_bar == "tqdm":
         result = NuitkaProgressBarTqdm(
             iterable=iterable, unit=unit, stage=stage, total=None, min_total=None
         )
-        Tracing.progress = result
+        setProgress(result)
         return result
     else:
         return iterable
@@ -855,7 +875,7 @@ def _withRichDownloadProgressBar(**kwargs):
         "\u2022",
         _rich_progress.TimeRemainingColumn(),
         transient=True,
-        disable=not sys.stdout.isatty(),
+        disable=not isTerminalStream(rich_file),
         console=console,
     )
 
@@ -882,7 +902,7 @@ def _withTqdmDownloadProgressBar(*args, **kwargs):
 
     tqdm_kwargs = kwargs.copy()
     tqdm_kwargs.update(
-        disable=None,
+        disable=not isTerminalStream(sys.stderr),
         leave=False,
         dynamic_ncols=True,
         bar_format="{desc} {percentage:3.1f}%|{bar:25}| {n_fmt}/{total_fmt}{postfix}"

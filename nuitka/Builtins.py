@@ -51,6 +51,81 @@ builtin_exception_names, builtin_exception_values = _getBuiltinExceptionNames()
 builtin_exception_values_list = tuple(builtin_exception_values.values())
 
 
+# Whether calling the builtin with arbitrary positional arguments can raise
+# an exception other than an allocation failure. NotImplemented is included
+# because the builtin exception name inventory also contains this sentinel.
+builtin_exception_constructor_raises = {
+    "ArithmeticError": False,
+    "AssertionError": False,
+    "AttributeError": False,
+    "BaseException": False,
+    "BlockingIOError": True,
+    "BrokenPipeError": True,
+    "BufferError": False,
+    "ChildProcessError": True,
+    "ConnectionAbortedError": True,
+    "ConnectionError": True,
+    "ConnectionRefusedError": True,
+    "ConnectionResetError": True,
+    "EOFError": False,
+    "EnvironmentError": True,
+    "Exception": False,
+    "FileExistsError": True,
+    "FileNotFoundError": True,
+    "FloatingPointError": False,
+    "GeneratorExit": False,
+    "IOError": True,
+    "ImportCycleError": False,
+    "ImportError": False,
+    "IndentationError": True,
+    "IndexError": False,
+    "InterruptedError": True,
+    "IsADirectoryError": True,
+    "KeyError": False,
+    "KeyboardInterrupt": False,
+    "LookupError": False,
+    "MemoryError": False,
+    "ModuleNotFoundError": False,
+    "NameError": False,
+    "NotADirectoryError": True,
+    "NotImplemented": True,
+    "NotImplementedError": False,
+    "OSError": True,
+    "OverflowError": False,
+    "PermissionError": True,
+    "ProcessLookupError": True,
+    "PythonFinalizationError": False,
+    "RecursionError": False,
+    "ReferenceError": False,
+    "RuntimeError": False,
+    "StandardError": False,
+    "StopAsyncIteration": False,
+    "StopIteration": False,
+    "SyntaxError": True,
+    "SystemError": False,
+    "SystemExit": False,
+    "TabError": True,
+    "TimeoutError": True,
+    "TypeError": False,
+    "UnboundLocalError": False,
+    "UnicodeDecodeError": True,
+    "UnicodeEncodeError": True,
+    "UnicodeError": False,
+    "UnicodeTranslateError": True,
+    "VMSError": True,
+    "ValueError": False,
+    "WindowsError": True,
+    "ZeroDivisionError": False,
+    "_IncompleteInputError": True,
+}
+
+# New builtin exception names must be classified explicitly; older Python
+# versions naturally expose only a subset of the names.
+assert not set(builtin_exception_names).difference(
+    builtin_exception_constructor_raises
+), set(builtin_exception_names).difference(builtin_exception_constructor_raises)
+
+
 # Just to make sure it's covering these cases correctly.
 assert "TypeError" in builtin_exception_names
 assert "ValueError" in builtin_exception_names
@@ -233,34 +308,13 @@ builtin_anon_values = OrderedDict((b, a) for a, b in builtin_anon_names.items())
 # a hash.
 builtin_anon_value_list = tuple(builtin_anon_values)
 
-_exception_size_cache = {}
-
-
-def _getExceptionObjectSize(exception_type):
-    if exception_type not in _exception_size_cache:
-        # spell-checker: ignore getsizeof
-        _exception_size_cache[exception_type] = sys.getsizeof(exception_type())
-
-    return _exception_size_cache[exception_type]
-
-
-_base_exception_size = _getExceptionObjectSize(BaseException)
-
 
 def isBaseExceptionSimpleExtension(exception_type):
-    def checkBases(exc_type):
-        for base_exception_type in exc_type.__bases__:
-            if base_exception_type is BaseException:
-                return True
-
-            if checkBases(base_exception_type):
-                return True
-
-        return False
-
     return (
-        checkBases(exception_type)
-        and _getExceptionObjectSize(exception_type) == _base_exception_size
+        isinstance(exception_type, type)
+        and exception_type is not BaseException
+        and issubclass(exception_type, BaseException)
+        and exception_type.__basicsize__ == BaseException.__basicsize__
     )
 
 

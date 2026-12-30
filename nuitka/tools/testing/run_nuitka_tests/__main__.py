@@ -15,6 +15,7 @@ from nuitka.options.CommandLineOptionsTools import makeOptionsParser
 from nuitka.PythonVersions import getTestExecutionPythonVersions
 from nuitka.tools.Basics import goHome
 from nuitka.tools.testing.Common import (
+    disableTestCrashDialogs,
     getInstalledPythonVersion,
     getTempDir,
     my_print,
@@ -113,6 +114,16 @@ Default is %default.""",
 The onefile tests, execute these to check if Nuitka works in onefile mode, e.g.
 not referring to outside, important 3rd library packages like PyQt fine.
 Default is %default.""",
+    )
+
+    parser.add_option(
+        "--skip-dll-tests",
+        action="store_false",
+        dest="dll_tests",
+        default=hasStandaloneSupportedOS(),
+        help="""\
+The DLL mode tests, execute these to check if Nuitka works in '--mode=dll'
+when loaded from a native C host program. Default is %default.""",
     )
 
     parser.add_option(
@@ -601,6 +612,8 @@ def main():
     # Make sure our resolving of "python2" to "python" doesn't get in the way.
     os.environ["PYTHON_DISALLOW_AMBIGUOUS_VERSION"] = "0"
 
+    disableTestCrashDialogs()
+
     goHome()
 
     options = parseOptions()
@@ -846,6 +859,17 @@ def main():
                     executeSubTest("./tests/onefile/run_all.py search")
             else:
                 my_print("The onefile tests are not run due to missing requirements.")
+
+        if options.dll_tests and not options.coverage:
+            if hasStandaloneSupportedOS():
+                my_print(
+                    "Running the dll tests with options '%s' with '%s':"
+                    % (flags, use_python)
+                )
+                with withExtendedExtraOptions(*getExtraFlags(None, "dll", flags)):
+                    executeSubTest("./tests/dll/run_all.py search")
+            else:
+                my_print("The dll tests are not run due to missing requirements.")
 
         if options.reflection_test and not options.coverage:
             my_print(

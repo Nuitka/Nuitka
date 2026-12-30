@@ -6,47 +6,80 @@
 Not usable with older Python as it depends on type flags not present.
 """
 
-from .ChildrenHavingMixins import ChildHavingValueMixin
+from .ChildrenHavingMixins import ChildrenExpressionMatchTypeCheckBaseMixin
 from .ExpressionBases import ExpressionBase
 from .ExpressionShapeMixins import ExpressionBoolShapeExactMixin
 from .NodeBases import SideEffectsFromChildrenMixin
+from .NodeMakingHelpers import (
+    makeConstantReplacementNode,
+    wrapExpressionWithNodeSideEffects,
+)
 
 
 class ExpressionMatchTypeCheckBase(
     ExpressionBoolShapeExactMixin,
     SideEffectsFromChildrenMixin,
-    ChildHavingValueMixin,
+    ChildrenExpressionMatchTypeCheckBaseMixin,
     ExpressionBase,
 ):
     named_children = ("value",)
 
+    match_type_name = None
+
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionMatchTypeCheckBaseMixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseException(exception_type)
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
+    def getMatchTypeFlag(self):
+        raise NotImplementedError
+
+    def computeExpression(self, trace_collection):
+        value = self.subnode_value
+        has_match_flag = self.getMatchTypeFlag()
+
+        if has_match_flag is None:
+            return self, None, None
+
+        return (
+            wrapExpressionWithNodeSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=has_match_flag, node=self, user_provided=False
+                ),
+                old_node=value,
+            ),
+            "new_constant",
+            "Computed %s match type check." % self.match_type_name,
+        )
+
 
 class ExpressionMatchTypeCheckSequence(ExpressionMatchTypeCheckBase):
     kind = "EXPRESSION_MATCH_TYPE_CHECK_SEQUENCE"
 
-    def computeExpression(self, trace_collection):
-        # TODO: Quite some cases should be possible to predict, based on argument
-        # shape, this could evaluate to statically True/False and then will allow
-        # optimization into match branches.
-        return self, None, None
+    python_version_spec = ">= 0x3a0"
+
+    match_type_name = "sequence"
+
+    def getMatchTypeFlag(self):
+        return self.subnode_value.getTypeShape().hasShapeFlagMatchSequence()
 
 
 class ExpressionMatchTypeCheckMapping(ExpressionMatchTypeCheckBase):
     kind = "EXPRESSION_MATCH_TYPE_CHECK_MAPPING"
 
-    def computeExpression(self, trace_collection):
-        # TODO: Quite some cases should be possible to predict, based on argument
-        # shape, this could evaluate to statically True/False and then will allow
-        # optimization into match branches.
-        return self, None, None
+    python_version_spec = ">= 0x3a0"
+
+    match_type_name = "mapping"
+
+    def getMatchTypeFlag(self):
+        return self.subnode_value.getTypeShape().hasShapeFlagMatchMapping()
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

@@ -318,6 +318,10 @@ According to 'implicit-imports' configuration."""
                 for module_name in self._checkForCffiBackend(module):
                     yield module_name
 
+        if full_name == "flet":
+            for target_name in self._getFletLazyImports():
+                yield target_name, "Flet public lazy export."
+
         if full_name == "pkg_resources.extern":
             # TODO: A package specific lookup of compile time "pkg_resources.extern" could
             # be done here, but this might be simpler to hardcode for now. Once we have
@@ -437,6 +441,42 @@ According to 'implicit-imports' configuration."""
 
             if os.path.isdir(candidate):
                 yield candidate
+
+    def _getFletLazyImports(self):
+        # Query the actual public API mapping in the usual plugin subprocess.
+        # Do not replace Flet's __getattr__ or bypass its runtime cache.
+        info = self.queryRuntimeInformationMultiple(
+            info_name="flet_lazy_loader",
+            setup_codes="import flet",
+            values=(("exports", 'vars(flet).get("_LAZY")'),),
+        )
+
+        if info is None or info.exports is None:
+            return ()
+
+        targets = set()
+        locations = {}
+
+        for attribute_name, target_name in info.exports.items():
+            target_name = ModuleName(target_name)
+
+            if target_name not in locations:
+                locations[target_name] = self.locateModule(target_name)
+
+            target_filename = locations[target_name]
+            if target_filename is None:
+                continue
+
+            targets.add(target_name)
+
+            # The resolver falls back to importing a child of the target when
+            # the attribute is a module (e.g. flet.alignment).
+            if os.path.isdir(target_filename):
+                child_name = target_name.getChildNamed(attribute_name)
+                if self.locateModule(child_name) is not None:
+                    targets.add(child_name)
+
+        return tuple(sorted(targets))
 
     def onModuleSourceCode(self, module_name, source_filename, source_code):
         # TODO: Move the ones that would be possible to yaml config, or a
@@ -979,6 +1019,7 @@ According to Yaml 'overridden-environment-variables' configuration."""
         "google.protobuf.*_pb2",  #  Too large generated code
         "sqlfluff.dialects.*",  #  Too large generated code
         "sqlalchemy.dialects.oracle.dictionary",  #  Too large generated code
+        "faiss.swigfaiss*",  #  Too large generated code (SWIG), spell-checker: ignore swigfaiss
     )
 
     def decideCompilation(self, module_name):

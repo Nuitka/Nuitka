@@ -87,6 +87,37 @@ print("The __import__ built-in optimization can handle tuples:", end=" ")
 
 importBuiltinTupleFailure()
 
+
+def hardSubmoduleImportSideEffect():
+    import sys
+
+    if sys.version_info >= (3, 7):
+        import importlib
+        import importlib.resources
+
+        print(
+            "Hard submodule import registers in sys.modules:",
+            "importlib.resources" in sys.modules,
+            hasattr(importlib, "resources"),
+        )
+
+
+def hardSubmoduleImportUnusedBinding():
+    import sys
+
+    if sys.version_info >= (3, 8):
+        import importlib
+        import importlib.metadata
+
+        print(
+            "Hard submodule import without variable use:",
+            "importlib.metadata" in sys.modules,
+        )
+
+
+hardSubmoduleImportSideEffect()
+hardSubmoduleImportUnusedBinding()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

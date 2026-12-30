@@ -245,6 +245,114 @@ class _ChildHavingArgsTupleFinalNoRaiseMixin(ExpressionBase):
 ExpressionBuiltinMakeExceptionBase = _ChildHavingArgsTupleFinalNoRaiseMixin
 
 
+class _ChildHavingArgsTupleOperationMixin(ExpressionBase):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, args, source_ref):
+        assert type(args) is tuple
+
+        for val in args:
+            val.parent = self
+
+        self.subnode_args = args
+
+        ExpressionBase.__init__(self, source_ref)
+
+    def getVisitableNodes(self):
+        return self.subnode_args
+
+    def getVisitableNodesNamed(self):
+        return (("args", self.subnode_args),)
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_args
+        if old_node in value:
+            if new_node is not None:
+                new_node.parent = self
+
+                self.subnode_args = tuple(
+                    (val if val is not old_node else new_node) for val in value
+                )
+            else:
+                self.subnode_args = tuple(val for val in value if val is not old_node)
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "args": tuple(v.makeClone() for v in self.subnode_args),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        for c in self.subnode_args:
+            c.finalize()
+        del self.subnode_args
+
+    def computeExpressionRaw(self, trace_collection):
+        old_subnode_args = self.subnode_args
+
+        for sub_expression in old_subnode_args:
+            expression = trace_collection.onExpression(sub_expression)
+
+            if expression.willRaiseAnyException():
+                wrapped_expression = wrapExpressionWithSideEffects(
+                    side_effects=self.subnode_args[
+                        : old_subnode_args.index(sub_expression)
+                    ],
+                    old_node=sub_expression,
+                    new_node=expression,
+                )
+
+                return (
+                    wrapped_expression,
+                    "new_raise",
+                    lambda: "For '%s' the child expression '%s' will raise."
+                    % (self.getChildNameNice(), expression.getChildNameNice()),
+                )
+
+        return self.computeExpression(trace_collection)
+
+    def mayRaiseException(self, exception_type):
+        return (
+            any(value.mayRaiseException(exception_type) for value in self.subnode_args)
+            or self.mayRaiseExceptionOperation()
+        )
+
+    @abstractmethod
+    def mayRaiseExceptionOperation(self):
+        pass
+
+    @abstractmethod
+    def computeExpression(self, trace_collection):
+        pass
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        for element in self.subnode_args:
+            element.collectVariableAccesses(emit_variable)
+
+
+ExpressionBuiltinMakeExceptionMayRaiseBase = _ChildHavingArgsTupleOperationMixin
+
+
 class _ChildrenHavingArgsTupleNameOptionalFinalNoRaiseForRaiseMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
@@ -743,8 +851,155 @@ class _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin(
 ExpressionBuiltinMakeExceptionImportErrorBase = (
     _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin
 )
-ExpressionBuiltinMakeExceptionModuleNotFoundErrorBase = (
-    _ChildrenHavingArgsTupleNameOptionalPathOptionalFinalNoRaiseForRaiseMixin
+
+
+class _ChildrenHavingBoundOptionalConstraintsOptionalFinalNoRaiseNameMixin(
+    ExpressionBase
+):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, bound, constraints, name, source_ref):
+        if bound is not None:
+            bound.parent = self
+
+        self.subnode_bound = bound
+
+        if constraints is not None:
+            constraints.parent = self
+
+        self.subnode_constraints = constraints
+
+        self.name = name
+
+        ExpressionBase.__init__(self, source_ref)
+
+    def getDetails(self):
+        return {
+            "name": self.name,
+        }
+
+    def getVisitableNodes(self):
+        result = []
+        if self.subnode_bound is not None:
+            result.append(self.subnode_bound)
+        if self.subnode_constraints is not None:
+            result.append(self.subnode_constraints)
+        return result
+
+    def getVisitableNodesNamed(self):
+        return (
+            ("bound", self.subnode_bound),
+            ("constraints", self.subnode_constraints),
+        )
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_bound
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_bound = new_node
+
+            return
+
+        value = self.subnode_constraints
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_constraints = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "bound": (
+                self.subnode_bound.makeClone()
+                if self.subnode_bound is not None
+                else None
+            ),
+            "constraints": (
+                self.subnode_constraints.makeClone()
+                if self.subnode_constraints is not None
+                else None
+            ),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        if self.subnode_bound is not None:
+            self.subnode_bound.finalize()
+        del self.subnode_bound
+        if self.subnode_constraints is not None:
+            self.subnode_constraints.finalize()
+        del self.subnode_constraints
+
+    def computeExpressionRaw(self, trace_collection):
+        for count, sub_expression in enumerate(self.getVisitableNodes()):
+            expression = trace_collection.onExpression(sub_expression)
+
+            if expression.willRaiseAnyException():
+                sub_expressions = self.getVisitableNodes()
+
+                wrapped_expression = wrapExpressionWithSideEffects(
+                    side_effects=sub_expressions[:count],
+                    old_node=sub_expression,
+                    new_node=expression,
+                )
+
+                return (
+                    wrapped_expression,
+                    "new_raise",
+                    lambda: "For '%s' the child expression '%s' will raise."
+                    % (self.getChildNameNice(), expression.getChildNameNice()),
+                )
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
+    def mayRaiseException(self, exception_type):
+        return (
+            self.subnode_bound is not None
+            and self.subnode_bound.mayRaiseException(exception_type)
+        ) or (
+            self.subnode_constraints is not None
+            and self.subnode_constraints.mayRaiseException(exception_type)
+        )
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        subnode_bound = self.subnode_bound
+
+        if subnode_bound is not None:
+            self.subnode_bound.collectVariableAccesses(emit_variable)
+        subnode_constraints = self.subnode_constraints
+
+        if subnode_constraints is not None:
+            self.subnode_constraints.collectVariableAccesses(emit_variable)
+
+
+ExpressionTypeVariableBefore313Base = (
+    _ChildrenHavingBoundOptionalConstraintsOptionalFinalNoRaiseNameMixin
 )
 
 
@@ -929,21 +1184,21 @@ class _ChildrenHavingBoundOptionalConstraintsOptionalDefaultValueOptionalFinalNo
             self.subnode_default_value.collectVariableAccesses(emit_variable)
 
 
-ExpressionTypeVariableBase = _ChildrenHavingBoundOptionalConstraintsOptionalDefaultValueOptionalFinalNoRaiseNameMixin
+ExpressionTypeVariableSince313Base = _ChildrenHavingBoundOptionalConstraintsOptionalDefaultValueOptionalFinalNoRaiseNameMixin
 
 
 class _ChildrenHavingCallableArgSentinelFinalMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
 
-    def __init__(self, callable_arg, sentinel, source_ref):
+    def __init__(self, callable_arg, sentinel_arg, source_ref):
         callable_arg.parent = self
 
         self.subnode_callable_arg = callable_arg
 
-        sentinel.parent = self
+        sentinel_arg.parent = self
 
-        self.subnode_sentinel = sentinel
+        self.subnode_sentinel = sentinel_arg
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -981,7 +1236,7 @@ class _ChildrenHavingCallableArgSentinelFinalMixin(ExpressionBase):
     def getCloneArgs(self):
         values = {
             "callable_arg": self.subnode_callable_arg.makeClone(),
-            "sentinel": self.subnode_sentinel.makeClone(),
+            "sentinel_arg": self.subnode_sentinel.makeClone(),
         }
 
         values.update(self.getDetails())
@@ -1122,15 +1377,168 @@ class _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin(ExpressionBase):
         self.subnode_called.collectVariableAccesses(emit_variable)
 
 
-ExpressionCallClassPrepareBase = _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-ExpressionCallClassPrepareKnownStartValueDictAssertedBase = (
+ExpressionCallClassPrepareCommonBaseGeneratedBase = (
     _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
 )
-ExpressionCallClassPrepareKnownStartValueDictExceptionBase = (
-    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
-)
-ExpressionCallClassPrepareKnownStartValueDictIgnoredBase = (
-    _ChildHavingCalledCodeNameExpectedValueTypeShapeMixin
+
+
+class _ChildrenHavingCalledTypeArgOptionalObjectArgOptionalErrorMessageMixin(
+    ExpressionBase
+):
+    # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
+    __slots__ = ()
+
+    def __init__(self, called, type_arg, object_arg, error_message, source_ref):
+        called.parent = self
+
+        self.subnode_called = called
+
+        if type_arg is not None:
+            type_arg.parent = self
+
+        self.subnode_type_arg = type_arg
+
+        if object_arg is not None:
+            object_arg.parent = self
+
+        self.subnode_object_arg = object_arg
+
+        self.error_message = error_message
+
+        ExpressionBase.__init__(self, source_ref)
+
+    def getDetails(self):
+        return {
+            "error_message": self.error_message,
+        }
+
+    def getVisitableNodes(self):
+        result = [
+            self.subnode_called,
+        ]
+        if self.subnode_type_arg is not None:
+            result.append(self.subnode_type_arg)
+        if self.subnode_object_arg is not None:
+            result.append(self.subnode_object_arg)
+        return result
+
+    def getVisitableNodesNamed(self):
+        return (
+            ("called", self.subnode_called),
+            ("type_arg", self.subnode_type_arg),
+            ("object_arg", self.subnode_object_arg),
+        )
+
+    def replaceChild(self, old_node, new_node):
+        value = self.subnode_called
+        if old_node is value:
+            new_node.parent = self
+
+            self.subnode_called = new_node
+
+            return
+
+        value = self.subnode_type_arg
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_type_arg = new_node
+
+            return
+
+        value = self.subnode_object_arg
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_object_arg = new_node
+
+            return
+
+        raise AssertionError("Didn't find child", old_node, "in", self)
+
+    def getCloneArgs(self):
+        values = {
+            "called": self.subnode_called.makeClone(),
+            "type_arg": (
+                self.subnode_type_arg.makeClone()
+                if self.subnode_type_arg is not None
+                else None
+            ),
+            "object_arg": (
+                self.subnode_object_arg.makeClone()
+                if self.subnode_object_arg is not None
+                else None
+            ),
+        }
+
+        values.update(self.getDetails())
+
+        return values
+
+    def finalize(self):
+        del self.parent
+
+        self.subnode_called.finalize()
+        del self.subnode_called
+        if self.subnode_type_arg is not None:
+            self.subnode_type_arg.finalize()
+        del self.subnode_type_arg
+        if self.subnode_object_arg is not None:
+            self.subnode_object_arg.finalize()
+        del self.subnode_object_arg
+
+    def computeExpressionRaw(self, trace_collection):
+        for count, sub_expression in enumerate(self.getVisitableNodes()):
+            expression = trace_collection.onExpression(sub_expression)
+
+            if expression.willRaiseAnyException():
+                sub_expressions = self.getVisitableNodes()
+
+                wrapped_expression = wrapExpressionWithSideEffects(
+                    side_effects=sub_expressions[:count],
+                    old_node=sub_expression,
+                    new_node=expression,
+                )
+
+                return (
+                    wrapped_expression,
+                    "new_raise",
+                    lambda: "For '%s' the child expression '%s' will raise."
+                    % (self.getChildNameNice(), expression.getChildNameNice()),
+                )
+
+        return self.computeExpression(trace_collection)
+
+    @abstractmethod
+    def computeExpression(self, trace_collection):
+        pass
+
+    def undoVariableTracingRaw(self, trace_collection):
+        for child in reversed(self.getVisitableNodes()):
+            child.undoVariableTracingRaw(trace_collection)
+
+        self.undoVariableTracing()
+
+    @staticmethod
+    def undoVariableTracing():
+        pass
+
+    def collectVariableAccesses(self, emit_variable):
+        self.subnode_called.collectVariableAccesses(emit_variable)
+        subnode_type_arg = self.subnode_type_arg
+
+        if subnode_type_arg is not None:
+            self.subnode_type_arg.collectVariableAccesses(emit_variable)
+        subnode_object_arg = self.subnode_object_arg
+
+        if subnode_object_arg is not None:
+            self.subnode_object_arg.collectVariableAccesses(emit_variable)
+
+
+ExpressionCallSuper0Base = (
+    _ChildrenHavingCalledTypeArgOptionalObjectArgOptionalErrorMessageMixin
 )
 
 
@@ -1237,10 +1645,12 @@ class _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin(ExpressionBase):
             self.subnode_default_value.collectVariableAccesses(emit_variable)
 
 
-ExpressionParameterSpecificationBase = (
+ExpressionParameterSpecificationSince313Base = (
     _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin
 )
-ExpressionTypeVariableTupleBase = _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin
+ExpressionTypeVariableTupleSince313Base = (
+    _ChildHavingDefaultValueOptionalFinalNoRaiseNameMixin
+)
 
 
 class _ChildHavingDistributionNameFinalChildrenMixin(ExpressionBase):
@@ -1508,7 +1918,6 @@ class _ChildHavingExpressionAttributeNameMixin(ExpressionBase):
 
 
 ExpressionAttributeLookupBase = _ChildHavingExpressionAttributeNameMixin
-ExpressionAttributeLookupSpecialBase = _ChildHavingExpressionAttributeNameMixin
 
 
 class _ChildrenHavingExpressionNameRaiseWaitConstantNameMixin(ExpressionBase):
@@ -2463,7 +2872,7 @@ ExpressionClassMappingVariableRefOrFallbackBase = (
 )
 
 
-class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
+class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassDictCellOptionalClassVariableMixin(
     ExpressionBase
 ):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
@@ -2476,6 +2885,7 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         bases,
         dict_arg,
         class_decl_dict,
+        class_dict_cell,
         class_variable,
         source_ref,
     ):
@@ -2499,6 +2909,11 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
 
         self.subnode_class_decl_dict = class_decl_dict
 
+        if class_dict_cell is not None:
+            class_dict_cell.parent = self
+
+        self.subnode_class_dict_cell = class_dict_cell
+
         self.class_variable = class_variable
 
         ExpressionBase.__init__(self, source_ref)
@@ -2509,12 +2924,22 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         }
 
     def getVisitableNodes(self):
+        if self.subnode_class_dict_cell is None:
+            return (
+                self.subnode_metaclass,
+                self.subnode_name,
+                self.subnode_bases,
+                self.subnode_dict_arg,
+                self.subnode_class_decl_dict,
+            )
+
         return (
             self.subnode_metaclass,
             self.subnode_name,
             self.subnode_bases,
             self.subnode_dict_arg,
             self.subnode_class_decl_dict,
+            self.subnode_class_dict_cell,
         )
 
     def getVisitableNodesNamed(self):
@@ -2524,6 +2949,7 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
             ("bases", self.subnode_bases),
             ("dict_arg", self.subnode_dict_arg),
             ("class_decl_dict", self.subnode_class_decl_dict),
+            ("class_dict_cell", self.subnode_class_dict_cell),
         )
 
     def replaceChild(self, old_node, new_node):
@@ -2567,6 +2993,15 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
 
             return
 
+        value = self.subnode_class_dict_cell
+        if old_node is value:
+            if new_node is not None:
+                new_node.parent = self
+
+            self.subnode_class_dict_cell = new_node
+
+            return
+
         raise AssertionError("Didn't find child", old_node, "in", self)
 
     def getCloneArgs(self):
@@ -2576,6 +3011,11 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
             "bases": self.subnode_bases.makeClone(),
             "dict_arg": self.subnode_dict_arg.makeClone(),
             "class_decl_dict": self.subnode_class_decl_dict.makeClone(),
+            "class_dict_cell": (
+                self.subnode_class_dict_cell.makeClone()
+                if self.subnode_class_dict_cell is not None
+                else None
+            ),
         }
 
         values.update(self.getDetails())
@@ -2595,6 +3035,9 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         del self.subnode_dict_arg
         self.subnode_class_decl_dict.finalize()
         del self.subnode_class_decl_dict
+        if self.subnode_class_dict_cell is not None:
+            self.subnode_class_dict_cell.finalize()
+        del self.subnode_class_dict_cell
 
     def computeExpressionRaw(self, trace_collection):
         for count, sub_expression in enumerate(self.getVisitableNodes()):
@@ -2638,22 +3081,20 @@ class _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin(
         self.subnode_bases.collectVariableAccesses(emit_variable)
         self.subnode_dict_arg.collectVariableAccesses(emit_variable)
         self.subnode_class_decl_dict.collectVariableAccesses(emit_variable)
+        subnode_class_dict_cell = self.subnode_class_dict_cell
+
+        if subnode_class_dict_cell is not None:
+            self.subnode_class_dict_cell.collectVariableAccesses(emit_variable)
 
 
-ExpressionCallMetaclassBase = (
-    _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassVariableMixin
-)
+ExpressionCallMetaclassBase = _ChildrenHavingMetaclassNameBasesDictArgClassDeclDictClassDictCellOptionalClassVariableMixin
 
 
-class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
+class _ChildrenHavingNameReprValueAutoNoneOperationMixin(ExpressionBase):
     # Mixins are not allowed to specify slots, pylint: disable=assigning-non-slot
     __slots__ = ()
 
-    def __init__(
-        self,
-        name,
-        repr_value,
-    ):
+    def __init__(self, name, repr_value, source_ref):
         name.parent = self
 
         self.subnode_name = name
@@ -2663,6 +3104,8 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
             repr_value.parent = self
 
         self.subnode_repr_value = repr_value
+
+        ExpressionBase.__init__(self, source_ref)
 
     def getVisitableNodes(self):
         if self.subnode_repr_value is None:
@@ -2759,6 +3202,10 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
     def mayRaiseExceptionOperation(self):
         pass
 
+    @abstractmethod
+    def computeExpression(self, trace_collection):
+        pass
+
     def undoVariableTracingRaw(self, trace_collection):
         for child in reversed(self.getVisitableNodes()):
             child.undoVariableTracingRaw(trace_collection)
@@ -2777,9 +3224,7 @@ class ChildrenHavingNameReprValueAutoNoneOperationMixin(object):
             self.subnode_repr_value.collectVariableAccesses(emit_variable)
 
 
-ChildrenExpressionBuiltinSentinelCallMixin = (
-    ChildrenHavingNameReprValueAutoNoneOperationMixin
-)
+ExpressionBuiltinSentinelCallBase = _ChildrenHavingNameReprValueAutoNoneOperationMixin
 
 
 class _ChildHavingPairsTupleFinalNoRaiseMixin(ExpressionBase):

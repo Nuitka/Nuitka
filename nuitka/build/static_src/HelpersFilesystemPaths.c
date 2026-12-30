@@ -52,6 +52,8 @@
 #if _NUITKA_DLL_MODE || _NUITKA_MODULE_MODE
 static filename_char_t const *_pseudo_dll_filename = NULL;
 
+static filename_char_t const *getDllFilename(void);
+
 void setDllFilename(filename_char_t const *filename) { _pseudo_dll_filename = filename; }
 
 #endif
@@ -135,23 +137,21 @@ filename_char_t *stripBaseFilename(filename_char_t const *filename) {
 #if defined(_WIN32)
 static void makeShortFilename(wchar_t *filename, size_t buffer_size) {
 #ifndef _NUITKA_EXPERIMENTAL_AVOID_SHORT_PATH
-    DWORD length = GetShortPathNameW(filename, NULL, 0);
-    if (length == 0) {
+    wchar_t short_filename[MAXPATHLEN + 1];
+
+    DWORD res = GetShortPathNameW(filename, short_filename, (DWORD)(sizeof(short_filename) / sizeof(wchar_t)));
+    if (res == 0) {
         return;
     }
 
-    wchar_t *short_filename = (wchar_t *)malloc((length + 1) * sizeof(wchar_t));
-    DWORD res = GetShortPathNameW(filename, short_filename, length);
-    assert(res != 0);
-
-    if (unlikely(res > length)) {
+    if (unlikely(res >= sizeof(short_filename) / sizeof(wchar_t))) {
         abort();
     }
 
-    filename[0] = 0;
-    appendWStringSafeW(filename, short_filename, buffer_size);
-
-    free(short_filename);
+    copyStringSafeW(filename, short_filename, buffer_size);
+#else
+    NUITKA_UNREFERENCED_PARAMETER(filename);
+    NUITKA_UNREFERENCED_PARAMETER(buffer_size);
 #endif
 }
 
@@ -218,7 +218,8 @@ filename_char_t *_getBinaryPath2(void) {
         if (isExecutableFile(binary_filename)) {
             success = true;
         } else {
-            char *path_environment_value = strdup(getenv("PATH"));
+            char const *raw_path_value = getenv("PATH");
+            char *path_environment_value = raw_path_value != NULL ? strdup(raw_path_value) : NULL;
 
             if (path_environment_value != NULL) {
                 char *sp;
@@ -390,8 +391,8 @@ int64_t getFileSize(FILE_HANDLE file_handle) {
 #endif
 }
 
-#if defined(__MSYS__) || defined(__HAIKU__) || defined(__OpenBSD__) || defined(__FreeBSD__) || defined(_AIX) ||        \
-    defined(__wasi__)
+#if defined(__MSYS__) || defined(__CYGWIN__) || defined(__HAIKU__) || defined(__OpenBSD__) || defined(__FreeBSD__) ||  \
+    defined(_AIX) || defined(__wasi__)
 #define NUITKA_SENDFILE_FALLBACK
 #endif
 
@@ -463,6 +464,22 @@ bool isExecutableFile(filename_char_t const *filename) {
     return mode & S_IXUSR;
 }
 #endif
+
+bool isExistingDirectory(filename_char_t const *filename) {
+#if !defined(_WIN32)
+    int mode = getFileMode(filename);
+
+    if (mode == -1) {
+        return false;
+    }
+
+    return S_ISDIR(mode);
+#else
+    DWORD attributes = GetFileAttributesW(filename);
+
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#endif
+}
 
 int getFileMode(filename_char_t const *filename) {
 #if !defined(_WIN32)
@@ -814,22 +831,44 @@ static void resolveFileSymbolicLink(wchar_t *resolved_filename, wchar_t const *f
 static void resolveFileSymbolicLink(char *resolved_filename, char const *filename, size_t resolved_filename_size,
                                     bool resolve_symlinks) {
 #ifdef __wasi__
-    copyStringSafe(resolved_filename, filename, resolved_filename_size);
+    if (resolved_filename != filename) {
+        copyStringSafe(resolved_filename, filename, resolved_filename_size);
+    }
 #else
     if (resolve_symlinks) {
-        // At least on macOS, realpath cannot allocate a buffer, itself, so lets
-        // use a local one, only on Linux we could use NULL argument and have a
-        // malloc of the resulting value.
-        char buffer[MAXPATHLEN];
+        // At least on macOS, realpath cannot allocate a buffer itself, so use a
+        // local one.
+        char buffer[MAXPATHLEN + 1];
 
         char *result = realpath(filename, buffer);
 
         if (unlikely(result == NULL)) {
-            abort();
+            if (errno != ENOENT) {
+                abort();
+            }
+
+            // In case of non-existent path, degrade gracefully still.
+            char const *last_sep = strrchr(filename, '/');
+            if (last_sep != NULL && last_sep != filename) {
+                char dir_part[MAXPATHLEN + 1];
+                copyStringSafeN(dir_part, filename, (size_t)(last_sep - filename), sizeof(dir_part));
+
+                if (realpath(dir_part, buffer) != NULL) {
+                    appendCharSafe(buffer, '/', sizeof(buffer));
+                    appendStringSafe(buffer, last_sep + 1, sizeof(buffer));
+                    copyStringSafe(resolved_filename, buffer, resolved_filename_size);
+                    return;
+                }
+            }
+
+            if (resolved_filename != filename) {
+                copyStringSafe(resolved_filename, filename, resolved_filename_size);
+            }
+            return;
         }
 
         copyStringSafe(resolved_filename, buffer, resolved_filename_size);
-    } else {
+    } else if (resolved_filename != filename) {
         copyStringSafe(resolved_filename, filename, resolved_filename_size);
     }
 #endif
@@ -838,28 +877,47 @@ static void resolveFileSymbolicLink(char *resolved_filename, char const *filenam
 
 #ifdef _WIN32
 wchar_t const *getBinaryFilenameWideChars(bool resolve_symlinks) {
+    static wchar_t raw_binary_filename[MAXPATHLEN + 1] = {0};
     static wchar_t binary_filename[MAXPATHLEN + 1] = {0};
-    static wchar_t binary_filename_resolved[MAXPATHLEN + 1] = {0};
+    static wchar_t binary_filename_resolved_buf[MAXPATHLEN + 1] = {0};
+    static wchar_t const *binary_filename_resolved = NULL;
 
-    wchar_t *buffer = resolve_symlinks ? binary_filename_resolved : binary_filename;
-    STATIC_ASSERT(sizeof(binary_filename) == sizeof(binary_filename_resolved), "Arrays must have same size");
+    STATIC_ASSERT(sizeof(binary_filename) == sizeof(binary_filename_resolved_buf), "Arrays must have same size");
 
-    if (buffer[0] == 0) {
+    if (raw_binary_filename[0] == 0) {
 #if _NUITKA_DLL_MODE || _NUITKA_MODULE_MODE
-        if (_pseudo_dll_filename != NULL) {
-            copyStringSafeW(buffer, _pseudo_dll_filename, sizeof(binary_filename) / sizeof(wchar_t));
-        } else
+        copyStringSafeW(raw_binary_filename, getDllFilename(), sizeof(raw_binary_filename) / sizeof(wchar_t));
+#else
+        DWORD res = GetModuleFileNameW(NULL, raw_binary_filename, sizeof(raw_binary_filename) / sizeof(wchar_t));
+        assert(res != 0);
 #endif
-        {
-            DWORD res = GetModuleFileNameW(NULL, buffer, sizeof(binary_filename) / sizeof(wchar_t));
-            assert(res != 0);
-        }
-
-        resolveFileSymbolicLink(buffer, buffer, sizeof(binary_filename) / sizeof(wchar_t), resolve_symlinks);
-        makeShortDirFilename(buffer, sizeof(binary_filename) / sizeof(wchar_t));
     }
 
-    return buffer;
+    if (resolve_symlinks) {
+        if (binary_filename_resolved == NULL) {
+            resolveFileSymbolicLink(binary_filename_resolved_buf, raw_binary_filename,
+                                    sizeof(binary_filename_resolved_buf) / sizeof(wchar_t), true);
+
+            if (wcscmp(binary_filename_resolved_buf, raw_binary_filename) == 0) {
+                binary_filename_resolved = getBinaryFilenameWideChars(false);
+            } else {
+                makeShortDirFilename(binary_filename_resolved_buf,
+                                     sizeof(binary_filename_resolved_buf) / sizeof(wchar_t));
+                binary_filename_resolved = binary_filename_resolved_buf;
+            }
+        }
+
+        return binary_filename_resolved;
+    }
+
+    if (binary_filename[0] == 0) {
+        copyStringSafeW(binary_filename, raw_binary_filename, sizeof(binary_filename) / sizeof(wchar_t));
+#if !(_NUITKA_DLL_MODE || _NUITKA_MODULE_MODE)
+        makeShortDirFilename(binary_filename, sizeof(binary_filename) / sizeof(wchar_t));
+#endif
+    }
+
+    return binary_filename;
 }
 #endif
 
@@ -881,7 +939,14 @@ char const *getBinaryFilenameHostEncoded(bool resolve_symlinks) {
     if (*binary_filename_target != NULL) {
         return *binary_filename_target;
     }
+
     wchar_t const *w = getBinaryFilenameWideChars(resolve_symlinks);
+    char *other_target = resolve_symlinks ? binary_filename : binary_filename_resolved;
+
+    if (other_target != NULL && w == getBinaryFilenameWideChars(!resolve_symlinks)) {
+        *binary_filename_target = other_target;
+        return *binary_filename_target;
+    }
 
     DWORD bufsize = WideCharToMultiByte(CP_ACP, 0, w, -1, NULL, 0, NULL, NULL);
     assert(bufsize != 0);
@@ -904,24 +969,33 @@ char const *getBinaryFilenameHostEncoded(bool resolve_symlinks) {
     const int buffer_size = MAXPATHLEN + 1;
 
     static char binary_filename[MAXPATHLEN + 1] = {0};
-    static char binary_filename_resolved[MAXPATHLEN + 1] = {0};
-
-    char *binary_filename_target;
+    static char binary_filename_resolved_buf[MAXPATHLEN + 1] = {0};
+    static char const *binary_filename_resolved = NULL;
 
     if (resolve_symlinks) {
-        binary_filename_target = binary_filename_resolved;
-    } else {
-        binary_filename_target = binary_filename;
+        if (binary_filename_resolved == NULL) {
+            char const *unresolved = getBinaryFilenameHostEncoded(false);
+            resolveFileSymbolicLink(binary_filename_resolved_buf, unresolved, buffer_size, true);
+
+            if (strcmp(binary_filename_resolved_buf, unresolved) == 0) {
+                binary_filename_resolved = unresolved;
+            } else {
+                binary_filename_resolved = binary_filename_resolved_buf;
+            }
+        }
+
+        return binary_filename_resolved;
     }
 
-    if (*binary_filename_target != 0) {
-        return binary_filename_target;
+    if (binary_filename[0] == 0) {
+#if _NUITKA_DLL_MODE || _NUITKA_MODULE_MODE
+        copyStringSafe(binary_filename, getDllFilename(), buffer_size);
+#else
+        copyStringSafe(binary_filename, _getBinaryPath2(), buffer_size);
+#endif
     }
 
-    copyStringSafe(binary_filename_target, _getBinaryPath2(), buffer_size);
-    resolveFileSymbolicLink(binary_filename_target, binary_filename_target, buffer_size, resolve_symlinks);
-
-    return binary_filename_target;
+    return binary_filename;
 }
 #endif
 
@@ -946,6 +1020,7 @@ static void generateXorShift32RandomBytes(unsigned int state, unsigned char *buf
 // Note: Keep this separate line, must be included before other Windows headers.
 #include <windows.h>
 
+#include <ntsecapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 
@@ -957,7 +1032,7 @@ static void generateXorShift32RandomBytes(unsigned int state, unsigned char *buf
 #define CSIDL_PROFILE 40
 #endif
 
-// spell-checker: ignore csidl
+// spell-checker: ignore csidl,ntsecapi
 
 static bool appendStringCSIDLPathW(wchar_t *target, int csidl_id, size_t buffer_size) {
     wchar_t path_buffer[MAX_PATH];
@@ -972,6 +1047,12 @@ static bool appendStringCSIDLPathW(wchar_t *target, int csidl_id, size_t buffer_
 }
 
 static void getSecureRandomBytes(unsigned char *buffer, size_t length) {
+    assert((size_t)(ULONG)length == length);
+
+    if (RtlGenRandom(buffer, (ULONG)length)) {
+        return;
+    }
+
     LARGE_INTEGER li;
     QueryPerformanceCounter(&li);
 
@@ -1028,6 +1109,9 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
             continue;
         } else if (*source == L'}') {
             assert(var_started == true);
+            if (w == NULL) {
+                return false;
+            }
             var_started = false;
 
             *w = 0;
@@ -1038,7 +1122,11 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
                 GetTempPathW((DWORD)buffer_size, target);
                 is_path = true;
             } else if (wcsicmp(var_name, L"PROGRAM") == 0) {
-#if _NUITKA_ONEFILE_TEMP_BOOL
+#if _NUITKA_ONEFILE_TEMP_BOOL && _NUITKA_ONEFILE_DLL_MODE
+                // The DLL payload runs in the original executable.
+                appendWStringSafeW(target, getBinaryPath(), buffer_size);
+#elif _NUITKA_ONEFILE_TEMP_BOOL
+                // The extracted executable receives the original program path as argv[0].
                 appendWStringSafeW(target, __wargv[0], buffer_size);
 #else
                 if (!GetModuleFileNameW(NULL, target, (DWORD)buffer_size)) {
@@ -1204,11 +1292,15 @@ bool expandTemplatePathW(wchar_t *target, wchar_t const *source, size_t buffer_s
         }
 
         if (w != NULL) {
+            if ((size_t)(w - var_name) + 1 >= sizeof(var_name) / sizeof(var_name[0])) {
+                return false;
+            }
+
             *w++ = *source++;
             continue;
         }
 
-        if (buffer_size < 1) {
+        if (buffer_size < 2) {
             return false;
         }
 
@@ -1315,6 +1407,9 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
             continue;
         } else if (*source == '}') {
             assert(var_started == true);
+            if (w == NULL) {
+                return false;
+            }
             var_started = false;
             *w = 0;
 
@@ -1329,7 +1424,7 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
                 appendStringSafe(target, tmp_dir, buffer_size);
                 is_path = true;
             } else if (strcasecmp(var_name, "PROGRAM") == 0) {
-                char const *exe_name = getBinaryFilenameHostEncoded(false);
+                char const *exe_name = getBinaryPath();
 
                 appendStringSafe(target, exe_name, buffer_size);
             } else if (strcasecmp(var_name, "PROGRAM_BASE") == 0) {
@@ -1339,9 +1434,15 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
 
                 size_t length = strlen(target);
 
+#if defined(__CYGWIN__) || defined(__MSYS__)
+                if ((length >= 4) && (strcasecmp(target + length - 4, ".exe") == 0)) {
+                    target[length - 4] = 0;
+                }
+#else
                 if ((length >= 4) && (strcasecmp(target + length - 4, ".bin") == 0)) {
                     target[length - 4] = 0;
                 }
+#endif
             } else if (strcasecmp(var_name, "PROGRAM_DIR") == 0) {
                 if (expandTemplatePath(target, "{PROGRAM}", buffer_size - strlen(target)) == false) {
                     return false;
@@ -1526,11 +1627,15 @@ bool expandTemplatePath(char *target, char const *source, size_t buffer_size) {
         }
 
         if (w != NULL) {
+            if ((size_t)(w - var_name) + 1 >= sizeof(var_name)) {
+                return false;
+            }
+
             *w++ = *source++;
             continue;
         }
 
-        if (buffer_size < 1) {
+        if (buffer_size < 2) {
             return false;
         }
 
@@ -1571,32 +1676,76 @@ static HMODULE getDllModuleHandle(void) {
 #endif
 
 static filename_char_t const *getDllFilename(void) {
-    if (_pseudo_dll_filename != NULL) {
-        return _pseudo_dll_filename;
-    }
-
 #if defined(_WIN32)
     static WCHAR dll_filename[MAXPATHLEN + 1] = {0};
 
     if (dll_filename[0] == 0) {
-        int res = GetModuleFileNameW(getDllModuleHandle(), dll_filename, MAXPATHLEN);
-        assert(res != 0);
+        if (_pseudo_dll_filename != NULL) {
+            copyStringSafeW(dll_filename, _pseudo_dll_filename, MAXPATHLEN);
+            makeAbsolutePath(dll_filename, MAXPATHLEN);
+        } else {
+            int res = GetModuleFileNameW(getDllModuleHandle(), dll_filename, MAXPATHLEN);
+            assert(res != 0);
+        }
 
         makeShortDirFilename(dll_filename, sizeof(dll_filename) / sizeof(wchar_t));
     }
 
     return dll_filename;
 #else
-    Dl_info where;
+    static char dll_filename[MAXPATHLEN + 1] = {0};
 
-    {
-        NUITKA_MAY_BE_UNUSED int res = dladdr((void *)getDllDirectory, &where);
-        assert(res != 0);
+    if (dll_filename[0] == 0) {
+        // Cygwin and MSYS2 store 'dli_fname' as an inline array in 'Dl_info',
+        // so keep 'where' in scope until it is copied into static storage.
+        Dl_info where;
+        char const *raw_filename = _pseudo_dll_filename;
+
+        if (raw_filename == NULL) {
+            NUITKA_MAY_BE_UNUSED int res = dladdr((void *)getDllDirectory, &where);
+            assert(res != 0);
+
+            raw_filename = where.dli_fname;
+        }
+
+        if (raw_filename[0] == '/') {
+            copyStringSafe(dll_filename, raw_filename, sizeof(dll_filename));
+        } else {
+            if (unlikely(getcwd(dll_filename, sizeof(dll_filename)) == NULL)) {
+                abort();
+            }
+
+            appendCharSafe(dll_filename, '/', sizeof(dll_filename));
+            appendStringSafe(dll_filename, raw_filename, sizeof(dll_filename));
+        }
+
+        normalizePath(dll_filename);
     }
 
-    return where.dli_fname;
+    return dll_filename;
 #endif
 }
+
+#if _NUITKA_DLL_MODE
+void promoteDllToGlobalScope(void) {
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || \
+    defined(__DragonFly__)
+    static bool promoted = false;
+
+    if (promoted) {
+        return;
+    }
+
+    // CPython extension modules do not link against libpython and resolve its symbols through the
+    // global scope. Reopening a DLL that the host loaded with "RTLD_LOCAL" promotes it and its
+    // dependencies to that scope.
+    void *handle = dlopen(getDllFilename(), RTLD_GLOBAL | RTLD_NOW);
+    assert(handle != NULL);
+
+    promoted = true;
+#endif
+}
+#endif
 
 filename_char_t const *getDllDirectory(void) {
 #if defined(_WIN32)
@@ -1608,21 +1757,15 @@ filename_char_t const *getDllDirectory(void) {
 
     return path;
 #else
-    // Need to cache it, as dirname modifies stuff.
-    static char const *result = NULL;
+    static char path[MAXPATHLEN + 1] = {0};
 
-    if (result == NULL) {
-        Dl_info where;
-
-        {
-            NUITKA_MAY_BE_UNUSED int res = dladdr((void *)getDllDirectory, &where);
-            assert(res != 0);
-        }
-
-        result = dirname((char *)strdup(where.dli_fname));
+    if (path[0] == 0) {
+        char temp[MAXPATHLEN + 1];
+        copyStringSafe(temp, getDllFilename(), sizeof(temp));
+        copyStringSafe(path, dirname(temp), sizeof(path));
     }
 
-    return result;
+    return path;
 #endif
 }
 #endif

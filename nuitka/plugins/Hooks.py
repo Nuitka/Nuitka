@@ -19,6 +19,15 @@ def onModuleSourceCode(module_name, source_filename, source_code):
     )
 
 
+def onFrozenModuleAst(module_name, source_filename, is_package, tree):
+    Plugins.onFrozenModuleAst(
+        module_name=module_name,
+        source_filename=source_filename,
+        is_package=is_package,
+        tree=tree,
+    )
+
+
 def onFrozenModuleBytecode(module_name, is_package, bytecode):
     return Plugins.onFrozenModuleBytecode(
         module_name=module_name, is_package=is_package, bytecode=bytecode
@@ -72,6 +81,21 @@ def onPostProcessingResources(result_filename, onefile):
     return Plugins.onPostProcessingResources(
         result_filename=result_filename, onefile=onefile
     )
+
+
+def getContainerNamesAvailable():
+    """Get container names offered by active plugins."""
+    return Plugins.getContainerNamesAvailable()
+
+
+def getContainerFileContents(container_name):
+    """Get the plugin-provided contents for a selected container."""
+    return Plugins.getContainerFileContents(container_name=container_name)
+
+
+def onContainerSelection(container_name):
+    """Notify plugins about the selected container."""
+    return Plugins.onContainerSelection(container_name=container_name)
 
 
 def onFinalResult(filename):
@@ -142,6 +166,12 @@ def decideCompilation(module_name):
     return Plugins.decideCompilation(module_name=module_name)
 
 
+def decideBytecodeCache(module_name):
+    """Return whether plugins allow bytecode caching for a module."""
+
+    return Plugins.decideBytecodeCache(module_name=module_name)
+
+
 def registerDecisionCompilation(plugin_name, module_name, decision):
     """Register a static compilation mode decision for a plugin."""
     return Plugins.registerDecisionCompilation(
@@ -160,6 +190,14 @@ def decideAnnotations(module_name):
 
 def decideAssertions(module_name):
     return Plugins.decideAssertions(module_name=module_name)
+
+
+def decideBytecodeLineNumbers(module):
+    return Plugins.decideBytecodeLineNumbers(module=module)
+
+
+def decideBytecodeColumnNumbers(module_name):
+    return Plugins.decideBytecodeColumnNumbers(module_name=module_name)
 
 
 def decideNeedsFrameLocalsProxy(module_name, code_qualname):
@@ -192,6 +230,10 @@ def getVariableConstantValue(module_name, variable_name):
     return Plugins.getVariableConstantValue(
         module_name=module_name, variable_name=variable_name
     )
+
+
+def getLazyImportTargets(module_name):
+    return Plugins.getLazyImportTargets(module_name=module_name)
 
 
 def onFunctionBodyParsing(provider, function_name, body):

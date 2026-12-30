@@ -15,13 +15,12 @@ from .CodeHelpers import (
     generateExpressionCode,
     withObjectCodeTemporaryAssignment,
 )
-from .ErrorCodes import getErrorExitCode
 from .LabelCodes import getGotoCode
 from .LineNumberCodes import (
     emitErrorLineNumberUpdateCode,
     getErrorLineNumberUpdateCode,
 )
-from .PythonAPICodes import getReferenceExportCode
+from .PythonAPICodes import generateCAPIObjectCode, getReferenceExportCode
 
 
 def generateReraiseCode(statement, emit, context):
@@ -67,7 +66,10 @@ def _generateExceptionNormalizeCode(to_name, exception_type, emit, context):
     # TODO: Can only fall through if exception builtins are not fully handled,
     # but we should make sure that doesn't ever happen by handling them all.
 
-    if exception_type.isExpressionBuiltinMakeException():
+    if (
+        exception_type.isExpressionBuiltinMakeException()
+        or exception_type.isExpressionBuiltinMakeExceptionMayRaise()
+    ):
         # TODO: Make this shape based, but currently the nodes do not
         # provide the shape, we need to add that.
         generateExpressionCode(
@@ -77,32 +79,17 @@ def _generateExceptionNormalizeCode(to_name, exception_type, emit, context):
             context=context,
         )
     else:
-        raise_type_input_name = context.allocateTempName("raise_type_input")
-
-        generateExpressionCode(
-            to_name=raise_type_input_name,
-            expression=exception_type,
+        generateCAPIObjectCode(
+            to_name=to_name,
+            capi="NORMALIZE_EXCEPTION_VALUE_FOR_RAISE",
+            tstate=True,
+            arg_desc=(("raise_type_input", exception_type),),
+            may_raise=True,
+            conversion_check=False,
+            source_ref=exception_type.getCompatibleSourceReference(),
             emit=emit,
             context=context,
         )
-
-        with context.withCurrentSourceCodeReference(
-            exception_type.getCompatibleSourceReference()
-        ):
-            emit(
-                "%s = NORMALIZE_EXCEPTION_VALUE_FOR_RAISE(tstate, %s);"
-                % (to_name, raise_type_input_name)
-            )
-
-            getErrorExitCode(
-                check_name=to_name,
-                release_name=raise_type_input_name,
-                needs_check=True,
-                emit=emit,
-                context=context,
-            )
-
-        context.addCleanupTempName(to_name)
 
 
 def generateRaiseCode(statement, emit, context):
@@ -300,18 +287,8 @@ if (unlikely(%(bool_res_name)s == false)) {
 
         if frame_handle:
             emit(
-                """\
-{
-    PyTracebackObject *exception_tb = GET_EXCEPTION_STATE_TRACEBACK(&%(exception_state_name)s);
-
-    if ((exception_tb != NULL) && (exception_tb->tb_frame == &%(frame_identifier)s->m_frame)) {
-        %(frame_identifier)s->m_frame.f_lineno = exception_tb->tb_lineno;
-    }
-}"""
-                % {
-                    "exception_state_name": exception_state_name,
-                    "frame_identifier": context.getFrameHandle(),
-                }
+                "Nuitka_Frame_RestoreExceptionLine(%s, &%s);"
+                % (frame_handle, exception_state_name)
             )
 
     else:

@@ -35,10 +35,14 @@ from .BuiltinOperationNodeBasesGenerated import (
     ExpressionDictOperationViewvaluesBase,
 )
 from .ChildrenHavingMixins import (
+    ChildrenExpressionDictCheckBuiltinIterationMixin,
+    ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ChildrenExpressionDictOperationItemMixin,
     ChildrenExpressionDictOperationUpdatePairsMixin,
+    ChildrenExpressionDictSubclassCopyMixin,
     ChildrenExpressionMakeDictMixin,
-    ChildrenHavingKeyDictArgMixin,
+    ChildrenExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorSince315Mixin,
 )
 from .ConstantRefNodes import (
     ExpressionConstantDictEmptyRef,
@@ -55,6 +59,7 @@ from .NodeMakingHelpers import (
     makeRaiseExceptionExpressionFromTemplate,
     makeRaiseExceptionReplacementExpression,
     makeStatementOnlyNodesFromExpressions,
+    wrapExpressionWithNodeSideEffects,
     wrapExpressionWithSideEffects,
 )
 from .shapes.IteratorShapes import tshape_iterator
@@ -150,9 +155,25 @@ class ExpressionMakeDictMixin(object):
             for pair in self.subnode_pairs
         ]
 
+    def _mayHaveOwnSideEffects(self):
+        pairs = self.subnode_pairs
+
+        for pair in pairs:
+            if pair.mayKeyHaveHashSideEffects():
+                return True
+
+        if len(pairs) >= 2:
+            for pair in pairs:
+                if not pair.isKeyCompileTimeConstant():
+                    return True
+
+        return False
+
     # TODO: Make this happen from auto-compute, children only side effects
     def computeExpressionDrop(self, statement, trace_collection):
-        # pylint: disable=unused-argument
+        if self._mayHaveOwnSideEffects():
+            return statement, None, None
+
         expressions = []
 
         for pair in self.subnode_pairs:
@@ -186,6 +207,24 @@ Removed sequence creation for unused sequence.""",
             pair.onContentEscapes(trace_collection)
 
 
+def _extractPriorPairSideEffects(prior_pairs):
+    for pair2 in prior_pairs:
+        if pair2.mayKeyHaveHashSideEffects():
+            return None
+
+    if len(prior_pairs) >= 2:
+        for pair2 in prior_pairs:
+            if not pair2.isKeyCompileTimeConstant():
+                return None
+
+    side_effects = []
+
+    for pair2 in prior_pairs:
+        side_effects.extend(pair2.extractSideEffects())
+
+    return side_effects
+
+
 def _makeUnhashableKeyRaise(pairs, pair):
     key = pair.subnode_key
     unhashable_type_node = key.extractUnhashableNodeType()
@@ -201,28 +240,34 @@ def _makeUnhashableKeyRaise(pairs, pair):
 
     need_runtime_key_type = python_version >= 0x3E0 and key_type_name is None
 
-    if (
-        need_runtime_key_type
-        and key.mayHaveSideEffects()
-        and pair.subnode_value.mayHaveSideEffects()
+    pair_index = pairs.index(pair)
+    prior_pairs = pairs[:pair_index]
+    later_pairs = pairs[pair_index + 1 :]
+
+    if need_runtime_key_type and (
+        later_pairs
+        or (key.mayHaveSideEffects() and pair.subnode_value.mayHaveSideEffects())
     ):
         return None
 
-    side_effects = []
+    side_effects = _extractPriorPairSideEffects(prior_pairs=prior_pairs)
 
-    for pair2 in pairs:
-        if pair2 is pair:
-            if need_runtime_key_type:
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-            elif python_version < 0x350:
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-                side_effects.extend(key.extractSideEffects())
-            else:
-                side_effects.extend(key.extractSideEffects())
-                side_effects.extend(pair2.subnode_value.extractSideEffects())
-            break
+    if side_effects is None:
+        return None
 
-        side_effects.extend(pair2.extractSideEffects())
+    if need_runtime_key_type:
+        side_effects.extend(pair.subnode_value.extractSideEffects())
+    elif python_version < 0x350:
+        side_effects.extend(pair.subnode_value.extractSideEffects())
+        side_effects.extend(key.extractSideEffects())
+    else:
+        side_effects.extend(key.extractSideEffects())
+        side_effects.extend(pair.subnode_value.extractSideEffects())
+
+        # Since Python 3.5, dict displays evaluate all later pairs before
+        # hashing any key.
+        for pair2 in later_pairs:
+            side_effects.extend(pair2.extractSideEffects())
 
     if need_runtime_key_type:
         result = makeRaiseExceptionExpressionFromTemplate(
@@ -267,8 +312,8 @@ def _makeUnhashableKeyRaise(pairs, pair):
 
 class ExpressionMakeDict(
     ExpressionDictShapeExactMixin,
-    SideEffectsFromChildrenMixin,
     ExpressionMakeDictMixin,
+    SideEffectsFromChildrenMixin,
     ChildrenExpressionMakeDictMixin,
     ExpressionBase,
 ):
@@ -311,6 +356,9 @@ class ExpressionMakeDict(
                 is_constant = False
 
         if not is_constant:
+            if self._mayHaveOwnSideEffects():
+                trace_collection.onControlFlowEscape(self)
+
             return self, None, None
 
         constant_value = Constants.createConstantDict(
@@ -332,6 +380,18 @@ Created dictionary found to be constant.""",
     @staticmethod
     def getTruthValue():
         return True
+
+    def mayHaveSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return True
+
+        return SideEffectsFromChildrenMixin.mayHaveSideEffects(self)
+
+    def extractSideEffects(self):
+        if self._mayHaveOwnSideEffects():
+            return (self,)
+
+        return SideEffectsFromChildrenMixin.extractSideEffects(self)
 
 
 class StatementDictOperationSetMixin(object):
@@ -400,6 +460,11 @@ class StatementDictOperationRemove(StatementDictOperationRemoveBase):
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        # TODO: Could check dict for knowledge about keys.
+        return True
+
     def mayRaiseException(self, exception_type):
         key = self.subnode_key
 
@@ -460,6 +525,10 @@ class ExpressionDictOperationPop2(ExpressionDictOperationPop2Base):
 
     # TODO: Might raise KeyError depending on dictionary.
     @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+    @staticmethod
     def mayRaiseException(exception_type):
         return True
 
@@ -507,6 +576,9 @@ class ExpressionDictOperationPop3(ExpressionDictOperationPop3Base):
 
         return self, None, None
 
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
+
     def mayRaiseException(self, exception_type):
         if self.known_hashable_key is not True:
             return True
@@ -536,6 +608,10 @@ class ExpressionDictOperationPopitem(ExpressionDictOperationPopitemBase):
         return self, None, None
 
     # TODO: Might raise KeyError depending on dictionary.
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
     @staticmethod
     def mayRaiseException(exception_type):
         return True
@@ -584,6 +660,9 @@ class ExpressionDictOperationSetdefault2(ExpressionDictOperationSetdefault2Base)
             trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
 
     def mayRaiseException(self, exception_type):
         if self.known_hashable_key is not True:
@@ -643,6 +722,9 @@ class ExpressionDictOperationSetdefault3(ExpressionDictOperationSetdefault3Base)
 
         return self, None, None
 
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
+
     def mayRaiseException(self, exception_type):
         if self.known_hashable_key is not True:
             return True
@@ -687,6 +769,10 @@ class ExpressionDictOperationItem(
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionDictOperationGet2(ExpressionDictOperationGet2Base):
@@ -743,6 +829,9 @@ class ExpressionDictOperationGet2(ExpressionDictOperationGet2Base):
             trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
+
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
 
     def mayRaiseException(self, exception_type):
         if self.known_hashable_key is not True:
@@ -839,6 +928,9 @@ class ExpressionDictOperationGet3(ExpressionDictOperationGet3Base):
 
         return self, None, None
 
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
+
     def mayRaiseException(self, exception_type):
         if self.known_hashable_key is not True:
             return True
@@ -870,11 +962,140 @@ class ExpressionDictOperationGet3(ExpressionDictOperationGet3Base):
             )
 
 
-class ExpressionDictOperationCopy(
-    SideEffectsFromChildrenMixin,
-    ExpressionDictOperationCopyBase,
+class ExpressionMappingKeysIteratorMixin(object):
+    __slots__ = ()
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_mapping.onContentEscapes(trace_collection)
+
+    def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def getTypeShape():
+        return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionMappingKeysIterator(
+    ExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorMixin,
+    ExpressionBase,
 ):
+    kind = "EXPRESSION_MAPPING_KEYS_ITERATOR"
+    python_version_spec = "< 0x3f0"
+
+    named_children = ("mapping",)
+
+    def __init__(self, mapping, source_ref):
+        ChildrenExpressionMappingKeysIteratorMixin.__init__(self, mapping=mapping)
+        ExpressionBase.__init__(self, source_ref)
+
+
+class ExpressionMappingKeysIteratorSince315(
+    ExpressionMappingKeysIteratorMixin,
+    ChildrenExpressionMappingKeysIteratorSince315Mixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_MAPPING_KEYS_ITERATOR_SINCE315"
+    python_version_spec = ">= 0x3f0"
+
+    named_children = ("mapping", "keys_method")
+
+    def __init__(self, mapping, keys_method, source_ref):
+        ChildrenExpressionMappingKeysIteratorSince315Mixin.__init__(
+            self, mapping=mapping, keys_method=keys_method
+        )
+        ExpressionBase.__init__(self, source_ref)
+
+    def onContentEscapes(self, trace_collection):
+        ExpressionMappingKeysIteratorMixin.onContentEscapes(self, trace_collection)
+        self.subnode_keys_method.onContentEscapes(trace_collection)
+
+
+class ExpressionDictCheckBuiltinIteration(
+    ExpressionBoolShapeExactMixin,
+    SideEffectsFromChildrenMixin,
+    ChildrenExpressionDictCheckBuiltinIterationMixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_DICT_CHECK_BUILTIN_ITERATION"
+
+    named_children = ("value",)
+
+    def __init__(self, value, source_ref):
+        ChildrenExpressionDictCheckBuiltinIterationMixin.__init__(self, value=value)
+        ExpressionBase.__init__(self, source_ref)
+
+    def computeExpression(self, trace_collection):
+        value = self.subnode_value
+
+        if value.hasShapeDictionaryExact():
+            result = True
+        elif value.isCompileTimeConstant():
+            result = value.getCompileTimeConstantType() is dict
+        else:
+            return self, None, None
+
+        return (
+            wrapExpressionWithNodeSideEffects(
+                new_node=makeConstantReplacementNode(
+                    constant=result, node=self, user_provided=False
+                ),
+                old_node=value,
+            ),
+            "new_constant",
+            "Computed builtin dictionary iteration check.",
+        )
+
+    def mayRaiseException(self, exception_type):
+        return self.subnode_value.mayRaiseException(exception_type)
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
+
+class ExpressionDictSubclassCopy(
+    ExpressionDictShapeExactMixin,
+    ChildrenExpressionDictSubclassCopyMixin,
+    ExpressionBase,
+):
+    kind = "EXPRESSION_DICT_SUBCLASS_COPY"
+
+    named_children = ("value",)
+
+    def __init__(self, value, source_ref):
+        ChildrenExpressionDictSubclassCopyMixin.__init__(self, value=value)
+        ExpressionBase.__init__(self, source_ref)
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_value.onContentEscapes(trace_collection)
+
+    def computeExpression(self, trace_collection):
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
+        trace_collection.onExceptionRaiseExit(BaseException)
+
+        return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
+
+
+class ExpressionDictOperationCopy(ExpressionDictOperationCopyBase):
     kind = "EXPRESSION_DICT_OPERATION_COPY"
+
+    def onContentEscapes(self, trace_collection):
+        self.subnode_dict_arg.onContentEscapes(trace_collection)
 
     def computeExpression(self, trace_collection):
         dict_arg = self.subnode_dict_arg
@@ -892,12 +1113,15 @@ class ExpressionDictOperationCopy(
                 "Compile time computed 'dict.copy' on constant argument.",
             )
 
+        self.onContentEscapes(trace_collection)
+        trace_collection.onControlFlowEscape(self)
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
 
-    def mayRaiseException(self, exception_type):
-        return self.subnode_dict_arg.mayRaiseException(exception_type)
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionDictOperationClear(ExpressionDictOperationClearBase):
@@ -908,6 +1132,10 @@ class ExpressionDictOperationClear(ExpressionDictOperationClearBase):
         trace_collection.onControlFlowEscape(self)
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -937,6 +1165,10 @@ class ExpressionDictOperationKeys(
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
 
@@ -947,14 +1179,16 @@ class ExpressionDictOperationViewkeys(
     kind = "EXPRESSION_DICT_OPERATION_VIEWKEYS"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
     def getTypeShape():
         # TODO: Add a dictionary keys view shape; this is a reusable view, not an iterator.
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -966,14 +1200,16 @@ class ExpressionDictOperationIterkeys(
     kind = "EXPRESSION_DICT_OPERATION_ITERKEYS"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
     def getTypeShape():
         # TODO: Actually iterator yield keys
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -1003,6 +1239,10 @@ class ExpressionDictOperationValues(
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
 
@@ -1013,14 +1253,16 @@ class ExpressionDictOperationViewvalues(
     kind = "EXPRESSION_DICT_OPERATION_VIEWVALUES"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
     def getTypeShape():
         # TODO: Add a dictionary values view shape; this is a reusable view, not an iterator.
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -1032,14 +1274,16 @@ class ExpressionDictOperationItervalues(
     kind = "EXPRESSION_DICT_OPERATION_ITERVALUES"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
     def getTypeShape():
         # TODO: Actually the iterator yield values.
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -1069,6 +1313,10 @@ class ExpressionDictOperationItems(
 
         return self, None, None
 
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
+
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
 
@@ -1079,8 +1327,6 @@ class ExpressionDictOperationIteritems(
     kind = "EXPRESSION_DICT_OPERATION_ITERITEMS"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
@@ -1088,6 +1334,10 @@ class ExpressionDictOperationIteritems(
         # TODO: Actually iterator that yields 2 element tuples, add shapes
         # for that too.
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -1099,14 +1349,16 @@ class ExpressionDictOperationViewitems(
     kind = "EXPRESSION_DICT_OPERATION_VIEWITEMS"
 
     def computeExpression(self, trace_collection):
-        trace_collection.onExceptionRaiseExit(BaseException)
-
         return self, None, None
 
     @staticmethod
     def getTypeShape():
         # TODO: Add a dictionary items view shape; this is a reusable view, not an iterator.
         return tshape_iterator
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_dict_arg.mayRaiseException(exception_type)
@@ -1144,6 +1396,10 @@ class ExpressionDictOperationUpdate2(ExpressionDictOperationUpdate2Base):
     # TODO: Might raise non-iterable depending on value shape, or not hashable from content.
     @staticmethod
     def mayRaiseException(exception_type):
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return True
 
 
@@ -1197,6 +1453,10 @@ class ExpressionDictOperationUpdate3(ExpressionDictOperationUpdate3Base):
     # TODO: Might raise non-iterable depending on value shape, or not hashable from content.
     @staticmethod
     def mayRaiseException(exception_type):
+        return True
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
         return True
 
 
@@ -1255,10 +1515,15 @@ class StatementDictOperationUpdate(StatementDictOperationUpdateBase):
 
         # TODO: Until we can know iteration error won't happen, but then we should change into
         # something else.
+        trace_collection.onControlFlowEscape(self)
         trace_collection.onExceptionRaiseExit(BaseException)
 
         # TODO: Check empty, and remove itself if that's the case.
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 def makeUnhashableExceptionReplacementExpression(node, key, side_effects, operation):
@@ -1334,6 +1599,9 @@ class ExpressionDictOperationInNotInUncertainMixin(object):
             or self.known_hashable_key is not True
         )
 
+    def mayRaiseExceptionOperation(self):
+        return self.known_hashable_key is not True
+
     def mayHaveSideEffects(self):
         return self.mayRaiseException(BaseException)
 
@@ -1354,7 +1622,7 @@ class ExpressionDictOperationInNotInUncertainMixin(object):
 class ExpressionDictOperationInNotInUncertainBase(
     ExpressionDictOperationInNotInUncertainMixin,
     ExpressionBoolShapeExactMixin,
-    ChildrenHavingKeyDictArgMixin,
+    ChildrenExpressionDictOperationInNotInUncertainBaseMixin,
     ExpressionBase,
 ):
     # Follows the reversed nature of "in", with the dictionary on the right
@@ -1364,7 +1632,7 @@ class ExpressionDictOperationInNotInUncertainBase(
     __slots__ = ("known_hashable_key",)
 
     def __init__(self, key, dict_arg, source_ref):
-        ChildrenHavingKeyDictArgMixin.__init__(
+        ChildrenExpressionDictOperationInNotInUncertainBaseMixin.__init__(
             self,
             key=key,
             dict_arg=dict_arg,

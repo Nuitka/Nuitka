@@ -51,8 +51,6 @@ static int _Nuitka_FrameLocalsProxy_clear(PyObject *self) {
     return 0;
 }
 
-// Build a plain dict snapshot of the locals (storage + f_extra_locals).
-// No recursion: it walks the type description directly.
 static PyObject *_Nuitka_FrameLocalsProxy_to_dict(Nuitka_FrameLocalsProxyObject *proxy) {
     PyThreadState *tstate = PyThreadState_GET();
     struct Nuitka_FrameObject *frame = proxy->frame;
@@ -82,7 +80,7 @@ static PyObject *_Nuitka_FrameLocalsProxy_to_dict(Nuitka_FrameLocalsProxyObject 
             case NUITKA_TYPE_DESCRIPTION_CELL: {
                 struct Nuitka_CellObject *cell = *(struct Nuitka_CellObject **)slot;
                 if (cell != NULL) {
-                    value = Nuitka_CellOrPyCell_GET((PyObject *)cell);
+                    value = Nuitka_CellOrPyCell_GetRef((PyObject *)cell);
                 }
                 break;
             }
@@ -106,7 +104,11 @@ static PyObject *_Nuitka_FrameLocalsProxy_to_dict(Nuitka_FrameLocalsProxyObject 
             }
             if (value != NULL) {
                 PyObject *name = *var_names;
-                DICT_SET_ITEM_INFALLIBLE(tstate, result, name, value);
+                if (type == NUITKA_TYPE_DESCRIPTION_CELL) {
+                    DICT_SET_ITEM1_INFALLIBLE(tstate, result, name, value);
+                } else {
+                    DICT_SET_ITEM_INFALLIBLE(tstate, result, name, value);
+                }
             }
             var_names++;
             offset += Nuitka_FrameLocals_Size(type);
@@ -146,7 +148,7 @@ static Py_ssize_t _Nuitka_FrameLocalsProxy_length(PyObject *self) {
                 break;
             case NUITKA_TYPE_DESCRIPTION_CELL: {
                 struct Nuitka_CellObject *cell = *(struct Nuitka_CellObject **)slot;
-                is_active = (cell != NULL && Nuitka_CellOrPyCell_GET((PyObject *)cell) != NULL);
+                is_active = cell != NULL && !Nuitka_CellOrPyCell_IsEmpty((PyObject *)cell);
                 break;
             }
             case NUITKA_TYPE_DESCRIPTION_NILONG:
@@ -239,7 +241,7 @@ static bool _Nuitka_FrameLocalsProxy_slot_is_active(int type, void *slot) {
         return *(PyObject **)slot != NULL;
     case NUITKA_TYPE_DESCRIPTION_CELL: {
         struct Nuitka_CellObject *cell = *(struct Nuitka_CellObject **)slot;
-        return cell != NULL && Nuitka_CellOrPyCell_GET((PyObject *)cell) != NULL;
+        return cell != NULL && !Nuitka_CellOrPyCell_IsEmpty((PyObject *)cell);
     }
     case NUITKA_TYPE_DESCRIPTION_NILONG:
         return Nuitka_FrameLocals_NilongActive((nuitka_ilong *)slot);
@@ -262,18 +264,19 @@ static PyObject *_Nuitka_FrameLocalsProxy_subscript(PyObject *self, PyObject *ke
     if (slot == NULL && HAS_ERROR_OCCURRED(tstate)) {
         return NULL;
     }
-    if (slot != NULL && _Nuitka_FrameLocalsProxy_slot_is_active(type, slot)) {
+    if (slot != NULL && type == NUITKA_TYPE_DESCRIPTION_CELL) {
+        struct Nuitka_CellObject *cell = *(struct Nuitka_CellObject **)slot;
+        if (cell != NULL) {
+            PyObject *value = Nuitka_CellOrPyCell_GetRef((PyObject *)cell);
+            if (value != NULL) {
+                return value;
+            }
+        }
+    } else if (slot != NULL && _Nuitka_FrameLocalsProxy_slot_is_active(type, slot)) {
         switch (type) {
         case NUITKA_TYPE_DESCRIPTION_OBJECT:
         case NUITKA_TYPE_DESCRIPTION_OBJECT_PTR: {
             PyObject *value = *(PyObject **)slot;
-            CHECK_OBJECT(value);
-            Py_INCREF(value);
-            return value;
-        }
-        case NUITKA_TYPE_DESCRIPTION_CELL: {
-            struct Nuitka_CellObject *cell = *(struct Nuitka_CellObject **)slot;
-            PyObject *value = Nuitka_CellOrPyCell_GET((PyObject *)cell);
             CHECK_OBJECT(value);
             Py_INCREF(value);
             return value;
@@ -359,10 +362,7 @@ static int _Nuitka_FrameLocalsProxy_ass_subscript(PyObject *self, PyObject *key,
                 return 0;
             }
 
-            PyObject *old = Nuitka_CellOrPyCell_GET((PyObject *)cell);
-            Nuitka_CellOrPyCell_SET((PyObject *)cell, value);
-            Py_INCREF(value);
-            Py_XDECREF(old);
+            Nuitka_CellOrPyCell_SetTakeRef((PyObject *)cell, Py_NewRef(value));
             return 0;
         }
         case NUITKA_TYPE_DESCRIPTION_NILONG: {
@@ -699,8 +699,17 @@ static PyMethodDef Nuitka_FrameLocalsProxy_methods[] = {
 };
 
 static PyObject *_Nuitka_FrameLocalsProxy_richcompare(PyObject *self, PyObject *other, int op_id) {
-    if (op_id != Py_EQ && op_id != Py_NE) {
-        Py_RETURN_NOTIMPLEMENTED;
+    switch (op_id) {
+    case Py_EQ:
+    case Py_NE:
+        break;
+    case Py_LT:
+    case Py_LE:
+    case Py_GT:
+    case Py_GE:
+        return Py_NewRef_IMMORTAL(Py_NotImplemented);
+    default:
+        NUITKA_CANNOT_GET_HERE("Invalid richcompare op");
     }
 
     if (Nuitka_PyObject_TypeCheck(other, &Nuitka_FrameLocalsProxy_Type)) {
@@ -713,19 +722,19 @@ static PyObject *_Nuitka_FrameLocalsProxy_richcompare(PyObject *self, PyObject *
         if (snapshot_dict == NULL) {
             return NULL;
         }
-        PyObject *result = PyObject_RichCompare(snapshot_dict, other, op_id);
+        PyObject *result = RICH_COMPARE_OBJECT_OBJECT_OBJECT(snapshot_dict, other, op_id);
         Py_DECREF(snapshot_dict);
         return result;
     }
 
-    Py_RETURN_NOTIMPLEMENTED;
+    return Py_NewRef_IMMORTAL(Py_NotImplemented);
 }
 
 static PyObject *_Nuitka_FrameLocalsProxy_or(PyObject *self, PyObject *other) {
     PyThreadState *tstate = PyThreadState_GET();
 
     if (!PyDict_Check(other) && !Nuitka_PyObject_TypeCheck(other, &Nuitka_FrameLocalsProxy_Type)) {
-        Py_RETURN_NOTIMPLEMENTED;
+        return Py_NewRef_IMMORTAL(Py_NotImplemented);
     }
 
     // For '__ror__' the arguments arrive swapped, so 'self' may be the other
@@ -752,7 +761,7 @@ static PyObject *_Nuitka_FrameLocalsProxy_inplace_or(PyObject *self, PyObject *o
     PyThreadState *tstate = PyThreadState_GET();
 
     if (!_Nuitka_FrameLocalsProxy_is_updatable_from(other)) {
-        Py_RETURN_NOTIMPLEMENTED;
+        return Py_NewRef_IMMORTAL(Py_NotImplemented);
     }
 
     if (unlikely(_Nuitka_FrameLocalsProxy_merge(tstate, self, other) < 0)) {

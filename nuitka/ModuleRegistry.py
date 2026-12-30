@@ -352,13 +352,13 @@ def getModuleOptimizationTimingInfos(module_name):
 
 
 def setModuleOptimizationTimingInfos(module_name, timing_infos):
-    module_timing_infos[module_name] = [
+    module_timing_infos[module_name] = tuple(
         ModuleOptimizationTimingInfo(*timing_info) for timing_info in timing_infos
-    ]
+    )
 
 
 ModuleCodeGenerationTimingInfo = makeNamedtupleClass(
-    "ModuleOptimizationTimingInfo",
+    "ModuleCodeGenerationTimingInfo",
     (
         "time_used",
         "cpu_instr_count",

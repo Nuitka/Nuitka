@@ -12,19 +12,13 @@ from nuitka.nodes.AttributeNodesGenerated import (
 from nuitka.nodes.BytesNodes import getBytesOperationClasses
 from nuitka.nodes.HardImportNodes import getBuiltinRefNodes
 from nuitka.nodes.StrNodes import getStrOperationClasses
-from nuitka.options.Options import (
-    isCompileTimeProfile,
-    shallNotFallbackBytecodeToCompiled,
-)
+from nuitka.options.Options import isCompileTimeProfile
 from nuitka.plugins.Hooks import deriveModuleConstantsBlobName
 from nuitka.Tracing import code_generation_logger
 from nuitka.utils.CStrings import encodePythonStringToC
 from nuitka.utils.Timing import TimerReport
 
-from .AnnotateFunctionCodes import (
-    checkAnnotateFunction,
-    isBytecodeBackedFunction,
-)
+from .AnnotateFunctionCodes import isBytecodeBackedFunction
 from .AsyncgenCodes import (
     generateMakeAsyncgenObjectCode,
     getAsyncgenObjectCode,
@@ -84,7 +78,7 @@ from .ClassCodes import (
     generateBuiltinSuperCode,
     generateCallClassPrepareCode,
     generateCallMetaclassCode,
-    generateClassDictFromClassCode,
+    generateCallSuper0Code,
     generateSelectMetaclassCode,
     generateTypeOperationPrepareCode,
 )
@@ -98,6 +92,7 @@ from .ComparisonCodes import (
     generateRichComparisonExpressionCode,
     generateSubtypeCheckCode,
     generateTypeCheckCode,
+    generateTypeCheckMappingCode,
 )
 from .ConditionalCodes import (
     generateConditionalAndOrCode,
@@ -128,6 +123,7 @@ from .CtypesCodes import generateCtypesCdllCallCode
 from .DictCodes import (
     generateBuiltinDictCode,
     generateBuiltinFrozendictCode,
+    generateDictCheckBuiltinIterationCode,
     generateDictionaryCreationCode,
     generateDictOperationClearCode,
     generateDictOperationCopyCode,
@@ -158,6 +154,8 @@ from .DictCodes import (
     generateDictOperationViewitemsCode,
     generateDictOperationViewkeysCode,
     generateDictOperationViewvaluesCode,
+    generateDictSubclassCopyCode,
+    generateMappingKeysIteratorCode,
 )
 from .EvalCodes import (
     generateBuiltinCompileCode,
@@ -168,6 +166,7 @@ from .EvalCodes import (
 )
 from .ExceptionCodes import (
     generateBuiltinMakeExceptionCode,
+    generateExceptionAttachTracebackCode,
     generateExceptionCaughtTracebackCode,
     generateExceptionCaughtTypeCode,
     generateExceptionCaughtValueCode,
@@ -213,6 +212,7 @@ from .ImportCodes import (
     generateConstantSysVersionInfoCode,
     generateImportlibImportCallCode,
     generateImportModuleFixedCode,
+    generateImportModuleFixedLazyCode,
     generateImportModuleHardCode,
     generateImportModuleNameHardCode,
     generateImportNameCode,
@@ -311,6 +311,7 @@ from .PackageResourceCodes import (
     generateImportlibResourcesOpenTextCallCode,
     generateImportlibResourcesReadBinaryCallCode,
     generateImportlibResourcesReadTextCallCode,
+    generateOsFspathCallCode,
     generateOsListdirCallCode,
     generateOsLstatCallCode,
     generateOsPathAbspathCallCode,
@@ -388,6 +389,7 @@ from .SubscriptCodes import (
 )
 from .SysModulesCodes import (
     generateImportlibReloadCallCode,
+    generateImportlibUtilFindSpecCallCode,
     generateSysModulesAssignmentCode,
     generateSysModulesDelCode,
     generateSysModulesGetCode,
@@ -408,6 +410,7 @@ from .TypeAliasCodes import (
 from .VariableCodes import (
     generateAssignmentVariableCode,
     generateDelVariableCode,
+    generateVariableCellReferenceCode,
     generateVariableReferenceCode,
     generateVariableReleaseCode,
 )
@@ -593,27 +596,12 @@ def _generateModuleCode(module, data_filename):
 
     for function_body in module.getUsedFunctions():
         if isBytecodeBackedFunction(function_body):
-            from .PythonSourceCodeGeneration import PythonSourceGenerationError
+            continue
 
-            try:
-                checkAnnotateFunction(function_body)
-            except PythonSourceGenerationError as e:
-                function_qualname = function_body.getFunctionQualname()
-                source_ref = function_body.getSourceReference()
+        if not function_body.needsCCode():
+            continue
 
-                if shallNotFallbackBytecodeToCompiled(
-                    module_name=context.getModuleName(),
-                    function_qualname=function_qualname,
-                    source_ref=source_ref,
-                ):
-                    return code_generation_logger.sysexit(
-                        """\
-Error, bytecode-to-compiled fallback is disallowed for annotate function '%s' at %s: %s"""
-                        % (function_qualname, source_ref.getAsString(), e)
-                    )
-
-                function_body.addFlag("force_c")
-        elif function_body.needsCreation():
+        if function_body.needsCreation():
             (
                 is_constant_returning,
                 _constant_return_value,
@@ -623,13 +611,7 @@ Error, bytecode-to-compiled fallback is disallowed for annotate function '%s' at
 
         function_bodies.append(function_body)
 
-    if any(function_body.hasFlag("force_c") for function_body in function_bodies):
-        module.clearPythonSourceOnlyFunctions()
-
     for function_body in function_bodies:
-        if module.isPythonSourceOnlyFunction(function_body):
-            continue
-
         function_code, function_decl = generateFunctionBodyCode(
             function_body=function_body, context=context
         )
@@ -723,7 +705,8 @@ addExpressionDispatchDict(
         "EXPRESSION_BUILTIN_SLICE1": generateBuiltinSlice1Code,
         "EXPRESSION_BUILTIN_HASH": generateBuiltinHashCode,
         "EXPRESSION_BUILTIN_ID": generateBuiltinIdCode,
-        "EXPRESSION_BUILTIN_COMPILE": generateBuiltinCompileCode,
+        "EXPRESSION_BUILTIN_COMPILE_BEFORE3": generateBuiltinCompileCode,
+        "EXPRESSION_BUILTIN_COMPILE_SINCE3": generateBuiltinCompileCode,
         "EXPRESSION_BUILTIN_EXECFILE": generateExecfileCode,
         "EXPRESSION_BUILTIN_EVAL": generateEvalCode,
         "EXPRESSION_BUILTIN_EXEC": generateEvalCode,
@@ -786,6 +769,7 @@ addExpressionDispatchDict(
         "EXPRESSION_BUILTIN_SUPER0": generateBuiltinSuperCode,
         "EXPRESSION_BUILTIN_SUPER2": generateBuiltinSuperCode,
         "EXPRESSION_BUILTIN_SUPER1": generateBuiltinSuper1Code,
+        "EXPRESSION_CALL_SUPER0": generateCallSuper0Code,
         "EXPRESSION_BUILTIN_ISINSTANCE": generateBuiltinIsinstanceCode,
         "EXPRESSION_BUILTIN_ISSUBCLASS": generateBuiltinIssubclassCode,
         "EXPRESSION_TYPE_CHECK": generateTypeCheckCode,
@@ -793,6 +777,8 @@ addExpressionDispatchDict(
         "EXPRESSION_MATCH_ARGS": generateMatchArgsCode,
         "EXPRESSION_MATCH_TYPE_CHECK_SEQUENCE": generateMatchTypeCheckSequenceCode,
         "EXPRESSION_MATCH_TYPE_CHECK_MAPPING": generateMatchTypeCheckMappingCode,
+        "EXPRESSION_TYPE_CHECK_MAPPING": generateTypeCheckMappingCode,
+        "EXPRESSION_TYPE_CHECK_MAPPING_P2": generateTypeCheckMappingCode,
         "EXPRESSION_MATCH_SUBSCRIPT_CHECK": generateMatchSubscriptCheckCode,
         "EXPRESSION_BUILTIN_DIR1": generateBuiltinDir1Code,
         "EXPRESSION_BUILTIN_VARS": generateBuiltinVarsCode,
@@ -812,6 +798,7 @@ addExpressionDispatchDict(
         "EXPRESSION_BUILTIN_XRANGE2": generateBuiltinXrange2Code,
         "EXPRESSION_BUILTIN_XRANGE3": generateBuiltinXrange3Code,
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION": generateBuiltinMakeExceptionCode,
+        "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MAY_RAISE": generateBuiltinMakeExceptionCode,
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_IMPORT_ERROR": generateBuiltinMakeExceptionCode,
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_MODULE_NOT_FOUND_ERROR": generateBuiltinMakeExceptionCode,
         "EXPRESSION_BUILTIN_MAKE_EXCEPTION_ATTRIBUTE_ERROR": generateBuiltinMakeExceptionCode,
@@ -819,6 +806,7 @@ addExpressionDispatchDict(
         "EXPRESSION_BUILTIN_REF": generateBuiltinRefCode,
         "EXPRESSION_BUILTIN_WITH_CONTEXT_REF": generateBuiltinRefCode,
         "EXPRESSION_BUILTIN_EXCEPTION_REF": generateExceptionRefCode,
+        "EXPRESSION_BUILTIN_EXCEPTION_NOT_IMPLEMENTED_REF": generateExceptionRefCode,
         "EXPRESSION_BUILTIN_ANONYMOUS_REF": generateBuiltinAnonymousRefCode,
         "EXPRESSION_CAUGHT_EXCEPTION_TYPE_REF": generateExceptionCaughtTypeCode,
         "EXPRESSION_CAUGHT_EXCEPTION_VALUE_REF": generateExceptionCaughtValueCode,
@@ -890,6 +878,10 @@ addExpressionDispatchDict(
         "EXPRESSION_DICT_OPERATION_HASKEY": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_IN": generateDictOperationInCode,
         "EXPRESSION_DICT_OPERATION_NOT_IN": generateDictOperationInCode,
+        "EXPRESSION_MAPPING_KEYS_ITERATOR": generateMappingKeysIteratorCode,
+        "EXPRESSION_MAPPING_KEYS_ITERATOR_SINCE315": generateMappingKeysIteratorCode,
+        "EXPRESSION_DICT_CHECK_BUILTIN_ITERATION": generateDictCheckBuiltinIterationCode,
+        "EXPRESSION_DICT_SUBCLASS_COPY": generateDictSubclassCopyCode,
         "EXPRESSION_DICT_OPERATION_COPY": generateDictOperationCopyCode,
         "EXPRESSION_DICT_OPERATION_CLEAR": generateDictOperationClearCode,
         "EXPRESSION_DICT_OPERATION_ITEMS": generateDictOperationItemsCode,
@@ -927,6 +919,7 @@ addExpressionDispatchDict(
         "EXPRESSION_FUNCTION_ERROR_STR": generateFunctionErrorStrCode,
         "EXPRESSION_IMPORT_MODULE_BUILTIN": generateImportModuleFixedCode,
         "EXPRESSION_IMPORT_MODULE_FIXED": generateImportModuleFixedCode,
+        "EXPRESSION_IMPORT_MODULE_FIXED_LAZY": generateImportModuleFixedLazyCode,
         "EXPRESSION_IMPORT_MODULE_HARD": generateImportModuleHardCode,
         "EXPRESSION_IMPORT_MODULE_NAME_HARD_MAYBE_EXISTS": generateImportModuleNameHardCode,
         "EXPRESSION_IMPORT_MODULE_NAME_HARD_EXISTS": generateImportModuleNameHardCode,
@@ -935,7 +928,10 @@ addExpressionDispatchDict(
         "EXPRESSION_IMPORTLIB_RELOAD_REF": generateImportModuleNameHardCode,
         "EXPRESSION_IMPORTLIB_RELOAD_CALL": generateImportlibReloadCallCode,
         "EXPRESSION_IMPORTLIB_IMPORT_MODULE_CALL": generateImportlibImportCallCode,
+        "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_REF": generateImportModuleNameHardCode,
+        "EXPRESSION_IMPORTLIB_UTIL_FIND_SPEC_CALL": generateImportlibUtilFindSpecCallCode,
         "EXPRESSION_IMPORT_NAME": generateImportNameCode,
+        "EXPRESSION_IMPORT_NAME_LAZY": generateImportNameCode,
         "EXPRESSION_LIST_OPERATION_APPEND": generateListOperationAppendCode2,
         "EXPRESSION_LIST_OPERATION_EXTEND": generateListOperationExtendCode,
         "EXPRESSION_LIST_OPERATION_EXTEND_FOR_UNPACK": generateListOperationExtendCode,
@@ -1021,6 +1017,7 @@ addExpressionDispatchDict(
         "EXPRESSION_SIDE_EFFECTS": generateSideEffectsCode,
         "EXPRESSION_SPECIAL_UNPACK": generateSpecialUnpackCode,
         "EXPRESSION_TEMP_VARIABLE_REF": generateVariableReferenceCode,
+        "EXPRESSION_VARIABLE_CELL_REF": generateVariableCellReferenceCode,
         "EXPRESSION_VARIABLE_REF": generateVariableReferenceCode,
         "EXPRESSION_VARIABLE_OR_BUILTIN_REF": generateVariableReferenceCode,
         "EXPRESSION_YIELD": generateYieldCode,
@@ -1031,7 +1028,6 @@ addExpressionDispatchDict(
         "EXPRESSION_ASYNC_WAIT_EXIT": generateAsyncWaitCode,
         "EXPRESSION_ASYNC_ITER": generateAsyncIterCode,
         "EXPRESSION_ASYNC_NEXT": generateAsyncNextCode,
-        "EXPRESSION_CLASS_DICT_FROM_CLASS": generateClassDictFromClassCode,
         "EXPRESSION_SELECT_METACLASS": generateSelectMetaclassCode,
         "EXPRESSION_STRING_CONCATENATION": generateStringConcatenationCode,
         "EXPRESSION_BUILTIN_FORMAT": generateBuiltinFormatCode,
@@ -1080,6 +1076,7 @@ addExpressionDispatchDict(
         "EXPRESSION_IMPORTLIB_METADATA_BACKPORT_ENTRY_POINTS_CALL": generateImportlibMetadataBackportEntryPointsCallCode,
         "EXPRESSION_SYS_EXIT_REF": generateImportModuleNameHardCode,
         "EXPRESSION_OS_UNAME_REF": generateImportModuleNameHardCode,
+        "EXPRESSION_OS_FSPATH_REF": generateImportModuleNameHardCode,
         "EXPRESSION_OS_LISTDIR_REF": generateImportModuleNameHardCode,
         "EXPRESSION_OS_STAT_REF": generateImportModuleNameHardCode,
         "EXPRESSION_OS_LSTAT_REF": generateImportModuleNameHardCode,
@@ -1124,6 +1121,7 @@ addExpressionDispatchDict(
         "EXPRESSION_IMPORTLIB_METADATA_DISTRIBUTION_FAILED_CALL": generateImportlibMetadataDistributionCallCode,
         "EXPRESSION_IMPORTLIB_METADATA_BACKPORT_DISTRIBUTION_FAILED_CALL": generateImportlibMetadataDistributionCallCode,
         "EXPRESSION_OS_UNAME_CALL": generateOsUnameCallCode,
+        "EXPRESSION_OS_FSPATH_CALL": generateOsFspathCallCode,
         "EXPRESSION_OS_PATH_EXISTS_CALL": generateOsPathExistsCallCode,
         "EXPRESSION_OS_PATH_ISFILE_CALL": generateOsPathIsfileCallCode,
         "EXPRESSION_OS_PATH_ISDIR_CALL": generateOsPathIsdirCallCode,
@@ -1137,9 +1135,12 @@ addExpressionDispatchDict(
         "EXPRESSION_OS_STAT_CALL": generateOsStatCallCode,
         "EXPRESSION_OS_LSTAT_CALL": generateOsLstatCallCode,
         "EXPRESSION_TYPE_ALIAS": generateTypeAliasCode,
-        "EXPRESSION_TYPE_VARIABLE": generateTypeVarCode,
-        "EXPRESSION_TYPE_VARIABLE_TUPLE": generateTypeVarTupleCode,
-        "EXPRESSION_PARAMETER_SPECIFICATION": generateParamSpecCode,
+        "EXPRESSION_TYPE_VARIABLE_BEFORE313": generateTypeVarCode,
+        "EXPRESSION_TYPE_VARIABLE_SINCE313": generateTypeVarCode,
+        "EXPRESSION_TYPE_VARIABLE_TUPLE_BEFORE313": generateTypeVarTupleCode,
+        "EXPRESSION_TYPE_VARIABLE_TUPLE_SINCE313": generateTypeVarTupleCode,
+        "EXPRESSION_PARAMETER_SPECIFICATION_BEFORE313": generateParamSpecCode,
+        "EXPRESSION_PARAMETER_SPECIFICATION_SINCE313": generateParamSpecCode,
         "EXPRESSION_TYPE_MAKE_GENERIC": generateTypeGenericCode,
         "EXPRESSION_STR_OPERATION_FORMAT": generateStrFormatMethodCode,
         "EXPRESSION_TEMPLATE_STRING": generateTemplateStringCode,
@@ -1190,6 +1191,7 @@ setStatementDispatchDict(
         "STATEMENT_ASSIGNMENT_VARIABLE_FROM_VARIABLE": generateAssignmentVariableCode,
         "STATEMENT_ASSIGNMENT_VARIABLE_FROM_TEMP_VARIABLE": generateAssignmentVariableCode,
         "STATEMENT_ASSIGNMENT_VARIABLE_HARD_VALUE": generateAssignmentVariableCode,
+        "STATEMENT_ASSIGNMENT_VARIABLE_LAZY_IMPORT": generateAssignmentVariableCode,
         "STATEMENT_ASSIGNMENT_ATTRIBUTE": generateAssignmentAttributeCode,
         "STATEMENT_ASSIGNMENT_SUBSCRIPT": generateAssignmentSubscriptCode,
         "STATEMENT_ASSIGNMENT_SYS_MODULES_SUBSCRIPT": generateSysModulesAssignmentCode,
@@ -1229,7 +1231,8 @@ setStatementDispatchDict(
         "STATEMENT_LOOP_BREAK": generateLoopBreakCode,
         "STATEMENT_LOOP_CONTINUE": generateLoopContinueCode,
         "STATEMENT_RAISE_EXCEPTION": generateRaiseCode,
-        "STATEMENT_RERAISE_EXCEPTION": generateReraiseCode,
+        "STATEMENT_RERAISE_EXCEPTION_IMPLICIT": generateReraiseCode,
+        "STATEMENT_RERAISE_EXCEPTION_EXPLICIT": generateReraiseCode,
         "STATEMENT_SPECIAL_UNPACK_CHECK": generateUnpackCheckCode,
         "STATEMENT_SPECIAL_UNPACK_CHECK_FROM_ITERATED": generateUnpackCheckFromIteratedCode,
         "STATEMENT_EXEC": generateExecCode,
@@ -1239,6 +1242,7 @@ setStatementDispatchDict(
         "STATEMENT_RELEASE_LOCALS": generateReleaseLocalsDictCode,
         "STATEMENT_PRESERVE_FRAME_EXCEPTION": generateFramePreserveExceptionCode,
         "STATEMENT_RESTORE_FRAME_EXCEPTION": generateFrameRestoreExceptionCode,
+        "STATEMENT_ATTACH_EXCEPTION_TRACEBACK": generateExceptionAttachTracebackCode,
         "STATEMENT_PUBLISH_EXCEPTION": generateExceptionPublishCode,
         "STATEMENT_PUBLISH_EXCEPTION_VALUE": generateExceptionPublishValueCode,
     }

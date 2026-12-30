@@ -1,15 +1,20 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Code generation for annotate functions.
+"""Code generation for Python-source-backed functions.
 
-Annotate functions (marked with flag 'annotate') are backed by real Python
-bytecode instead of compiled C code. This allows 'annotationlib' to re-wrap
-them with '_StringifierDict' globals for FORWARDREF resolution.
+Functions marked with flag 'python_source' (such as '__annotate__' and PEP 749
+'evaluate_*' functions) are backed by real Python bytecode instead of compiled
+C code. This allows 'annotationlib' to re-wrap them with '_StringifierDict'
+globals for FORWARDREF and STRING resolution.
 """
 
+import ast
 import marshal
 
+from nuitka.Bytecodes import removeLineNumbersFromTree
+
+from .CodeHelpers import withObjectCodeTemporaryAssignment
 from .ErrorCodes import getAssertionCode
 from .PythonSourceCodeGeneration import (
     PythonSourceGenerationError,
@@ -29,8 +34,8 @@ from .VariableCodes import getClosureCopyCode
 def isBytecodeBackedFunction(function_body):
     """Decide if a function is backed by Python bytecode, not compiled C code.
 
-    This is true for function bodies created by the source backed machinery,
-    e.g. 'annotate' functions.
+    This is true for function bodies created by the source-backed machinery,
+    such as '__annotate__' and PEP 749 'evaluate_*' functions.
     """
     return function_body.hasFlag("python_source") and not function_body.hasFlag(
         "force_c"
@@ -41,8 +46,32 @@ def generateAnnotateFunctionCreationCode(to_name, expression, emit, context):
     function_body = expression.subnode_function_ref.getFunctionBody()
     function_identifier = function_body.getCodeName()
 
+    defaults = expression.subnode_defaults
+    if defaults:
+        assert all(default.isCompileTimeConstant() for default in defaults), defaults
+        defaults_tuple = tuple(default.getCompileTimeConstant() for default in defaults)
+    else:
+        defaults_tuple = None
+
     if not context.hasHelperCode(function_identifier):
-        _generateAnnotateFunctionMaker(function_body, function_identifier, context)
+        _generateAnnotateFunctionMaker(
+            function_body=function_body,
+            function_identifier=function_identifier,
+            defaults_tuple=defaults_tuple,
+            context=context,
+        )
+    else:
+        cached_maker = context.getHelperCode(function_identifier)
+        if defaults_tuple is not None:
+            assert _getDefaultsSetupCode(defaults_tuple, context) in cached_maker, (
+                function_identifier,
+                defaults_tuple,
+            )
+        else:
+            assert "PyFunction_SetDefaults(" not in cached_maker, (
+                function_identifier,
+                defaults_tuple,
+            )
 
     closure_variables = expression.getClosureVariableVersions()
 
@@ -66,18 +95,21 @@ def generateAnnotateFunctionCreationCode(to_name, expression, emit, context):
     if closure_name:
         args.append(closure_name)
 
-    emit(
-        template_make_function
-        % {
-            "to_name": to_name,
-            "function_maker_identifier": function_maker_identifier,
-            "args": ", ".join(str(arg) for arg in args),
-            "closure_copy": "\n".join(closure_copy),
-        }
-    )
+    with withObjectCodeTemporaryAssignment(
+        to_name, "annotate_function_result", expression, emit, context
+    ) as result_name:
+        emit(
+            template_make_function
+            % {
+                "to_name": result_name,
+                "function_maker_identifier": function_maker_identifier,
+                "args": ", ".join(str(arg) for arg in args),
+                "closure_copy": "\n".join(closure_copy),
+            }
+        )
 
-    getAssertionCode(check="%s != NULL" % to_name, emit=emit)
-    context.addCleanupTempName(to_name)
+        getAssertionCode(check="%s != NULL" % result_name, emit=emit)
+        context.addCleanupTempName(result_name)
 
 
 def _getClosureSetupCode(closure_variables):
@@ -111,17 +143,28 @@ def _getCodeObjectCreationCode(context, marshalled, function_identifier, first_l
     )
 
     if context.mayRecurse():
-        # Racing threads can at worst each unmarshal it, and keep one.
         code_object_setup = """\
     static PyObject *code_cache = NULL;
+#if defined(Py_GIL_DISABLED)
+    PyObject *code = (PyObject *)_Py_atomic_load_ptr_acquire(&code_cache);
+#else
     PyObject *code = code_cache;
+#endif
     if (code == NULL) {
         code = PyMarshal_ReadObjectFromString(
             %(marshalled)s,
             %(marshalled_size)d);
         assert(code != NULL);
         USE_CODE_OBJECT_WITH_LINE(code, module_filename_obj, %(first_lineno)d);
+#if defined(Py_GIL_DISABLED)
+        PyObject *cached_code = NULL;
+        if (!_Py_atomic_compare_exchange_ptr(&code_cache, &cached_code, code)) {
+            Py_DECREF(code);
+            code = cached_code;
+        }
+#else
         code_cache = code;
+#endif
     }
 """ % {
             "marshalled": marshalled_code,
@@ -149,7 +192,11 @@ def _getCodeObjectCreationCode(context, marshalled, function_identifier, first_l
 def _getAnnotateCodeAndClosureVariables(function_body, function_identifier):
     source = generateFunctionSourceFromBody(function_body)
 
-    compiled = compile(source, "", "exec")
+    # Generated source lines and PEP 657 column spans are synthetic, so collapse
+    # them to line 1 before runtime first_lineno shifting.
+    tree = ast.parse(source, "")
+    removeLineNumbersFromTree(tree)
+    compiled = compile(tree, "", "exec")
 
     annotate_code = getFunctionCodeObjectFromSource(
         function_body=function_body, compiled=compiled
@@ -180,7 +227,19 @@ def checkAnnotateFunction(function_body):
     )
 
 
-def _generateAnnotateFunctionMaker(function_body, function_identifier, context):
+def _getDefaultsSetupCode(defaults_tuple, context):
+    if defaults_tuple is None:
+        return ""
+
+    return """\
+    NUITKA_MAY_BE_UNUSED int set_defaults_result = PyFunction_SetDefaults(result, %s);
+    assert(set_defaults_result == 0);
+""" % context.getConstantCode(constant=defaults_tuple)
+
+
+def _generateAnnotateFunctionMaker(
+    function_body, function_identifier, defaults_tuple, context
+):
     maker_identifier = getFunctionMakerIdentifier(function_identifier)
 
     annotate_code, closure_variables = _getAnnotateCodeAndClosureVariables(
@@ -190,6 +249,7 @@ def _generateAnnotateFunctionMaker(function_body, function_identifier, context):
     marshalled = marshal.dumps(annotate_code)
 
     closure_parameter, closure_setup = _getClosureSetupCode(closure_variables)
+    defaults_setup = _getDefaultsSetupCode(defaults_tuple, context)
 
     code_object_setup, code_object_release = _getCodeObjectCreationCode(
         context=context,
@@ -205,7 +265,7 @@ static PyObject *%(maker)s(PyThreadState *tstate%(closure_parameter)s) {
     result = PyFunction_NewWithQualName(code, %(module_dict)s, %(qualname)s);
     assert(result != NULL);
 %(code_object_release)s
-%(closure_setup)s
+%(defaults_setup)s%(closure_setup)s
     return result;
 }
 """ % {
@@ -215,6 +275,7 @@ static PyObject *%(maker)s(PyThreadState *tstate%(closure_parameter)s) {
             constant=function_body.getFunctionQualname()
         ),
         "closure_parameter": closure_parameter,
+        "defaults_setup": defaults_setup,
         "closure_setup": closure_setup,
         "code_object_setup": code_object_setup,
         "code_object_release": code_object_release,

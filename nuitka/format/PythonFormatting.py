@@ -32,6 +32,8 @@ from nuitka.utils.PrivatePipSpace import (
 from .FileFormatting import _dash_characters, cleanupWindowsNewlines
 
 BLACK_SKIP_LIST = [
+    # Black cannot parse the Python 3.16 ?? operator yet.
+    "tests/basics/CoalesceTest316.py",
     "tests/benchmarks/binary-trees.py",
     "tests/benchmarks/comparisons/GeneratorFunctionVsGeneratorExpression.py",
     "tests/programs/syntax_errors/IndentationErroring.py",
@@ -191,16 +193,19 @@ def _cleanupImportRelative(filename, effective_filename):
     if os.path.basename(effective_filename) == "__main__.py":
         return
 
-    package_name = os.path.dirname(effective_filename).replace(os.path.sep, ".")
+    package_name = os.path.dirname(getNormalizedPath(effective_filename)).replace(
+        os.path.sep, "."
+    )
 
     if not package_name.startswith("nuitka."):
         return
 
+    escaped_package_name = re.escape(package_name)
     source_code = getFileContents(filename, encoding="utf8")
     updated_code = re.sub(
-        r"from %s import" % package_name, "from . import", source_code
+        r"from %s import" % escaped_package_name, "from . import", source_code
     )
-    updated_code = re.sub(r"from %s\." % package_name, "from .", source_code)
+    updated_code = re.sub(r"from %s\." % escaped_package_name, "from .", updated_code)
 
     if source_code != updated_code:
         putTextFileContents(filename, contents=updated_code, encoding="utf8")

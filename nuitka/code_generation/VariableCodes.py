@@ -7,7 +7,7 @@ from nuitka.nodes.shapes.BuiltinTypeShapes import (
     tshape_bool,
     tshape_int_or_long,
 )
-from nuitka.PythonVersions import isPythonWithGil, python_version
+from nuitka.PythonVersions import python_version
 from nuitka.States import states
 from nuitka.utils.CStrings import encodePythonIdentifierToC
 
@@ -23,16 +23,17 @@ from .CodeHelpers import (
     generateExpressionCode,
     isObjectReferenceValue,
     promoteBorrowedValuesForVariable,
-    withObjectCodeTemporaryAssignment2,
+    withObjectCodeTemporaryAssignment,
 )
 from .DeferredReleaseCodes import checkDeferredReleaseUse
 from .ErrorCodes import (
     getAssertionCode,
-    getErrorExitCode,
     getLocalVariableReferenceErrorCode,
     getNameReferenceErrorCode,
+    getSuperRuntimeErrorCode,
 )
 from .LineNumberCodes import emitLineNumberUpdateCode
+from .PythonAPICodes import getCAPIObjectCode
 from .VariableDeclarations import VariableDeclaration
 
 
@@ -132,77 +133,121 @@ def getModuleVariableReferenceCode(
         no_global_deletion=no_global_deletion,
     )
 
-    with withObjectCodeTemporaryAssignment2(
-        to_name, "mvar_value", conversion_check, emit, context
-    ) as value_name:
-        accessor_function_name = getModuleVariableAccessorCodeName(
-            context.getModuleCodeName(), variable_name
-        )
+    accessor_function_name = getModuleVariableAccessorCodeName(
+        context.getModuleCodeName(), variable_name
+    )
 
-        if needs_check:
-            (
-                exception_state_name,
-                _exception_lineno,
-            ) = context.getExceptionVariableDescriptions()
+    if needs_check:
+        accessor_function_name += "$checked_global" if needs_global_name else "$checked"
+    else:
+        accessor_function_name += "$infallible"
 
-            accessor_function_name += (
-                "$checked_global" if needs_global_name else "$checked"
-            )
-
-            emit(
-                "%s = %s(tstate, &%s);"
-                % (value_name, accessor_function_name, exception_state_name)
-            )
-
-            getErrorExitCode(
-                check_name=value_name,
-                emit=emit,
-                context=context,
-                fetched_exception=True,
-            )
-        else:
-            accessor_function_name += "$infallible"
-
-            emit("%s = %s(tstate);" % (value_name, accessor_function_name))
-
-        if not isPythonWithGil():
-            context.addCleanupTempName(value_name)
+    getCAPIObjectCode(
+        to_name=to_name,
+        capi=accessor_function_name,
+        arg_names=("tstate",),
+        may_raise=needs_check,
+        conversion_check=conversion_check,
+        ref_count=0 if states.has_guaranteed_runtime_gil else 1,
+        release_names=(),
+        fetched_exception=True,
+        emit=emit,
+        context=context,
+    )
 
 
 def getNonModuleVariableReferenceCode(
     to_name, variable, variable_trace, needs_check, conversion_check, emit, context
 ):
-    if variable.isModuleVariable():
-        assert False
+    assert not variable.isModuleVariable()
+    variable_declaration = getLocalVariableDeclaration(
+        context, variable, variable_trace
+    )
+
+    value_name, owns_reference = variable_declaration.getCType().emitValueAccessCode(
+        value_name=variable_declaration, emit=emit, context=context
+    )
+
+    if needs_check:
+        condition = value_name.getCType().getInitTestConditionCode(
+            value_name, inverted=True
+        )
+
+        getLocalVariableReferenceErrorCode(
+            variable=variable, condition=condition, emit=emit, context=context
+        )
     else:
-        variable_declaration = getLocalVariableDeclaration(
-            context, variable, variable_trace
-        )
+        value_name.getCType().emitValueAssertionCode(value_name=value_name, emit=emit)
 
-        value_name = variable_declaration.getCType().emitValueAccessCode(
-            value_name=variable_declaration, emit=emit, context=context
-        )
+    if owns_reference:
+        context.addCleanupTempName(value_name)
 
-        if needs_check:
-            condition = value_name.getCType().getInitTestConditionCode(
-                value_name, inverted=True
-            )
+    to_name.getCType().emitAssignConversionCode(
+        to_name=to_name,
+        value_name=value_name,
+        needs_check=conversion_check,
+        emit=emit,
+        context=context,
+    )
 
-            getLocalVariableReferenceErrorCode(
-                variable=variable, condition=condition, emit=emit, context=context
-            )
-        else:
-            value_name.getCType().emitValueAssertionCode(
-                value_name=value_name, emit=emit
-            )
 
-        to_name.getCType().emitAssignConversionCode(
-            to_name=to_name,
-            value_name=value_name,
-            needs_check=conversion_check,
-            emit=emit,
-            context=context,
-        )
+def generateVariableReferenceCodeForSuperArgument(
+    to_name, expression, error_message, emit, context
+):
+    variable = expression.getVariable()
+    variable_trace = expression.getVariableTrace()
+
+    assert not variable.isModuleVariable()
+    assert expression.mayRaiseException(BaseException)
+
+    variable_declaration = getLocalVariableDeclaration(
+        context, variable, variable_trace
+    )
+
+    value_name, owns_reference = variable_declaration.getCType().emitValueAccessCode(
+        value_name=variable_declaration, emit=emit, context=context
+    )
+
+    condition = value_name.getCType().getInitTestConditionCode(
+        value_name, inverted=True
+    )
+
+    getSuperRuntimeErrorCode(
+        condition=condition, error_message=error_message, emit=emit, context=context
+    )
+
+    if owns_reference:
+        context.addCleanupTempName(value_name)
+
+    to_name.getCType().emitAssignConversionCode(
+        to_name=to_name,
+        value_name=value_name,
+        needs_check=decideConversionCheckNeeded(to_name, expression),
+        emit=emit,
+        context=context,
+    )
+
+    if (
+        variable.writers
+        and to_name.code_name.startswith("tmp_")
+        and isObjectReferenceValue(to_name)
+        and not context.needsCleanup(to_name)
+    ):
+        context.registerBorrowedValue(variable=variable, tmp_name=to_name)
+
+
+def generateVariableCellReferenceCode(to_name, expression, emit, context):
+    cell_name = getLocalVariableDeclaration(
+        context=context,
+        variable=expression.getVariable(),
+        variable_trace=expression.getVariableTrace(),
+    )
+    assert cell_name.c_type == "PyCellObject *"
+
+    with withObjectCodeTemporaryAssignment(
+        to_name, "cell_ref", expression, emit, context
+    ) as value_name:
+        emit("%s = (PyObject *)%s;" % (value_name, cell_name))
 
 
 def generateVariableReferenceCode(to_name, expression, emit, context):
@@ -223,14 +268,10 @@ def generateVariableReferenceCode(to_name, expression, emit, context):
                 user = user.provider
                 context = context.parent
 
-            if user.isCompiledPythonModule():
-                use_caching = False
-
-                if not context.isModuleVariableAccessorCaching(variable_name):
-                    if expression.getContainingLoopNode() is not None:
-                        use_caching = True
-            else:
-                use_caching = True
+            use_caching = not user.isCompiledPythonModule() or (
+                not context.isModuleVariableAccessorCaching(variable_name)
+                and expression.getContainingLoopNode() is not None
+            )
 
         getModuleVariableReferenceCode(
             to_name=to_name,
@@ -276,9 +317,6 @@ def _getVariableCodeName(in_context, variable):
 if python_version >= 0x360:
 
     def _pickCellCType(variable):
-        if variable.getName() == "__class__":
-            return CTypePyCellObject
-
         if variable.needsPyCell():
             return CTypePyCellObject
 
@@ -572,6 +610,8 @@ def generateVariableReleaseCode(statement, emit, context):
     value_name = getLocalVariableDeclaration(context, variable, variable_trace)
 
     c_type = value_name.getCType()
+
+    promoteBorrowedValuesForVariable(variable=variable, emit=emit, context=context)
 
     if not needs_check:
         c_type.emitReleaseAssertionCode(value_name=value_name, emit=emit)

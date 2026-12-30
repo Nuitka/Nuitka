@@ -25,7 +25,8 @@ flavors in this order:
 4. GitHub Actions Python, if the report specifically depends on hosted runner packaging or
    `actions/setup-python`.
 
-Keep the reproducer, reports, extracted runtimes, and logs in `tests/scratch/`.
+Set `task` to the unique investigation directory name used by the `create-mre` skill. Keep the
+reproducer, reports, extracted runtimes and logs in `tests/scratch/$task/`.
 
 ## 2. Use the same oracle for every flavor
 
@@ -38,7 +39,7 @@ Record the exact same evidence for each runtime:
 3. The built output linkage:
    - `otool -L <dist app main executable>`
    - If relevant, `otool -L <dist app embedded Python or libpython copy>`
-4. A compilation report in `tests/scratch/` via `--report=...`
+4. Separate `--output-dir` and `--report` paths under `tests/scratch/$task/` for each flavor
 
 For issue 3733-like bugs, the important oracle is usually the app bundle main executable, not just
 the copied framework binary.
@@ -46,8 +47,8 @@ the copied framework binary.
 When running in an agent or sandboxed environment, keep caches local:
 
 ```sh
-env NUITKA_CACHE_DIR="$PWD/tests/scratch/cache/nuitka" \
-    CCACHE_DIR="$PWD/tests/scratch/cache/ccache" \
+env NUITKA_CACHE_DIR="$PWD/tests/scratch/$task/cache/nuitka" \
+    CCACHE_DIR="$PWD/tests/scratch/$task/cache/ccache" \
     <python> bin/nuitka --version
 ```
 
@@ -90,13 +91,13 @@ the package payload and exposing it under a synthetic framework root.
 
 1. Download the exact archive for your architecture from the matching `actions/python-versions`
    release.
-2. Extract it into `tests/scratch/gha-python-<version>/`.
+2. Extract it into `tests/scratch/$task/gha-python-<version>/`.
 3. Expand the package payload:
 
 ```sh
 pkgutil --expand-full \
-    tests/scratch/gha-python-<version>/python-<version>-macos11.pkg \
-    tests/scratch/gha-python-<version>/pkg-expanded
+    tests/scratch/$task/gha-python-<version>/python-<version>-macos11.pkg \
+    tests/scratch/$task/gha-python-<version>/pkg-expanded
 ```
 
 If the release does not publish a macOS archive for the version you need, note that explicitly and
@@ -105,15 +106,15 @@ do not pretend to have matched the runtime.
 ### Create a synthetic framework root
 
 ```sh
-mkdir -p tests/scratch/gha-python-<version>/local-root/Library/Frameworks
-ln -sfn "$PWD/tests/scratch/gha-python-<version>/pkg-expanded/Python_Framework.pkg/Payload" \
-    tests/scratch/gha-python-<version>/local-root/Library/Frameworks/Python.framework
+mkdir -p tests/scratch/$task/gha-python-<version>/local-root/Library/Frameworks
+ln -sfn "$PWD/tests/scratch/$task/gha-python-<version>/pkg-expanded/Python_Framework.pkg/Payload" \
+    tests/scratch/$task/gha-python-<version>/local-root/Library/Frameworks/Python.framework
 ```
 
 ### Use a wrapper script
 
-Create a wrapper in `tests/scratch/` that launches the unpacked interpreter with the correct dyld
-and Python home overrides:
+Create a wrapper in `tests/scratch/$task/` that launches the unpacked interpreter with the correct
+dyld and Python home overrides:
 
 ```sh
 #!/usr/bin/env bash
@@ -137,14 +138,14 @@ exec "$python_bin" "$@"
 Run:
 
 ```sh
-tests/scratch/run_gha_python.sh -c 'import sys; print(sys.version); print(sys.executable); print(sys.prefix); print(sys.base_prefix)'
+"tests/scratch/$task/run_gha_python.sh" -c 'import sys; print(sys.version); print(sys.executable); print(sys.prefix); print(sys.base_prefix)'
 ```
 
 Checks:
 
 - `sys.version` must match the downloaded Actions version exactly.
 - `sys.prefix` and `sys.base_prefix` should point into your synthetic
-  `tests/scratch/.../Library/Frameworks/Python.framework/Versions/X.Y` tree.
+  `tests/scratch/$task/.../Library/Frameworks/Python.framework/Versions/X.Y` tree.
 
 If direct execution of the unpacked `bin/python3.X` reports a different patch version than the
 archive you downloaded, it is probably binding to an already-installed
@@ -166,9 +167,9 @@ archive you downloaded, it is probably binding to an already-installed
 Once the wrapper works, use it exactly like a normal interpreter:
 
 ```sh
-env NUITKA_CACHE_DIR="$PWD/tests/scratch/cache-gha/nuitka" \
-    CCACHE_DIR="$PWD/tests/scratch/cache-gha/ccache" \
-    tests/scratch/run_gha_python.sh bin/nuitka --version
+env NUITKA_CACHE_DIR="$PWD/tests/scratch/$task/cache-gha/nuitka" \
+    CCACHE_DIR="$PWD/tests/scratch/$task/cache-gha/ccache" \
+    "tests/scratch/$task/run_gha_python.sh" bin/nuitka --version
 ```
 
 Then compile the same scratch reproducer and capture the same `otool -L` evidence as for the other

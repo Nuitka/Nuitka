@@ -187,15 +187,17 @@ class StatementExpressionOnly(StatementExpressionOnlyBase):
 class StatementPreserveFrameException(StatementBase):
     kind = "STATEMENT_PRESERVE_FRAME_EXCEPTION"
 
-    __slots__ = ("preserver_id",)
+    __slots__ = ("preserver_id", "exception_state_trace")
 
     def __init__(self, preserver_id, source_ref):
         StatementBase.__init__(self, source_ref=source_ref)
 
         self.preserver_id = preserver_id
+        self.exception_state_trace = None
 
     def finalize(self):
         del self.parent
+        del self.exception_state_trace
 
     def getDetails(self):
         return {"preserver_id": self.preserver_id}
@@ -221,6 +223,18 @@ class StatementPreserveFrameException(StatementBase):
     else:
 
         def computeStatement(self, trace_collection):
+            if (
+                self.exception_state_trace is not None
+                and self.exception_state_trace.isRemovable()
+            ):
+                return (
+                    None,
+                    "new_statements",
+                    "Removed unused exception state preservation.",
+                )
+
+            self.exception_state_trace = trace_collection.onExceptionStatePreserve(self)
+
             return self, None, None
 
     @staticmethod
@@ -235,15 +249,17 @@ class StatementPreserveFrameException(StatementBase):
 class StatementRestoreFrameException(StatementBase):
     kind = "STATEMENT_RESTORE_FRAME_EXCEPTION"
 
-    __slots__ = ("preserver_id",)
+    __slots__ = ("preserver_id", "exception_state_trace")
 
     def __init__(self, preserver_id, source_ref):
         StatementBase.__init__(self, source_ref=source_ref)
 
         self.preserver_id = preserver_id
+        self.exception_state_trace = None
 
     def finalize(self):
         del self.parent
+        del self.exception_state_trace
 
     def getDetails(self):
         return {"preserver_id": self.preserver_id}
@@ -252,6 +268,14 @@ class StatementRestoreFrameException(StatementBase):
         return self.preserver_id
 
     def computeStatement(self, trace_collection):
+        if (
+            self.exception_state_trace is not None
+            and self.exception_state_trace.isRemovable()
+        ):
+            return None, "new_statements", "Removed redundant exception state restore."
+
+        self.exception_state_trace = trace_collection.onExceptionStateRestore(self)
+
         return self, None, None
 
     @staticmethod
@@ -262,19 +286,66 @@ class StatementRestoreFrameException(StatementBase):
 class StatementPublishException(StatementBase):
     kind = "STATEMENT_PUBLISH_EXCEPTION"
 
+    __slots__ = ("exception_state_trace",)
+
     def __init__(self, source_ref):
         StatementBase.__init__(self, source_ref=source_ref)
+        self.exception_state_trace = None
 
     def finalize(self):
         del self.parent
+        del self.exception_state_trace
 
     def computeStatement(self, trace_collection):
-        # TODO: Determine the need for it.
+        previous_trace = self.exception_state_trace
+
+        if previous_trace is not None and previous_trace.isRemovable():
+            return (
+                StatementAttachExceptionTraceback(source_ref=self.source_ref),
+                "new_statements",
+                "Removed unused exception state publication.",
+            )
+
+        if python_version < 0x3C0:
+            trace_collection.onExceptionStateAccess()
+
+        self.exception_state_trace = trace_collection.onExceptionStatePublish(self)
+
         return self, None, None
 
     @staticmethod
     def mayRaiseException(exception_type):
         return False
+
+
+class StatementAttachExceptionTraceback(StatementBase):
+    kind = "STATEMENT_ATTACH_EXCEPTION_TRACEBACK"
+
+    def __init__(self, source_ref):
+        StatementBase.__init__(self, source_ref=source_ref)
+
+    if python_version < 0x3C0:
+
+        def computeStatement(self, trace_collection):
+            trace_collection.onExceptionStateAccess()
+
+            return self, None, None
+
+    else:
+
+        def computeStatement(self, trace_collection):
+            return self, None, None
+
+    @staticmethod
+    def needsFrame():
+        return True
+
+    @staticmethod
+    def mayRaiseException(exception_type):
+        return False
+
+    def finalize(self):
+        del self.parent
 
 
 #     Part of "Nuitka", an optimizing Python compiler that is compatible and

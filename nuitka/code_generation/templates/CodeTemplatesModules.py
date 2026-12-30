@@ -128,7 +128,7 @@ extern void _initCompiledFrameType();
 extern PyTypeObject Nuitka_Loader_Type;
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
-extern void registerDillPluginTables(PyThreadState *tstate, char const *module_name, PyMethodDef *reduce_compiled_function, PyMethodDef *create_compiled_function);
+extern void registerDillPluginTables(PyThreadState *tstate, PyObject *module_name, PyMethodDef *reduce_compiled_function, PyMethodDef *create_compiled_function);
 
 static function_impl_code const function_table_%(module_identifier)s[] = {
 %(module_function_table_entries)s
@@ -171,8 +171,9 @@ static PyObject *_create_compiled_function(PyObject *self, PyObject *args, PyObj
     PyObject *closure;
     PyObject *annotations;
     PyObject *func_dict;
+    PyObject *func_module_name = NULL;
 
-    if (!PyArg_ParseTuple(args, "OOOOOOOOOO:create_compiled_function", &function_index, &code_object_desc, &defaults, &kw_defaults, &doc, &constant_return_value, &function_qualname, &closure, &annotations, &func_dict, NULL)) {
+    if (!PyArg_ParseTuple(args, "OOOOOOOOOO|O:create_compiled_function", &function_index, &code_object_desc, &defaults, &kw_defaults, &doc, &constant_return_value, &function_qualname, &closure, &annotations, &func_dict, &func_module_name, NULL)) {
         return NULL;
     }
 
@@ -188,6 +189,7 @@ static PyObject *_create_compiled_function(PyObject *self, PyObject *args, PyObj
         closure,
         annotations,
         func_dict,
+        func_module_name,
         function_table_%(module_identifier)s,
         sizeof(function_table_%(module_identifier)s) / sizeof(function_impl_code)
     );
@@ -235,7 +237,7 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 #if _NUITKA_MODULE_MODE && %(is_top)d
         // Extension modules do not run Nuitka's main program, so runtime
         // initialization happens on first entry here.
-#if PYTHON_VERSION > 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
+#if PYTHON_VERSION >= 0x350 && !defined(_NUITKA_EXPERIMENTAL_DISABLE_ALLOCATORS)
         initNuitkaAllocators();
 #endif
         _initBuiltinModule(tstate);
@@ -246,8 +248,8 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
 #if %(has_module_force_namespace)d
         if (strcmp(module_full_name, %(module_force_name)s) != 0) {
-            PyErr_Format(
-                PyExc_ImportError,
+            RAISE_IMPORT_ERROR_FORMAT(
+                tstate,
                 "Module '%%s' must be loaded as '%%s', but was loaded as '%%s'",
                 %(module_name_cstr)s,
                 %(module_force_name)s,
@@ -284,16 +286,17 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
         patchTypeComparison();
 
-#ifdef _NUITKA_TRACE
-        PRINT_STRING("%(module_identifier)s: Calling setupMetaPathBasedLoader().\n");
-#endif
-        setupMetaPathBasedLoader(tstate);
 #if %(module_def_size)s >= 0
 #ifdef _NUITKA_TRACE
         PRINT_STRING("%(module_identifier)s: Calling updateMetaPathBasedLoaderModuleRoot().\n");
 #endif
         updateMetaPathBasedLoaderModuleRoot(module_full_name);
 #endif
+
+#ifdef _NUITKA_TRACE
+        PRINT_STRING("%(module_identifier)s: Calling setupMetaPathBasedLoader().\n");
+#endif
+        setupMetaPathBasedLoader(tstate);
 
 
 #if PYTHON_VERSION >= 0x300
@@ -320,10 +323,22 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
     {
-        char module_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
-        Nuitka_LoaderEntryName(&entry_%(module_identifier)s, module_name_buffer, sizeof(module_name_buffer));
+        PyObject *dill_module_name = GET_STRING_DICT_VALUE1(
+            tstate,
+            moduledict_%(module_identifier)s,
+            (Nuitka_StringObject *)const_str_plain___name__
+        );
 
-        registerDillPluginTables(tstate, module_name_buffer, &_method_def_reduce_compiled_function, &_method_def_create_compiled_function);
+        CHECK_OBJECT(dill_module_name);
+
+        registerDillPluginTables(
+            tstate,
+            dill_module_name,
+            &_method_def_reduce_compiled_function,
+            &_method_def_create_compiled_function
+        );
+
+        Py_DECREF(dill_module_name);
     }
 #endif
 
@@ -346,16 +361,36 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
             %(dunder_main_package)s
         );
 #elif %(is_package)s
-        UPDATE_STRING_DICT0(tstate,
-            moduledict_%(module_identifier)s,
-            (Nuitka_StringObject *)const_str_plain___package__,
-            GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)const_str_plain___name__)
-        );
+        {
+            PyObject *module_name = GET_STRING_DICT_VALUE1(
+                tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___name__
+            );
+
+            CHECK_OBJECT(module_name);
+
+            UPDATE_STRING_DICT1(tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___package__,
+                module_name
+            );
+        }
 #else
         {
-            PyObject *parent_name = makeParentModuleName(
-                GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)const_str_plain___name__)
+            PyObject *module_name = GET_STRING_DICT_VALUE1(
+                tstate,
+                moduledict_%(module_identifier)s,
+                (Nuitka_StringObject *)const_str_plain___name__
             );
+
+            CHECK_OBJECT(module_name);
+
+            PyObject *parent_name = Nuitka_MakeModulePackageName(
+                &entry_%(module_identifier)s,
+                module_name
+            );
+            Py_DECREF(module_name);
 
             if (parent_name != NULL) {
                 UPDATE_STRING_DICT1(tstate,
@@ -420,6 +455,8 @@ static PyObject *module_code_%(module_identifier)s(PyThreadState *tstate, PyObje
 #endif
 #endif
 
+    Py_DECREF(module_loader);
+
 %(temps_decl)s
 
 %(module_init_codes)s
@@ -454,7 +491,7 @@ template_module_external_entry_point = r"""
 
 #if PYTHON_VERSION < 0x300
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MSYS__)
 #define NUITKA_MODULE_INIT_FUNCTION __declspec(dllexport) PyMODINIT_FUNC
 #else
 #define NUITKA_MODULE_INIT_FUNCTION PyMODINIT_FUNC __attribute__((visibility("default")))
@@ -462,8 +499,12 @@ template_module_external_entry_point = r"""
 
 #else
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__CYGWIN__) || defined(__MSYS__)
+#ifdef __cplusplus
+#define NUITKA_MODULE_INIT_FUNCTION extern "C" __declspec(dllexport) PyObject *
+#else
 #define NUITKA_MODULE_INIT_FUNCTION __declspec(dllexport) PyObject *
+#endif
 #else
 
 #ifdef __cplusplus
@@ -672,10 +713,10 @@ template_module_no_exception_exit = """\
 
 template_module_set_value = """\
 static void module_set_value_%(module_identifier)s(struct Nuitka_MetaPathBasedLoaderEntry const *entry, PyObject *value, uint64_t reserved) {
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 
     // NUITKA_MODULE_SET_VALUE_RESERVED(%(module_identifier)s, reserved);
-    (void)reserved;
+    NUITKA_UNREFERENCED_PARAMETER(reserved);
 
     PyObject *old_value = module_value_%(module_identifier)s;
 
@@ -699,8 +740,8 @@ static void module_set_published_value_%(module_identifier)s(PyObject *module) {
 #endif
 
 static PyObject *module_get_value_%(module_identifier)s(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry const *entry, bool include_loaded) {
-    (void)tstate;
-    (void)entry;
+    NUITKA_UNREFERENCED_PARAMETER(tstate);
+    NUITKA_UNREFERENCED_PARAMETER(entry);
 
     PyObject *value = module_value_%(module_identifier)s;
 

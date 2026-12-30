@@ -6,9 +6,7 @@
 from nuitka.PythonVersions import python_version
 from nuitka.specs import BuiltinParameterSpecs
 
-from .ChildrenHavingMixins import (
-    ChildrenHavingValueFormatSpecOptionalAutoNoneEmptyStrMixin,
-)
+from .ChildrenHavingMixins import ChildrenExpressionBuiltinFormatMixin
 from .ExpressionBases import ExpressionBase, ExpressionBuiltinSingleArgBase
 from .ExpressionShapeMixins import (
     ExpressionIntOrLongExactMixin,
@@ -20,7 +18,7 @@ from .NodeMakingHelpers import makeStatementExpressionOnlyReplacementNode
 
 class ExpressionBuiltinFormat(
     ExpressionStrOrUnicodeExactMixin,
-    ChildrenHavingValueFormatSpecOptionalAutoNoneEmptyStrMixin,
+    ChildrenExpressionBuiltinFormatMixin,
     ExpressionBase,
 ):
     kind = "EXPRESSION_BUILTIN_FORMAT"
@@ -32,7 +30,7 @@ class ExpressionBuiltinFormat(
         return True
 
     def __init__(self, value, format_spec, source_ref):
-        ChildrenHavingValueFormatSpecOptionalAutoNoneEmptyStrMixin.__init__(
+        ChildrenExpressionBuiltinFormatMixin.__init__(
             self,
             value=value,
             format_spec=format_spec,
@@ -60,6 +58,10 @@ Removed useless 'format' on '%s' value.""" % value.getTypeShape().getTypeName(),
                 )
 
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return True
 
 
 class ExpressionBuiltinAscii(
@@ -104,6 +106,10 @@ class ExpressionBuiltinId(
 
     def computeExpression(self, trace_collection):
         return self, None, None
+
+    @staticmethod
+    def mayRaiseExceptionOperation():
+        return False
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseException(exception_type)

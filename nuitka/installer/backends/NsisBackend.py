@@ -15,6 +15,7 @@ import os
 from nuitka.options.Options import (
     assumeYesForDownloads,
     getProductVersionTuple,
+    shallAllowDownloadChecksumMismatch,
 )
 from nuitka.Tracing import installer_logger
 from nuitka.utils.Download import getCachedDownload, getDownloadMode
@@ -128,10 +129,11 @@ def getNsisBinaryPath(installer_tool_path):
                 unzip=True,
                 flatten=False,
                 message="""\
-Nuitka will use NSIS from the official upstream download to create the \
+Nuitka will use NSIS from the official upstream download to create the
 Windows installer, it will be cached for future use.""",
                 reject="Error, NSIS is required to create a Windows installer with the 'nsis' backend.",
                 download_mode=getDownloadMode(assumeYesForDownloads()),
+                allow_download_checksum_mismatch=shallAllowDownloadChecksumMismatch(),
             )
 
         if tool_path is None:

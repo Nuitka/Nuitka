@@ -103,7 +103,8 @@ from nuitka.nodes.ConditionalNodes import (
 from nuitka.nodes.ConstantRefNodes import makeConstantRefNode
 from nuitka.nodes.ContainerMakingNodes import makeExpressionMakeTupleOrConstant
 from nuitka.nodes.ExecEvalNodes import (
-    ExpressionBuiltinCompile,
+    ExpressionBuiltinCompileBefore3,
+    ExpressionBuiltinCompileSince3,
     ExpressionBuiltinEval,
     ExpressionBuiltinExec,
     ExpressionBuiltinExecfile,
@@ -121,6 +122,7 @@ from nuitka.nodes.NodeMakingHelpers import (
     makeExpressionBuiltinLocals,
     makeRaiseExceptionReplacementExpression,
     makeRaiseExceptionReplacementExpressionFromInstance,
+    wrapExpressionWithSideEffects,
 )
 from nuitka.nodes.OperatorNodes import ExpressionOperationBinaryDivmod
 from nuitka.nodes.OperatorNodesUnary import (
@@ -138,6 +140,7 @@ from nuitka.nodes.TypeNodes import (
     ExpressionBuiltinSuper1,
     ExpressionBuiltinSuper2,
     ExpressionBuiltinType1,
+    ExpressionCallSuper0,
 )
 from nuitka.nodes.VariableAssignNodes import makeStatementAssignmentVariable
 from nuitka.nodes.VariableRefNodes import (
@@ -168,7 +171,7 @@ def mustBeDoneLater(extractor_function):
     return extractor_function
 
 
-def dir_extractor(node):
+def dir_extractor(node, trace_collection):
     locals_scope = node.subnode_called.getLocalsScope()
 
     def buildDirEmptyCase(source_ref):
@@ -199,7 +202,7 @@ def dir_extractor(node):
     )
 
 
-def vars_extractor(node):
+def vars_extractor(node, trace_collection):
     locals_scope = node.subnode_called.getLocalsScope()
 
     def selectVarsEmptyClass(source_ref):
@@ -216,7 +219,7 @@ def vars_extractor(node):
     )
 
 
-def import_extractor(node):
+def import_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinImport,
@@ -224,7 +227,7 @@ def import_extractor(node):
     )
 
 
-def type_extractor(node):
+def type_extractor(node, trace_collection):
     args = node.subnode_args
 
     if args is None:
@@ -245,18 +248,27 @@ def type_extractor(node):
             builtin_spec=BuiltinParameterSpecs.builtin_type3_spec,
         )
     else:
-        return makeRaiseExceptionReplacementExpressionFromInstance(
-            expression=node, exception=TypeError("type() takes 1 or 3 arguments")
+        return wrapExpressionWithSideEffects(
+            new_node=makeRaiseExceptionReplacementExpressionFromInstance(
+                expression=node, exception=TypeError("type() takes 1 or 3 arguments")
+            ),
+            old_node=node,
+            side_effects=node.extractSideEffectsPreCall(),
         )
 
 
-def iter_extractor(node):
-    def wrapIterCreation(callable_arg, sentinel, source_ref):
-        if sentinel is None:
-            return ExpressionBuiltinIter1(value=callable_arg, source_ref=source_ref)
+def iter_extractor(node, trace_collection):
+    def wrapIterCreation(callable_arg, sentinel_arg, source_ref):
+        if sentinel_arg is None:
+            return ExpressionBuiltinIter1(
+                value=callable_arg,
+                source_ref=source_ref,
+            )
         else:
             return ExpressionBuiltinIter2(
-                callable_arg=callable_arg, sentinel=sentinel, source_ref=source_ref
+                callable_arg=callable_arg,
+                sentinel_arg=sentinel_arg,
+                source_ref=source_ref,
             )
 
     return BuiltinParameterSpecs.extractBuiltinArgs(
@@ -266,7 +278,7 @@ def iter_extractor(node):
     )
 
 
-def next_extractor(node):
+def next_extractor(node, trace_collection):
     def selectNextBuiltinClass(iterator, default, source_ref):
         if default is None:
             return ExpressionBuiltinNext1(value=iterator, source_ref=source_ref)
@@ -282,7 +294,7 @@ def next_extractor(node):
     )
 
 
-def enumerate_extractor(node):
+def enumerate_extractor(node, trace_collection):
     def selectEnumerateBuiltin(sequence, start, source_ref):
         if start is None:
             return ExpressionBuiltinEnumerate1(sequence=sequence, source_ref=source_ref)
@@ -298,7 +310,7 @@ def enumerate_extractor(node):
     )
 
 
-def zip_extractor(node):
+def zip_extractor(node, trace_collection):
     if python_version >= 0x3A0:
 
         def selectZipBuiltin(values, strict, source_ref):
@@ -322,7 +334,7 @@ def zip_extractor(node):
         )
 
 
-def sum_extractor(node):
+def sum_extractor(node, trace_collection):
     def selectSumBuiltinClass(sequence, start, source_ref):
         if start is None:
             return ExpressionBuiltinSum1(sequence=sequence, source_ref=source_ref)
@@ -351,7 +363,7 @@ def sum_extractor(node):
     )
 
 
-def dict_extractor(node):
+def dict_extractor(node, trace_collection):
     # The "dict" built-in accepts an optional positional argument without a default value.
     def wrapExpressionBuiltinDictCreation(positional_args, dict_star_arg, source_ref):
         if positional_args:
@@ -372,7 +384,7 @@ def dict_extractor(node):
     )
 
 
-def frozendict_extractor(node):
+def frozendict_extractor(node, trace_collection):
     def wrapExpressionBuiltinFrozendictCreation(
         positional_args, dict_star_arg, source_ref
     ):
@@ -394,7 +406,7 @@ def frozendict_extractor(node):
     )
 
 
-def sentinel_extractor(node):
+def sentinel_extractor(node, trace_collection):
     def createSentinelCall(name, source_ref, **kwargs):
         return ExpressionBuiltinSentinelCall(
             name=name,
@@ -409,7 +421,7 @@ def sentinel_extractor(node):
     )
 
 
-def chr_extractor(node):
+def chr_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinChr,
@@ -417,7 +429,7 @@ def chr_extractor(node):
     )
 
 
-def ord_extractor(node):
+def ord_extractor(node, trace_collection):
     def makeOrd0(source_ref):
         # pylint: disable=unused-argument
 
@@ -434,7 +446,7 @@ def ord_extractor(node):
     )
 
 
-def bin_extractor(node):
+def bin_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinBin,
@@ -442,7 +454,7 @@ def bin_extractor(node):
     )
 
 
-def oct_extractor(node):
+def oct_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinOct,
@@ -450,7 +462,7 @@ def oct_extractor(node):
     )
 
 
-def hex_extractor(node):
+def hex_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinHex,
@@ -458,7 +470,7 @@ def hex_extractor(node):
     )
 
 
-def id_extractor(node):
+def id_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinId,
@@ -466,7 +478,7 @@ def id_extractor(node):
     )
 
 
-def repr_extractor(node):
+def repr_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionOperationUnaryRepr,
@@ -476,7 +488,7 @@ def repr_extractor(node):
 
 if python_version >= 0x300:
 
-    def ascii_extractor(node):
+    def ascii_extractor(node, trace_collection):
         return BuiltinParameterSpecs.extractBuiltinArgs(
             node=node,
             builtin_class=ExpressionBuiltinAscii,
@@ -484,7 +496,7 @@ if python_version >= 0x300:
         )
 
 
-def range_extractor(node):
+def range_extractor(node, trace_collection):
     def selectRangeBuiltin(low, high, step, source_ref):
         if high is None:
             return ExpressionBuiltinRange1(low=low, source_ref=source_ref)
@@ -514,7 +526,7 @@ def range_extractor(node):
     )
 
 
-def xrange_extractor(node):
+def xrange_extractor(node, trace_collection):
     def selectXrangeBuiltin(low, high, step, source_ref):
         if high is None:
             return ExpressionBuiltinXrange1(low=low, source_ref=source_ref)
@@ -544,7 +556,7 @@ def xrange_extractor(node):
     )
 
 
-def len_extractor(node):
+def len_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinLen,
@@ -552,7 +564,7 @@ def len_extractor(node):
     )
 
 
-def all_extractor(node):
+def all_extractor(node, trace_collection):
     # pylint: disable=unused-argument
     def makeAll0(source_ref):
         exception_message = "all() takes exactly one argument (0 given)"
@@ -569,7 +581,7 @@ def all_extractor(node):
     )
 
 
-def abs_extractor(node):
+def abs_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionOperationUnaryAbs,
@@ -577,7 +589,7 @@ def abs_extractor(node):
     )
 
 
-def any_extractor(node):
+def any_extractor(node, trace_collection):
     # pylint: disable=unused-argument
     def makeAny0(source_ref):
         exception_message = "any() takes exactly one argument (0 given)"
@@ -594,7 +606,7 @@ def any_extractor(node):
     )
 
 
-def tuple_extractor(node):
+def tuple_extractor(node, trace_collection):
     def makeTuple0(source_ref):
         # pylint: disable=unused-argument
 
@@ -608,7 +620,7 @@ def tuple_extractor(node):
     )
 
 
-def list_extractor(node):
+def list_extractor(node, trace_collection):
     def makeList0(source_ref):
         # pylint: disable=unused-argument
 
@@ -622,7 +634,7 @@ def list_extractor(node):
     )
 
 
-def set_extractor(node):
+def set_extractor(node, trace_collection):
     def makeSet0(source_ref):
         # pylint: disable=unused-argument
 
@@ -638,7 +650,7 @@ def set_extractor(node):
     )
 
 
-def frozenset_extractor(node):
+def frozenset_extractor(node, trace_collection):
     def makeFrozenset0(source_ref):
         # pylint: disable=unused-argument
 
@@ -654,7 +666,7 @@ def frozenset_extractor(node):
     )
 
 
-def float_extractor(node):
+def float_extractor(node, trace_collection):
     def makeFloat0(source_ref):
         # pylint: disable=unused-argument
 
@@ -668,7 +680,7 @@ def float_extractor(node):
     )
 
 
-def complex_extractor(node):
+def complex_extractor(node, trace_collection):
     def makeComplex0(source_ref):
         # pylint: disable=unused-argument
 
@@ -690,7 +702,7 @@ def complex_extractor(node):
     )
 
 
-def str_extractor(node):
+def str_extractor(node, trace_collection):
     def makeStr0(source_ref):
         # pylint: disable=unused-argument
 
@@ -708,7 +720,7 @@ def str_extractor(node):
 
 if python_version < 0x300:
 
-    def unicode_extractor(node):
+    def unicode_extractor(node, trace_collection):
         def makeUnicode0(source_ref):
             # pylint: disable=unused-argument
 
@@ -729,7 +741,7 @@ else:
         ExpressionBuiltinBytes3,
     )
 
-    def bytes_extractor(node):
+    def bytes_extractor(node, trace_collection):
         def makeBytes0(source_ref):
             # pylint: disable=unused-argument
 
@@ -756,7 +768,7 @@ else:
         )
 
 
-def bool_extractor(node):
+def bool_extractor(node, trace_collection):
     def makeBool0(source_ref):
         # pylint: disable=unused-argument
 
@@ -772,7 +784,7 @@ def bool_extractor(node):
     )
 
 
-def int_extractor(node):
+def int_extractor(node, trace_collection):
     def makeInt0(source_ref):
         # pylint: disable=unused-argument
 
@@ -798,7 +810,7 @@ if python_version < 0x300:
         ExpressionBuiltinLong2,
     )
 
-    def long_extractor(node):
+    def long_extractor(node, trace_collection):
         def makeLong0(source_ref):
             # pylint: disable=unused-argument
 
@@ -822,7 +834,7 @@ if python_version < 0x300:
         )
 
 
-def globals_extractor(node):
+def globals_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinGlobals,
@@ -830,7 +842,7 @@ def globals_extractor(node):
     )
 
 
-def locals_extractor(node):
+def locals_extractor(node, trace_collection):
     locals_scope = node.subnode_called.getLocalsScope()
 
     def makeLocalsNode(source_ref):
@@ -1152,181 +1164,198 @@ if python_version >= 0x300:
         )
 
 
-def compile_extractor(node):
-    def wrapExpressionBuiltinCompileCreation(
-        source, filename, mode, flags, dont_inherit, optimize=None, source_ref=None
-    ):
-        return ExpressionBuiltinCompile(
-            source=source,
-            filename=filename,
-            mode=mode,
-            flags=flags,
-            dont_inherit=dont_inherit,
-            optimize=optimize,
-            source_ref=source_ref,
+def compile_extractor(node, trace_collection):
+    if python_version < 0x300:
+        return BuiltinParameterSpecs.extractBuiltinArgs(
+            node=node,
+            builtin_class=ExpressionBuiltinCompileBefore3,
+            builtin_spec=BuiltinParameterSpecs.builtin_compile_before_3_spec,
+        )
+    else:
+        return BuiltinParameterSpecs.extractBuiltinArgs(
+            node=node,
+            builtin_class=ExpressionBuiltinCompileSince3,
+            builtin_spec=BuiltinParameterSpecs.builtin_compile_since_3_spec,
         )
 
-    return BuiltinParameterSpecs.extractBuiltinArgs(
-        node=node,
-        builtin_class=wrapExpressionBuiltinCompileCreation,
-        builtin_spec=BuiltinParameterSpecs.builtin_compile_spec,
-    )
 
-
-# TODO: Minimal hotfix workaround for 4.4.3; replace for 4.5 (develop) by moving
-# the outermost iterable evaluation into an enclosing ExpressionOutlineBody in
-# ReformulationContractionExpressions and resolving '.0' via the contraction
-# outline flag and live trace_collection.
-def _isInVariableAssignment(node, variable, stop_at):
-    current = node
-
-    while current is not None and current is not stop_at:
-        if (
-            current.isStatementAssignmentVariable()
-            and current.getVariable() is variable
-        ):
-            return True
-
-        current = current.getParent()
-
-    return False
-
-
-def _getContractionIteratorVariable(node):
-    current = node
-    node_provider = node.getParentVariableProvider()
-
-    # Before Python 3.12, contractions are separate functions whose first
-    # argument is the outermost iterator, so zero-argument "super" uses that
-    # iterator as its object argument. The outermost iterable itself is
-    # evaluated in the enclosing scope before that iterator is assigned.
-    while (
-        node_provider.isExpressionOutlineFunctionBase()
-        and node_provider.getName() in ("listcomp", "setcontraction", "dictcontraction")
+def _getContractionIteratorVariable(node_provider, provider):
+    # Before Python 3.12, list/set/dict comprehensions are separate functions
+    # whose first argument is the outermost iterator '.0'.
+    if (
+        python_version < 0x3C0
+        and node_provider.isExpressionOutlineFunction()
+        and node_provider.hasFlag("contraction")
     ):
-        iter_variable = node_provider.getEntryPoint().getTempVariable(
-            temp_scope=node_provider.getOutlineTempScope(),
-            name=".0",
-        )
+        outer_body = node_provider.getParent()
+        while not outer_body.isExpressionOutlineBody():
+            outer_body = outer_body.getParent()
 
-        if _isInVariableAssignment(current, iter_variable, node_provider):
-            current = node_provider
-            node_provider = node_provider.getParentVariableProvider()
-            continue
+        (object_variable,) = provider.getTempVariables(outer_body)
+        assert (
+            object_variable.getName().endswith("__.0")
+            or "__.0_clone" in object_variable.getName()
+        ), object_variable
+        return object_variable
 
-        return iter_variable
+    # Generator expressions are always separate functions whose first argument
+    # '.0' is the outermost iterator before Python 3.15 and the outermost
+    # iterable since Python 3.15.
+    if (
+        provider.isExpressionGeneratorObjectBody()
+        or provider.isExpressionAsyncgenObjectBody()
+    ) and provider.getFunctionName() == "<genexpr>":
+        object_variable = None
+        for closure_variable in provider.getClosureVariables():
+            if closure_variable.isTempVariable() and (
+                closure_variable.getName().endswith("__.0")
+                or "__.0_clone" in closure_variable.getName()
+            ):
+                assert object_variable is None, (object_variable, closure_variable)
+                object_variable = closure_variable
+
+        assert object_variable is not None, provider
+        return object_variable
 
     return None
 
 
-def super_extractor(node):
+def _prepareZeroArgSuperArguments(node, provider, trace_collection, source_ref):
+    # pylint: disable=too-many-branches,too-many-return-statements
+    node_provider = node.getParentVariableProvider()
+
+    enclosing_provider = node_provider
+    while (
+        enclosing_provider.isExpressionOutlineFunction()
+        and enclosing_provider.hasFlag("contraction")
+    ):
+        enclosing_provider = enclosing_provider.getParentVariableProvider()
+
+    if enclosing_provider.isExpressionClassBodyBase():
+        # Class bodies have no positional arguments; before Python 3.12
+        # a comprehension inside a class body is a nested function whose
+        # '__class__' cell is still empty during class creation.
+        if python_version < 0x3C0 and enclosing_provider is not node_provider:
+            return None, None, "super(): empty __class__ cell"
+
+        return None, None, "super(): no arguments"
+
+    if enclosing_provider.isExpressionOutlineFunction() and enclosing_provider.hasFlag(
+        "type_params"
+    ):
+        # PEP 695 type-parameter scopes are separate 0-argument scopes in CPython.
+        return None, None, "super(): no arguments"
+
+    if provider.isCompiledPythonModule():
+        return None, None, "super(): no arguments"
+
+    object_trace = None
+
+    object_variable = _getContractionIteratorVariable(
+        node_provider=node_provider,
+        provider=provider,
+    )
+
+    if object_variable is not None:
+        object_trace = trace_collection.getVariableCurrentTrace(object_variable)
+        assert not object_trace.mustNotHaveValue(), object_variable
+
+        object_arg = ExpressionTempVariableRef(
+            variable=object_variable,
+            source_ref=source_ref,
+        )
+    else:
+        if (
+            provider.isExpressionGeneratorObjectBody()
+            or provider.isExpressionCoroutineObjectBody()
+            or provider.isExpressionAsyncgenObjectBody()
+        ):
+            parameter_provider = provider.getParentVariableProvider()
+        else:
+            parameter_provider = provider
+
+        if parameter_provider.getParameters().getArgumentCount() == 0:
+            return None, None, "super(): no arguments"
+
+        par1_name = parameter_provider.getParameters().getArgumentNames()[0]
+
+        object_variable = provider.getVariableForReference(variable_name=par1_name)
+
+        object_trace = trace_collection.getVariableCurrentTrace(object_variable)
+
+        if object_trace.mustNotHaveValue():
+            return None, None, "super(): arg[0] deleted"
+
+        if not object_variable.isParameterVariable():
+            return None, None, "super(): __class__ cell not found"
+
+        object_arg = ExpressionVariableRef(
+            variable=object_variable, source_ref=source_ref
+        )
+
+    class_variable = provider.getVariableForReference(variable_name="__class__")
+
+    class_trace = trace_collection.getVariableCurrentTrace(class_variable)
+
+    if class_trace.mustNotHaveValue():
+        return None, None, "super(): empty __class__ cell"
+
+    type_arg_owner = class_variable.getOwner()
+    if type_arg_owner is provider or not (
+        type_arg_owner.isExpressionFunctionBody()
+        or type_arg_owner.isExpressionClassBodyBase()
+    ):
+        return None, None, "super(): __class__ cell not found"
+
+    class_trace.addUsage()
+    if object_trace is not None:
+        object_trace.addUsage()
+
+    return (
+        ExpressionVariableRef(variable=class_variable, source_ref=source_ref),
+        object_arg,
+        None,
+    )
+
+
+def makeShadowedSuperCall(call_node, called_node, trace_collection):
+    provider = call_node.getParentVariableProvider().getEntryPoint()
+
+    type_arg, object_arg, error_message = _prepareZeroArgSuperArguments(
+        node=call_node,
+        provider=provider,
+        trace_collection=trace_collection,
+        source_ref=call_node.getSourceReference(),
+    )
+
+    return ExpressionCallSuper0(
+        called=called_node,
+        type_arg=type_arg,
+        object_arg=object_arg,
+        error_message=error_message,
+        source_ref=call_node.getSourceReference(),
+    )
+
+
+def super_extractor(node, trace_collection):
+    def makeRaiseException(error_message):
+        return makeRaiseExceptionReplacementExpression(
+            expression=node,
+            exception_type="RuntimeError",
+            exception_value=error_message,
+        )
+
     def wrapSuperBuiltin(type_arg, object_arg, source_ref):
-        # pylint: disable=too-many-branches,too-many-return-statements
-
         if type_arg is None and python_version >= 0x300:
-            if provider.isCompiledPythonModule():
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): no arguments",
-                )
-
-            class_variable = provider.getVariableForReference(variable_name="__class__")
-
-            class_trace = provider.trace_collection.getVariableCurrentTrace(
-                class_variable
-            )
-
-            if class_trace.mustNotHaveValue():
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type="RuntimeError",
-                    exception_value="super(): empty __class__ cell",
-                )
-
-            class_trace.addUsage()
-
-            type_arg = ExpressionVariableRef(
-                # Ought to be already closure taken due to "super" flag in
-                # tree building.
-                variable=class_variable,
+            type_arg, object_arg, error_message = _prepareZeroArgSuperArguments(
+                node=node,
+                provider=provider,
+                trace_collection=trace_collection,
                 source_ref=source_ref,
             )
 
-            # If we already have this as a local variable, then use that
-            # instead.
-            type_arg_owner = class_variable.getOwner()
-            if type_arg_owner is provider or not (
-                type_arg_owner.isExpressionFunctionBody()
-                or type_arg_owner.isExpressionClassBodyBase()
-            ):
-                return makeRaiseExceptionReplacementExpression(
-                    expression=node,
-                    exception_type=(
-                        "SystemError" if python_version < 0x331 else "RuntimeError"
-                    ),
-                    exception_value="super(): __class__ cell not found",
-                )
-
-            if object_arg is None and python_version < 0x3C0:
-                iter_variable = _getContractionIteratorVariable(node)
-
-                if iter_variable is not None:
-                    object_arg = ExpressionTempVariableRef(
-                        variable=iter_variable,
-                        source_ref=source_ref,
-                    )
-
-            if object_arg is None:
-                if (
-                    provider.isExpressionGeneratorObjectBody()
-                    or provider.isExpressionCoroutineObjectBody()
-                    or provider.isExpressionAsyncgenObjectBody()
-                ):
-                    parameter_provider = provider.getParentVariableProvider()
-                else:
-                    parameter_provider = provider
-
-                if parameter_provider.getParameters().getArgumentCount() == 0:
-                    return makeRaiseExceptionReplacementExpression(
-                        expression=node,
-                        exception_type="RuntimeError",
-                        exception_value="super(): no arguments",
-                    )
-                else:
-                    par1_name = parameter_provider.getParameters().getArgumentNames()[0]
-
-                    object_variable = provider.getVariableForReference(
-                        variable_name=par1_name
-                    )
-
-                    object_trace = provider.trace_collection.getVariableCurrentTrace(
-                        object_variable
-                    )
-
-                    if object_trace.mustNotHaveValue():
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type="RuntimeError",
-                            exception_value="super(): arg[0] deleted",
-                        )
-
-                    object_trace.addUsage()
-
-                    object_arg = ExpressionVariableRef(
-                        variable=object_variable, source_ref=source_ref
-                    )
-
-                    if not object_arg.getVariable().isParameterVariable():
-                        return makeRaiseExceptionReplacementExpression(
-                            expression=node,
-                            exception_type=(
-                                "SystemError"
-                                if python_version < 0x300
-                                else "RuntimeError"
-                            ),
-                            exception_value="super(): __class__ cell not found",
-                        )
+            if error_message is not None:
+                return makeRaiseException(error_message)
 
             return ExpressionBuiltinSuper0(
                 type_arg=type_arg,
@@ -1358,7 +1387,7 @@ def super_extractor(node):
     )
 
 
-def hasattr_extractor(node):
+def hasattr_extractor(node, trace_collection):
     # pylint: disable=redefined-builtin
     def makeExpressionBuiltinHasattr(object, name, source_ref):
         return ExpressionBuiltinHasattr(
@@ -1372,7 +1401,7 @@ def hasattr_extractor(node):
     )
 
 
-def getattr_extractor(node):
+def getattr_extractor(node, trace_collection):
     # pylint: disable=redefined-builtin
     def makeExpressionBuiltinGetattr(object, name, default, source_ref):
         return ExpressionBuiltinGetattr(
@@ -1386,7 +1415,7 @@ def getattr_extractor(node):
     )
 
 
-def setattr_extractor(node):
+def setattr_extractor(node, trace_collection):
     # pylint: disable=redefined-builtin
     def makeExpressionBuiltinSetattr(object, name, value, source_ref):
         return ExpressionBuiltinSetattr(
@@ -1400,7 +1429,7 @@ def setattr_extractor(node):
     )
 
 
-def delattr_extractor(node):
+def delattr_extractor(node, trace_collection):
     # pylint: disable=redefined-builtin
     def makeExpressionBuiltinDelattr(object, name, source_ref):
         return ExpressionBuiltinDelattr(
@@ -1414,7 +1443,7 @@ def delattr_extractor(node):
     )
 
 
-def isinstance_extractor(node):
+def isinstance_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinIsinstance,
@@ -1422,7 +1451,7 @@ def isinstance_extractor(node):
     )
 
 
-def issubclass_extractor(node):
+def issubclass_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinIssubclass,
@@ -1430,7 +1459,7 @@ def issubclass_extractor(node):
     )
 
 
-def bytearray_extractor(node):
+def bytearray_extractor(node, trace_collection):
     def makeBytearray0(source_ref):
         return makeConstantRefNode(constant=bytearray(), source_ref=source_ref)
 
@@ -1450,7 +1479,7 @@ def bytearray_extractor(node):
     )
 
 
-def slice_extractor(node):
+def slice_extractor(node, trace_collection):
     def wrapSlice(start, stop, step, source_ref):
         if start is not None and stop is None:
             # Default rules are strange. If one argument is given, it's the
@@ -1469,7 +1498,7 @@ def slice_extractor(node):
     )
 
 
-def hash_extractor(node):
+def hash_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinHash,
@@ -1477,7 +1506,7 @@ def hash_extractor(node):
     )
 
 
-def input_extractor(node):
+def input_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionBuiltinInput,
@@ -1485,7 +1514,7 @@ def input_extractor(node):
     )
 
 
-def format_extractor(node):
+def format_extractor(node, trace_collection):
     def makeFormat0(source_ref):
         # pylint: disable=unused-argument
 
@@ -1502,7 +1531,7 @@ def format_extractor(node):
     )
 
 
-def staticmethod_extractor(node):
+def staticmethod_extractor(node, trace_collection):
     def makeStaticmethod0(source_ref):
         # pylint: disable=unused-argument
 
@@ -1519,7 +1548,7 @@ def staticmethod_extractor(node):
     )
 
 
-def classmethod_extractor(node):
+def classmethod_extractor(node, trace_collection):
     def makeStaticmethod0(source_ref):
         # pylint: disable=unused-argument
 
@@ -1536,7 +1565,7 @@ def classmethod_extractor(node):
     )
 
 
-def divmod_extractor(node):
+def divmod_extractor(node, trace_collection):
     return BuiltinParameterSpecs.extractBuiltinArgs(
         node=node,
         builtin_class=ExpressionOperationBinaryDivmod,
@@ -1678,7 +1707,7 @@ def computeBuiltinCall(builtin_name, call_node, trace_collection):
             )
             return call_node, None, None
 
-        new_node = _dispatch_dict[builtin_name](call_node)
+        new_node = extractor_function(call_node, trace_collection)
 
         assert new_node is not call_node, builtin_name
         assert new_node is not None, builtin_name

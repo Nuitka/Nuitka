@@ -53,6 +53,12 @@
       change_function:
         'test': "'(lambda: None)'"
 
+- module-name: 'sgmllib' # checksum: 820d21fd
+  anti-bloat:
+    - description: 'remove module ability to run as a binary'
+      change_function:
+        'test': "'(lambda: None)'"
+
 - module-name: 'StringIO' # checksum: 820d21fd
   anti-bloat:
     - description: 'remove module ability to run as a binary'

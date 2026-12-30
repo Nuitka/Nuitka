@@ -12,9 +12,11 @@ from nuitka.HardImportRegistry import isHardModule, isHardModuleDynamic
 from nuitka.ModuleRegistry import getModuleByName
 from nuitka.nodes.LocalsScopes import GlobalsDictHandle
 from nuitka.PythonVersions import python_version
+from nuitka.Tracing import code_generation_logger
 from nuitka.utils.ModuleNames import ModuleName
 
 from .CodeHelpers import (
+    decideConversionCheckNeeded,
     generateChildExpressionsCode,
     generateExpressionCode,
     withObjectCodeTemporaryAssignment,
@@ -23,6 +25,12 @@ from .ErrorCodes import getErrorExitBoolCode, getErrorExitCode
 from .LineNumberCodes import emitLineNumberUpdateCode
 from .LoaderCodes import getModuleEntryCodeName
 from .ModuleCodes import getModuleAccessCode
+from .PythonAPICodes import (
+    CArg,
+    generateCAPIErrorCode,
+    generateCAPIObjectCode0,
+    getCAPIErrorCode,
+)
 
 
 def generateBuiltinImportCode(to_name, expression, emit, context):
@@ -46,7 +54,7 @@ def generateBuiltinImportCode(to_name, expression, emit, context):
             locals_name=locals_name,
             import_list_name=import_list_name,
             level_name=level_name,
-            needs_check=expression.mayRaiseException(BaseException),
+            needs_check=expression.mayRaiseExceptionOperation(),
             emit=emit,
             context=context,
         )
@@ -204,19 +212,15 @@ def _emitParentModuleBindings(module, emit, context):
         )
         context.addCleanupTempName(child_value_name)
 
-        res_name = context.getBoolResName()
-
-        emit(
-            "%s = SET_ATTRIBUTE(tstate, %s, %s, %s);"
-            % (
-                res_name,
+        getCAPIErrorCode(
+            capi="SET_ATTRIBUTE",
+            arg_names=(
+                "tstate",
                 parent_value_name,
                 context.getConstantCode(child_name.getBasename().asString()),
                 child_value_name,
-            )
-        )
-        getErrorExitBoolCode(
-            condition="%s == false" % res_name,
+            ),
+            may_raise=True,
             release_names=(parent_value_name, child_value_name),
             emit=emit,
             context=context,
@@ -228,6 +232,14 @@ def _emitFromlistModuleImports(expression, module_value_name, emit, context):
     # submodules before the values are looked up on the imported module.
     for fromlist_module_name in expression.getFromlistModuleNames():
         fromlist_module = _getIncludedModule(module_name=fromlist_module_name)
+        needs_parent_binding = fromlist_module is not None and isHardModuleDynamic(
+            fromlist_module_name
+        )
+
+        if needs_parent_binding:
+            binding_needed_name = context.allocateTempName(
+                "fromlist_binding_needed", type_name="bool", unique=True
+            )
 
         if fromlist_module is not None:
             submodule_import_call = _getIncludedModuleImportCall(
@@ -240,7 +252,7 @@ def _emitFromlistModuleImports(expression, module_value_name, emit, context):
                 emit(
                     """\
 %(res_name)s = HAS_ATTR_BOOL(tstate, %(module_value_name)s, %(attribute_name)s);
-
+%(binding_needed_code)s
 if (%(res_name)s == false) {
     PyObject *fromlist_module = %(submodule_import_call)s;
 
@@ -254,6 +266,11 @@ if (%(res_name)s == false) {
 """
                     % {
                         "res_name": res_name,
+                        "binding_needed_code": (
+                            "%s = %s == 0;" % (binding_needed_name, res_name)
+                            if needs_parent_binding
+                            else ""
+                        ),
                         "module_value_name": module_value_name,
                         "attribute_name": context.getConstantCode(
                             fromlist_module_name.getBasename().asString()
@@ -269,7 +286,7 @@ if (%(res_name)s == false) {
                 emit(
                     """\
 %(res_name)s = HAS_ATTR_BOOL2(tstate, %(module_value_name)s, %(attribute_name)s);
-
+%(binding_needed_code)s
 if (%(res_name)s == 0) {
     PyObject *fromlist_module = %(submodule_import_call)s;
 
@@ -283,6 +300,11 @@ if (%(res_name)s == 0) {
 """
                     % {
                         "res_name": res_name,
+                        "binding_needed_code": (
+                            "%s = %s == 0;" % (binding_needed_name, res_name)
+                            if needs_parent_binding
+                            else ""
+                        ),
                         "module_value_name": module_value_name,
                         "attribute_name": context.getConstantCode(
                             fromlist_module_name.getBasename().asString()
@@ -311,12 +333,42 @@ if (%(res_name)s == 0) {
 
         getErrorExitBoolCode(condition=error_condition, emit=emit, context=context)
 
-        if fromlist_module is not None:
+        if needs_parent_binding:
+            # CPython only imports the child when the package has no such
+            # attribute. Do not replace an already existing attribute.
+            emit("if (%s) {" % binding_needed_name)
             _emitParentModuleBindings(fromlist_module, emit=emit, context=context)
+            emit("}")
+
+
+def generateImportModuleFixedLazyCode(to_name, expression, emit, context):
+    owner = context.getEntryPoint()
+
+    while owner.isExpressionClassBodyBase():
+        owner = owner.getParentVariableProvider().getEntryPoint()
+
+    if owner.isCompiledPythonModule():
+        return code_generation_logger.sysexit(
+            """\
+Error, lazy-imports configuration for '%s' in module '%s' does not work for \
+module-level usage at %s."""
+            % (
+                expression.getModuleName(),
+                owner.getFullName(),
+                expression.getSourceReference().getAsString(),
+            )
+        )
+
+    return generateImportModuleFixedCode(
+        to_name=to_name,
+        expression=expression,
+        emit=emit,
+        context=context,
+    )
 
 
 def generateImportModuleFixedCode(to_name, expression, emit, context):
-    needs_check = expression.mayRaiseException(BaseException)
+    needs_check = expression.mayRaiseExceptionOperation()
 
     if needs_check:
         emitLineNumberUpdateCode(expression, emit, context)
@@ -425,7 +477,7 @@ def generateImportModuleHardCode(to_name, expression, emit, context):
     imported_module_name = expression.getModuleName()
     module_value_name = expression.getValueName()
 
-    needs_check = expression.mayRaiseException(BaseException)
+    needs_check = expression.mayRaiseExceptionOperation()
 
     if needs_check:
         emitLineNumberUpdateCode(expression, emit, context)
@@ -543,13 +595,16 @@ def generateImportModuleHardCode(to_name, expression, emit, context):
 
 
 def generateConstantSysVersionInfoCode(to_name, expression, emit, context):
-    with withObjectCodeTemporaryAssignment(
-        to_name, "imported_value", expression, emit, context
-    ) as value_name:
-        emit("""%s = Nuitka_SysGetObject("%s");""" % (value_name, "version_info"))
-
-    getErrorExitCode(
-        check_name=value_name, needs_check=False, emit=emit, context=context
+    generateCAPIObjectCode0(
+        to_name=to_name,
+        capi="Nuitka_SysGetObject",
+        tstate=False,
+        arg_desc=(CArg('"version_info"'),),
+        may_raise=expression.mayRaiseExceptionOperation(),
+        conversion_check=decideConversionCheckNeeded(to_name, expression),
+        source_ref=expression.getCompatibleSourceReference(),
+        emit=emit,
+        context=context,
     )
 
 
@@ -671,14 +726,14 @@ def generateImportModuleNameHardCode(to_name, expression, emit, context):
             to_name=value_name,
             module_name=expression.getModuleName(),
             import_name=expression.getImportName(),
-            needs_check=expression.mayRaiseException(BaseException),
+            needs_check=expression.mayRaiseExceptionOperation(),
             emit=emit,
             context=context,
         )
 
 
 def generateImportlibImportCallCode(to_name, expression, emit, context):
-    needs_check = expression.mayRaiseException(BaseException)
+    needs_check = expression.mayRaiseExceptionOperation()
 
     with withObjectCodeTemporaryAssignment(
         to_name, "imported_module", expression, emit, context
@@ -763,43 +818,25 @@ PyObject *args[2] = { %(import_name)s, %(package_name)s };
 
 
 def generateImportStarCode(statement, emit, context):
-    module_name = context.allocateTempName("star_imported")
+    target_scope = statement.getTargetDictScope()
 
-    generateExpressionCode(
-        to_name=module_name,
-        expression=statement.subnode_module,
+    if type(target_scope) is GlobalsDictHandle:
+        target_args = (CArg(getModuleAccessCode(context=context)), CArg("true"))
+    else:
+        target_args = (
+            CArg(context.addLocalsDictName(target_scope.getCodeName())),
+            CArg("false"),
+        )
+
+    generateCAPIErrorCode(
+        capi="IMPORT_MODULE_STAR",
+        tstate=True,
+        arg_desc=target_args + (("star_imported", statement.subnode_module),),
+        may_raise=statement.mayRaiseExceptionOperation(),
+        source_ref=statement.getSourceReference(),
         emit=emit,
         context=context,
     )
-
-    with context.withCurrentSourceCodeReference(statement.getSourceReference()):
-        res_name = context.getBoolResName()
-
-        target_scope = statement.getTargetDictScope()
-
-        if type(target_scope) is GlobalsDictHandle:
-            emit(
-                "%s = IMPORT_MODULE_STAR(tstate, %s, true, %s);"
-                % (res_name, getModuleAccessCode(context=context), module_name)
-            )
-        else:
-            locals_declaration = context.addLocalsDictName(target_scope.getCodeName())
-
-            emit(
-                "%(res_name)s = IMPORT_MODULE_STAR(tstate, %(locals_dict)s, false, %(module_name)s);"
-                % {
-                    "res_name": res_name,
-                    "locals_dict": locals_declaration,
-                    "module_name": module_name,
-                }
-            )
-
-        getErrorExitBoolCode(
-            condition="%s == false" % res_name,
-            release_name=module_name,
-            emit=emit,
-            context=context,
-        )
 
 
 def generateImportNameCode(to_name, expression, emit, context):
@@ -815,47 +852,19 @@ def generateImportNameCode(to_name, expression, emit, context):
     with withObjectCodeTemporaryAssignment(
         to_name, "imported_value", expression, emit, context
     ) as value_name:
-        if python_version >= 0x350:
-            emit(
-                """\
-if (PyModule_Check(%(from_arg_name)s)) {
-    %(to_name)s = IMPORT_NAME_OR_MODULE(
-        tstate,
-        %(from_arg_name)s,
-        (PyObject *)moduledict_%(module_identifier)s,
-        %(import_name)s,
-        %(import_level)s
-    );
-} else {
-    %(to_name)s = IMPORT_NAME_FROM_MODULE(tstate, %(from_arg_name)s, %(import_name)s);
-}
-"""
-                % {
-                    "to_name": value_name,
-                    "from_arg_name": from_arg_name,
-                    "import_name": context.getConstantCode(
-                        constant=expression.getImportName()
-                    ),
-                    "import_level": context.getConstantCode(
-                        constant=expression.getImportLevel()
-                    ),
-                    "module_identifier": context.getModuleCodeName(),
-                }
+        emit(
+            "%s = IMPORT_NAME_FROM_MODULE(tstate, %s, %s);"
+            % (
+                value_name,
+                from_arg_name,
+                context.getConstantCode(constant=expression.getImportName()),
             )
-        else:
-            emit(
-                "%s = IMPORT_NAME_FROM_MODULE(tstate, %s, %s);"
-                % (
-                    value_name,
-                    from_arg_name,
-                    context.getConstantCode(constant=expression.getImportName()),
-                )
-            )
+        )
 
         getErrorExitCode(
             check_name=value_name,
             release_name=from_arg_name,
-            needs_check=expression.mayRaiseException(BaseException),
+            needs_check=expression.mayRaiseExceptionOperation(),
             emit=emit,
             context=context,
         )

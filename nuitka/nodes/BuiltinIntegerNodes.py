@@ -14,8 +14,9 @@ from nuitka.__past__ import long
 from nuitka.specs import BuiltinParameterSpecs
 
 from .ChildrenHavingMixins import (
-    ChildHavingValueMixin,
-    ChildrenHavingValueOptionalBaseMixin,
+    ChildrenExpressionBuiltinInt1Mixin,
+    ChildrenExpressionBuiltinIntLong2BaseMixin,
+    ChildrenExpressionBuiltinLong1Mixin,
 )
 from .ConstantRefNodes import makeConstantRefNode
 from .ExpressionBases import (
@@ -32,7 +33,7 @@ from .shapes.BuiltinTypeShapes import (
 )
 
 
-class ExpressionBuiltinInt1(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinInt1(ChildrenExpressionBuiltinInt1Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_INT1"
 
     named_children = ("value",)
@@ -42,7 +43,7 @@ class ExpressionBuiltinInt1(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinInt1Mixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -60,13 +61,16 @@ class ExpressionBuiltinInt1(ChildHavingValueMixin, ExpressionBase):
             int_node=self, trace_collection=trace_collection
         )
 
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_value.mayRaiseExceptionInt(BaseException)
+
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseExceptionInt(exception_type)
 
 
 class ExpressionBuiltinIntLong2Base(
     ExpressionSpecBasedComputationMixin,
-    ChildrenHavingValueOptionalBaseMixin,
+    ChildrenExpressionBuiltinIntLong2BaseMixin,
     ExpressionBase,
 ):
     named_children = ("value|optional", "base")
@@ -91,7 +95,7 @@ class ExpressionBuiltinIntLong2Base(
                 constant="0", source_ref=source_ref, user_provided=True
             )
 
-        ChildrenHavingValueOptionalBaseMixin.__init__(
+        ChildrenExpressionBuiltinIntLong2BaseMixin.__init__(
             self,
             value=value,
             base=base,
@@ -131,7 +135,7 @@ class ExpressionBuiltinInt2(
     builtin = int
 
 
-class ExpressionBuiltinLong1(ChildHavingValueMixin, ExpressionBase):
+class ExpressionBuiltinLong1(ChildrenExpressionBuiltinLong1Mixin, ExpressionBase):
     kind = "EXPRESSION_BUILTIN_LONG1"
 
     named_children = ("value",)
@@ -141,7 +145,7 @@ class ExpressionBuiltinLong1(ChildHavingValueMixin, ExpressionBase):
         return True
 
     def __init__(self, value, source_ref):
-        ChildHavingValueMixin.__init__(self, value=value)
+        ChildrenExpressionBuiltinLong1Mixin.__init__(self, value=value)
 
         ExpressionBase.__init__(self, source_ref)
 
@@ -158,6 +162,9 @@ class ExpressionBuiltinLong1(ChildHavingValueMixin, ExpressionBase):
         return self.subnode_value.computeExpressionLong(
             long_node=self, trace_collection=trace_collection
         )
+
+    def mayRaiseExceptionOperation(self):
+        return self.subnode_value.mayRaiseExceptionLong(BaseException)
 
     def mayRaiseException(self, exception_type):
         return self.subnode_value.mayRaiseExceptionLong(exception_type)

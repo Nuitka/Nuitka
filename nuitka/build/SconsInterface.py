@@ -18,9 +18,9 @@ from nuitka.options.Experimental import (
 )
 from nuitka.options.Options import (
     assumeYesForDownloads,
+    getCfProtectionMode,
     getDebugModeIndications,
     getDevelModeIndications,
-    getFcfProtectionMode,
     getFileVersion,
     getJobLimit,
     getLtoMode,
@@ -47,6 +47,7 @@ from nuitka.options.Options import (
     isStandaloneMode,
     isUnstripped,
     isZig,
+    shallAllowDownloadChecksumMismatch,
     shallCompileWithoutBuildDirectory,
     shallCreateAppBundle,
     shallCreateDiffableCompilationReport,
@@ -75,7 +76,7 @@ from nuitka.PythonPrefixes import (
 )
 from nuitka.PythonVersions import (
     getSconsSupportingVersions,
-    isPythonWithGil,
+    isFreeThreadedPython,
     isRunningInInterpreter,
     python_version,
     python_version_full_str,
@@ -86,7 +87,7 @@ from nuitka.targets.Targets import (
     getTargetSpecification,
     isRPathUsingTarget,
     isWasiTarget,
-    isWin32OrPosixWindowsTarget,
+    isWin32Target,
 )
 from nuitka.Tracing import flushStandardOutputs, general, isQuiet, scons_logger
 from nuitka.utils.AppDirs import (
@@ -101,6 +102,7 @@ from nuitka.utils.Download import (
 )
 from nuitka.utils.Execution import (
     getExecutablePath,
+    getNullOutput,
     withEnvironmentVarsOverridden,
 )
 from nuitka.utils.FileOperations import (
@@ -111,6 +113,7 @@ from nuitka.utils.FileOperations import (
     encodeToFilesystemEncoding,
     getDirectoryRealPath,
     getExternalUsePath,
+    getFilenameNextTo,
     getNormalizedPath,
     getNormalizedPathJoin,
     getWindowsShortPathName,
@@ -126,12 +129,7 @@ from nuitka.utils.InstalledPythons import findInstalledPython
 from nuitka.utils.Json import loadJsonFromFilename
 from nuitka.utils.PrivatePipSpace import getZigBinaryPath
 from nuitka.utils.SharedLibraries import detectBinaryMinMacOS
-from nuitka.utils.Utils import (
-    isMacOS,
-    isPosixWindows,
-    isWin32OrPosixWindows,
-    isWin32Windows,
-)
+from nuitka.utils.Utils import isWin32OrPosixWindows, isWin32Windows
 from nuitka.utils.WasiSDK import getWasiSDKPath
 
 from .SconsCaching import checkCachingSuccess
@@ -235,10 +233,9 @@ def _getCompiledSconsBinaryCall():
         return None
 
     executable = sys.modules["__main__"].__compiled__.original_argv0
-    executable_dir = os.path.dirname(executable)
     _binary_name, binary_ext = os.path.splitext(os.path.basename(executable))
 
-    scons_binary = os.path.join(executable_dir, "scons" + binary_ext)
+    scons_binary = getFilenameNextTo(path=executable, filename="scons" + binary_ext)
 
     if os.path.exists(scons_binary):
         return [scons_binary]
@@ -517,7 +514,7 @@ def runScons(
     source_dir,
     source_dir_external,
 ):
-    # pylint: disable=too-many-branches,too-many-statements
+    # pylint: disable=too-many-branches,too-many-locals,too-many-statements
 
     with _setupSconsEnvironment():
         compile_without_build_directory = (
@@ -591,11 +588,14 @@ def runScons(
                 source_dir_cwd = None
 
             try:
-                result = subprocess.call(
-                    scons_command,
-                    shell=False,
-                    cwd=source_dir_cwd,
-                )
+                with getNullOutput() as null_output:
+                    result = subprocess.call(
+                        scons_command,
+                        shell=False,
+                        cwd=source_dir_cwd,
+                        stdout=null_output if sys.__stdout__ is None else None,
+                        stderr=null_output if sys.__stderr__ is None else None,
+                    )
             except KeyboardInterrupt:
                 return scons_logger.sysexit("User interrupted scons build.")
             else:
@@ -665,6 +665,7 @@ def cleanSconsDirectory(source_dir):
         ".cpp",
         ".exp",
         ".h",
+        ".ld",
         ".lib",
         ".manifest",
         ".o",
@@ -678,6 +679,7 @@ def cleanSconsDirectory(source_dir):
         ".pickle",
         ".const",
         ".gcda",
+        ".profdata",
         ".pgd",
         ".pgc",
         ".json",
@@ -741,7 +743,7 @@ def getCommonSconsOptions():
     ):
         scons_options["collect_resources"] = asBoolStr(True)
 
-    scons_options["gil_mode"] = asBoolStr(isPythonWithGil())
+    scons_options["gil_mode"] = asBoolStr(not isFreeThreadedPython())
 
     scons_options["devel_modes"] = ",".join(getDevelModeIndications())
 
@@ -758,6 +760,9 @@ def getCommonSconsOptions():
         DOWNLOAD_MODE_NO if show_version else getDownloadMode(assumeYesForDownloads())
     )
     scons_options["download_mode"] = download_mode
+    scons_options["allow_download_checksum_mismatch"] = asBoolStr(
+        shallAllowDownloadChecksumMismatch()
+    )
 
     if getProgressBar() != "auto":
         scons_options["progress_bar"] = getProgressBar()
@@ -800,7 +805,7 @@ def getCommonSconsOptions():
     if shallDisableCCacheUsage():
         scons_options["disable_ccache"] = asBoolStr(True)
 
-    if isWin32OrPosixWindowsTarget() and getWindowsConsoleMode() != "attach":
+    if isWin32Target() and getWindowsConsoleMode() != "attach":
         scons_options["console_mode"] = getWindowsConsoleMode()
 
     if getLtoMode() != "auto":
@@ -821,9 +826,6 @@ def getCommonSconsOptions():
     if isMSYS2MingwPython():
         scons_options["msys2_mingw_python"] = asBoolStr(True)
 
-    if isPosixWindows():
-        scons_options["msys2_posix_python"] = asBoolStr(True)
-
     if isSelfCompiledPythonUninstalled():
         scons_options["self_compiled_python_uninstalled"] = asBoolStr(True)
 
@@ -839,7 +841,7 @@ def getCommonSconsOptions():
     if link_libraries:
         scons_options["link_libraries"] = ",".join(link_libraries)
 
-    if isMacOS():
+    if getTargetSpecification().getTargetOS() == "Darwin":
         macos_min_version = detectBinaryMinMacOS(sys.executable)
 
         if macos_min_version is None:
@@ -856,8 +858,8 @@ def getCommonSconsOptions():
     if c_target_arch is not None:
         scons_options["c_target_arch"] = c_target_arch
 
-    if getFcfProtectionMode() != "auto":
-        scons_options["cf_protection"] = getFcfProtectionMode()
+    if getCfProtectionMode() != "auto":
+        scons_options["cf_protection"] = getCfProtectionMode()
 
     env_values = OrderedDict()
 
