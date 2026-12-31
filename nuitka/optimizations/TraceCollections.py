@@ -667,6 +667,12 @@ class TraceCollectionBase(object):
         for variable in self.variable_actives:
             variable.removeAllKnowledge(self)
 
+    def _onVariableSetPreviousRelease(self, variable_trace):
+        # The previous value is released after the new value is stored, and
+        # its "__del__" may run code that assigns variables, this one too.
+        if variable_trace.previous.getReleaseEscape().isControlFlowEscape():
+            self.onControlFlowEscape(variable_trace.getAssignNode())
+
     def onVariableSet(self, variable, version, assign_node):
         variable_trace = ValueTraceAssign(
             self.owner,
@@ -676,6 +682,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -708,6 +715,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -720,6 +728,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -735,6 +744,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -747,6 +757,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 

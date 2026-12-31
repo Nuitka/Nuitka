@@ -32,6 +32,7 @@ from .KeyValuePairNodes import (
 from .NodeBases import StatementBase
 from .OutlineNodes import ExpressionOutlineBody
 from .ReturnNodes import makeStatementReturn
+from .shapes.ControlFlowDescriptions import ControlFlowDescriptionFullEscape
 from .StatementBasesGenerated import (
     StatementLocalsDictOperationSetBase,
     StatementSetLocalsBase,
@@ -749,6 +750,10 @@ class StatementLocalsDictOperationSet(StatementLocalsDictOperationSetBase):
 
     def getTypeShape(self):
         return self.locals_scope.getMappingValueShape(self.variable)
+
+    @staticmethod
+    def getReleaseEscape():
+        return ControlFlowDescriptionFullEscape
 
     def onForwardPropagation(self, propagated_scopes):
         if self.locals_scope in propagated_scopes:

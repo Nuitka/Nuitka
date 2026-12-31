@@ -228,6 +228,77 @@ def dictClearKnowledgeAndEscape():
     print("dict.clear finalizer escape:", before, after, bool(d2))
 
 
+release_rebound = None
+release_other = None
+
+
+class ReleaseRebinder(object):
+    def __del__(self):
+        global release_rebound, release_other
+        release_rebound = None
+        release_other = None
+
+
+def assignmentReleaseSameVariable():
+    global release_rebound
+
+    release_rebound = ReleaseRebinder()
+    # Releasing the previous value runs its "__del__", which assigns it again.
+    release_rebound = []
+
+    try:
+        release_rebound.append(1)
+    except AttributeError as e:
+        print("assignment release, same variable:", repr(e))
+
+
+def assignmentReleaseOtherViaLocal():
+    global release_other
+
+    holder = ReleaseRebinder()
+    release_other = []
+    holder = None
+
+    try:
+        release_other.append(1)
+    except AttributeError as e:
+        print("assignment release, other via local:", repr(e), holder)
+
+
+def assignmentReleaseMutatedList():
+    global release_rebound
+
+    release_rebound = []
+    release_rebound.append(ReleaseRebinder())
+    release_rebound = []
+
+    try:
+        release_rebound.append(1)
+    except AttributeError as e:
+        print("assignment release, mutated list:", repr(e))
+
+
+release_exception_seen = []
+
+
+class ReleaseExceptionSniffer(object):
+    def __del__(self):
+        release_exception_seen.append(sys.exc_info()[0])
+
+
+def classBodyReleaseSeesException():
+    class C:
+        holder = ReleaseExceptionSniffer()
+
+        try:
+            1 / 0
+        except ZeroDivisionError:
+            # Releasing the previous value runs "__del__" inside the handler.
+            holder = None
+
+    print("class body release sees exception:", release_exception_seen, C.holder)
+
+
 def inAndFloatTypeErrorShapes(flag):
     x = 1 if flag else 2
     try:
@@ -306,6 +377,10 @@ loopCompleteAlternativeComparisons((True, False))
 strOrUnicodeOperations(True, "world")
 strOrUnicodeOperations(False, 42)
 dictClearKnowledgeAndEscape()
+assignmentReleaseSameVariable()
+assignmentReleaseOtherViaLocal()
+assignmentReleaseMutatedList()
+classBodyReleaseSeesException()
 inAndFloatTypeErrorShapes(True)
 inAndFloatTypeErrorShapes(False)
 dictUnhashableOperations(True)
