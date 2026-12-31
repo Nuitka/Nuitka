@@ -26,6 +26,7 @@ from nuitka.Tracing import my_print, tools_logger
 from nuitka.utils.Execution import (
     callProcess,
     check_call,
+    executeProcess,
     withEnvironmentVarOverridden,
 )
 from nuitka.utils.FileOperations import (
@@ -37,6 +38,7 @@ from nuitka.utils.FileOperations import (
     resolveShellPatternToFilenames,
     withDirectoryChange,
 )
+from nuitka.utils.Utils import decoratorRetries
 from nuitka.Version import getNuitkaVersion
 
 
@@ -175,6 +177,29 @@ The pbuilder command failed in attempt %d of %d, retrying in %d seconds."""
 
         time.sleep(retry_delay)
         attempt += 1
+
+
+class _DebianRepositoryUploadError(Exception):
+    """Failure while uploading a Debian repository."""
+
+
+@decoratorRetries(
+    logger=tools_logger,
+    purpose="upload the Debian repository",
+    consequence="the repository could not be uploaded",
+    attempts=10,
+    sleep_time=30,
+    exception_type=_DebianRepositoryUploadError,
+)
+def _uploadDebianRepository(command):
+    """Upload a Debian repository, retrying failed attempts."""
+    result = executeProcess(command, stdout=None)
+
+    if result.exit_code != 0:
+        raise _DebianRepositoryUploadError(
+            "rsync exit code %d: %s"
+            % (result.exit_code, result.stderr.decode("utf8", "backslashreplace"))
+        )
 
 
 def main():
@@ -379,12 +404,17 @@ SignWith: D96ADCA1377F1CEB6B5103F11BFC33752912B99C
 
     # Update the repository on the web site. The deploy account is restricted
     # to rsync, and --mkpath creates the first-build repository directory.
-    assert (
-        os.system(
-            "rsync -avz --delete --mkpath --chmod=D755,F644 dists pool deploy@ssh.nuitka.net:/var/www/deb/%s/%s/"
-            % (category, codename)
+    _uploadDebianRepository(
+        (
+            "rsync",
+            "-avz",
+            "--delete",
+            "--mkpath",
+            "--chmod=D755,F644",
+            "dists",
+            "pool",
+            "deploy@ssh.nuitka.net:/var/www/deb/%s/%s/" % (category, codename),
         )
-        == 0
     )
 
     my_print("Finished.", style="blue")
