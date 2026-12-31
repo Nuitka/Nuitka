@@ -821,8 +821,8 @@ def generateDictOperationUpdate3Code(to_name, expression, emit, context):
             context=context,
         )
 
-    dict_key_name = context.allocateTempName("dictupdate_key")
-    dict_value_name = context.allocateTempName("dictupdate_value")
+    dict_key_name = context.allocateTempName("dictupdate3_key")
+    dict_value_name = context.allocateTempName("dictupdate3_value")
 
     for pair in expression.subnode_pairs:
         generateExpressionCode(
