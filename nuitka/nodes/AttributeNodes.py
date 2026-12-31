@@ -241,9 +241,20 @@ class ExpressionBuiltinSetattr(
                 % attribute_name_type.__name__,
             )
 
+        self._invalidateKnowledge(trace_collection)
+
         return self, None, None
 
+    def _invalidateKnowledge(self, trace_collection):
+        trace_collection.removeKnowledge(self.subnode_expression)
+        trace_collection.removeKnowledge(self.subnode_name)
+        trace_collection.removeKnowledge(self.subnode_value)
+
+        trace_collection.onControlFlowEscape(self)
+
     def computeExpression(self, trace_collection):
+        self._invalidateKnowledge(trace_collection)
+
         trace_collection.onExceptionRaiseExit(BaseException)
 
         return self, None, None
