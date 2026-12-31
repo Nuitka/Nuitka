@@ -291,8 +291,6 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
 #if PYTHON_VERSION >= 0x3c0
         uint32_t current_dk_version = _Nuitka_PyDictKeys_GetVersionForCurrentState(tstate->interp, dk);
 #else
-        // Python 3.11 does not export its version counter, and its inline caches
-        // rely on versions being unique, zero means none was assigned yet.
         uint32_t current_dk_version = dk->dk_version;
 #endif
 
