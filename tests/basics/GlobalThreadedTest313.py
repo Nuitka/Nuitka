@@ -34,17 +34,22 @@ def testReassignedImports():
     start = threading.Barrier(3)
     done = []
     lost = []
+    errors = []
 
     def worker():
         start.wait()
-        for _i in range(ITERATIONS):
-            item = []
-            if appendToReassignedImport(item) and len(item) != 1:
-                lost.append("append")
-            item = {}
-            if setItemOfReassignedImport(item) and len(item) != 1:
-                lost.append("set item")
-        done.append(True)
+        try:
+            for _i in range(ITERATIONS):
+                item = []
+                if appendToReassignedImport(item) and len(item) != 1:
+                    lost.append("append")
+                item = {}
+                if setItemOfReassignedImport(item) and len(item) != 1:
+                    lost.append("set item")
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            done.append(True)
 
     def resetter():
         global os, platform
@@ -65,6 +70,8 @@ def testReassignedImports():
     for thread in threads:
         thread.join()
 
+    if errors:
+        raise errors[0]
     assert not lost, lost[:5]
 
 
