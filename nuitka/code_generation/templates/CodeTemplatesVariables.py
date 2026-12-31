@@ -268,11 +268,11 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
 #if %(caching)s
     PyObject *result;
 
-#if PYTHON_VERSION < 0x3b0
+#if PYTHON_VERSION < 0x3c0
     static uint64_t dict_version = 0;
     static PyObject *cache_value = NULL;
 
-    if (moduledict_%(module_identifier)s->ma_version_tag == dict_version) {
+    if (dict_version != 0 && moduledict_%(module_identifier)s->ma_version_tag == dict_version) {
         CHECK_OBJECT_X(cache_value);
         result = cache_value;
     } else {
@@ -287,12 +287,7 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
 
     PyDictKeysObject *dk = moduledict_%(module_identifier)s->ma_keys;
     if (likely(DK_IS_UNICODE(dk))) {
-
-#if PYTHON_VERSION >= 0x3c0
         uint32_t current_dk_version = _Nuitka_PyDictKeys_GetVersionForCurrentState(tstate->interp, dk);
-#else
-        uint32_t current_dk_version = dk->dk_version;
-#endif
 
         if (current_dk_version == 0 || current_dk_version != dict_keys_version) {
             dict_keys_version = current_dk_version;

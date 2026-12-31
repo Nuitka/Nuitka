@@ -41,6 +41,11 @@ print("Attributes read:", results)
 
 
 def checkModuleVariableChanges(module):
+    try:
+        module.getLateValue()
+    except NameError as e:
+        print("Missing:", e)
+
     module.late_value = "late"
     print("Added:", module.getLateValue())
 
