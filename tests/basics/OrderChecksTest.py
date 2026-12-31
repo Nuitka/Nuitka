@@ -590,6 +590,29 @@ def callOrderCheck():
     check(p(A()))
 
 
+def builtinKeywordOrderCheck():
+    print("Checking built-in keyword arguments not in parameter order:")
+
+    def value(x):
+        print("Evaluating", repr(x))
+        return x
+
+    it = iter([2.0, 1.0])
+    print("complex", complex(imag=next(it), real=next(it)))
+    print("sorted", sorted([3, 1, 2], reverse=value(True), key=value(abs)))
+    print("print:")
+    print(value("a"), end=value("\n"), sep=value(" "))
+
+    if str is not bytes:
+        print(
+            "str.split receiver",
+            "".join([value("x y")]).split(maxsplit=value(1), sep=value(" ")),
+        )
+
+    if value(True):
+        print("complex in branch", complex(imag=value(2), real=value(1)))
+
+
 def boolOrderCheck():
     print("Checking order of or/and arguments:")
 
@@ -741,6 +764,8 @@ separator()
 intOrderCheck()
 separator()
 callOrderCheck()
+separator()
+builtinKeywordOrderCheck()
 separator()
 boolOrderCheck()
 separator()

@@ -3,6 +3,8 @@
 
 """Call nodes for general callable invocations."""
 
+from nuitka.specs.BuiltinParameterSpecs import BuiltinArgumentOrderError
+
 from .ChildrenHavingMixins import (
     ChildrenExpressionCallEmptyMixin,
     ChildrenExpressionCallKeywordsOnlyMixin,
@@ -24,6 +26,25 @@ class ExpressionCallMixin(object):
     def mayRaiseExceptionOperation():
         return True
 
+    def _computeCallWithKeywords(self, trace_collection):
+        called = self.subnode_called
+
+        try:
+            return called.computeExpressionCall(
+                call_node=self,
+                call_args=self.subnode_args,
+                call_kw=self.subnode_kwargs,
+                trace_collection=trace_collection,
+            )
+        except BuiltinArgumentOrderError:
+            return ExpressionBase.computeExpressionCall(
+                called,
+                call_node=self,
+                call_args=self.subnode_args,
+                call_kw=self.subnode_kwargs,
+                trace_collection=trace_collection,
+            )
+
 
 class ExpressionCall(ExpressionCallMixin, ChildrenExpressionCallMixin, ExpressionBase):
     kind = "EXPRESSION_CALL"
@@ -41,14 +62,7 @@ class ExpressionCall(ExpressionCallMixin, ChildrenExpressionCallMixin, Expressio
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpression(self, trace_collection):
-        called = self.subnode_called
-
-        return called.computeExpressionCall(
-            call_node=self,
-            call_args=self.subnode_args,
-            call_kw=self.subnode_kwargs,
-            trace_collection=trace_collection,
-        )
+        return self._computeCallWithKeywords(trace_collection)
 
     def extractSideEffectsPreCall(self):
         args = self.subnode_args
@@ -119,14 +133,7 @@ class ExpressionCallKeywordsOnly(
         ExpressionBase.__init__(self, source_ref)
 
     def computeExpression(self, trace_collection):
-        called = self.subnode_called
-
-        return called.computeExpressionCall(
-            call_node=self,
-            call_args=None,
-            call_kw=self.subnode_kwargs,
-            trace_collection=trace_collection,
-        )
+        return self._computeCallWithKeywords(trace_collection)
 
     def extractSideEffectsPreCall(self):
         kwargs = self.subnode_kwargs

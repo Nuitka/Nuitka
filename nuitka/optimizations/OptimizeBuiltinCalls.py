@@ -1087,6 +1087,7 @@ def eval_extractor(node):
         node=node,
         builtin_class=wrapEvalBuiltin,
         builtin_spec=builtin_eval_spec,
+        preserve_order=True,
     )
 
 
@@ -1161,6 +1162,7 @@ if python_version >= 0x300:
             node=node,
             builtin_class=wrapExpressionBuiltinExecCreation,
             builtin_spec=builtin_exec_spec,
+            preserve_order=True,
         )
 
 

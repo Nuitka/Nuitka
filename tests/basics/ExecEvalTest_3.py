@@ -72,6 +72,24 @@ def exec_implicit():
     return sorted(locals())
 
 
+def eval_exec_keyword_order():
+    def argument(name, result):
+        print("Evaluating", name)
+        return result
+
+    x = 42
+    print(
+        "eval locals",
+        eval("x", locals=argument("locals", None), globals=argument("globals", None)),
+    )
+    exec(
+        "print('exec locals', x)",
+        closure=argument("closure", None),
+        locals=argument("locals", None),
+        globals=argument("globals", None),
+    )
+
+
 def eval_implicit():
     x = 21
 
@@ -105,6 +123,8 @@ print("frame-builtins", frame_builtins())
 print("snapshot", snapshot())
 print("late-assignment", late_assignment())
 print("exec-implicit", exec_implicit())
+if sys.version_info >= (3, 13):
+    eval_exec_keyword_order()
 print("eval-implicit", eval_implicit())
 print("eval-contraction-outer", eval_in_contraction_outer())
 print("vars-snapshot", vars_snapshot())
