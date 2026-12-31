@@ -98,18 +98,6 @@ NUITKA_MAY_BE_UNUSED static uint32_t _Nuitka_PyDictKeys_GetVersionForCurrentStat
     dk->dk_version = result;
     return result;
 }
-#elif PYTHON_VERSION >= 0x3b0
-static uint32_t _Nuitka_next_dict_keys_version = 2;
-
-NUITKA_MAY_BE_UNUSED static uint32_t _Nuitka_PyDictKeys_GetVersionForCurrentState(PyDictKeysObject *dk)
-{
-    if (dk->dk_version != 0) {
-        return dk->dk_version;
-    }
-    uint32_t result = _Nuitka_next_dict_keys_version++;
-    dk->dk_version = result;
-    return result;
-}
 #endif
 #endif
 

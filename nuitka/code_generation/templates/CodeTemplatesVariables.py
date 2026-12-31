@@ -291,10 +291,12 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
 #if PYTHON_VERSION >= 0x3c0
         uint32_t current_dk_version = _Nuitka_PyDictKeys_GetVersionForCurrentState(tstate->interp, dk);
 #else
-        uint32_t current_dk_version = _Nuitka_PyDictKeys_GetVersionForCurrentState(dk);
+        // Python 3.11 does not export its version counter, and its inline caches
+        // rely on versions being unique, zero means none was assigned yet.
+        uint32_t current_dk_version = dk->dk_version;
 #endif
 
-        if (current_dk_version != dict_keys_version) {
+        if (current_dk_version == 0 || current_dk_version != dict_keys_version) {
             dict_keys_version = current_dk_version;
             Py_hash_t hash = Nuitka_Py_unicode_get_hash(%(var_name)s);
             assert(hash != -1);
