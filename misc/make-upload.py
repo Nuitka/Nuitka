@@ -5,6 +5,7 @@
 """Upload the packaging results and/or push branches."""
 
 import os
+import subprocess
 import sys
 
 # Unchanged, running from checkout, use the parent directory, the nuitka
@@ -14,7 +15,31 @@ sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(__file__), ".."
 # isort:start
 
 from nuitka.tools.release.Release import checkAtHome, checkBranchName
-from nuitka.utils.Execution import check_output
+from nuitka.Tracing import tools_logger
+from nuitka.utils.Execution import check_call, check_output
+from nuitka.utils.Utils import decoratorRetries
+
+
+@decoratorRetries(
+    logger=tools_logger,
+    purpose="upload the release files",
+    consequence="the release files could not be uploaded",
+    attempts=10,
+    sleep_time=30,
+    exception_type=subprocess.CalledProcessError,
+)
+def _uploadReleaseFiles():
+    check_call(
+        (
+            "rsync",
+            "-rvlpt",
+            "--exclude=deb_dist",
+            "--chmod=D755,F644",
+            "dist/",
+            "deploy@ssh.nuitka.net:/var/www/releases/",
+        )
+    )
+
 
 checkAtHome()
 
@@ -36,12 +61,7 @@ if branch_name == "factory":
 
     sys.exit(0)
 
-assert (
-    os.system(
-        "rsync -rvlpt --exclude=deb_dist --chmod=D755,F644 dist/ deploy@ssh.nuitka.net:/var/www/releases/"
-    )
-    == 0
-)
+_uploadReleaseFiles()
 
 if branch_name.startswith("release") or branch_name == "main":
     pass
