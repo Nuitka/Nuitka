@@ -65,22 +65,48 @@ def _getGitCommandOutput(command):
 
 
 def getBranchName():
-    """Get the git branch name currently running from."""
-    # Using a fallback for old git, hopefully not necessary as much anymore.
+    """Get the current git branch name, or None for a detached HEAD."""
+    # Older Git versions do not support 'git branch --show-current'.
     try:
-        return _getGitCommandOutput("git branch --show-current")
+        return _getGitCommandOutput("git branch --show-current") or None
     except NuitkaCalledProcessError:
-        return _getGitCommandOutput("git symbolic-ref --short HEAD")
+        try:
+            return _getGitCommandOutput("git symbolic-ref --quiet --short HEAD")
+        except NuitkaCalledProcessError as e:
+            if e.returncode == 1:
+                return None
+
+            raise
+
+
+def _getGitConfigValue(key):
+    try:
+        return _getGitCommandOutput(["git", "config", "--get", key]) or None
+    except NuitkaCalledProcessError as e:
+        if e.returncode == 1:
+            return None
+
+        raise
 
 
 def getBranchRemoteName():
-    """Get the git remote name of the branch currently running from."""
-    return _getGitCommandOutput("git config branch.%s.remote" % getBranchName())
+    """Get the current git branch remote name, or None if absent."""
+    branch_name = getBranchName()
+
+    if branch_name is None:
+        return None
+
+    return _getGitConfigValue("branch.%s.remote" % branch_name)
 
 
 def getBranchRemoteUrl():
-    """Get the git remote url of the branch currently running from."""
-    return _getGitCommandOutput("git config remote.%s.url" % getBranchRemoteName())
+    """Get the current git branch remote URL, or None if absent."""
+    branch_remote_name = getBranchRemoteName()
+
+    if branch_remote_name is None:
+        return None
+
+    return _getGitConfigValue("remote.%s.url" % branch_remote_name)
 
 
 def getBranchRemoteIdentifier():
@@ -91,6 +117,9 @@ def getBranchRemoteIdentifier():
     """
 
     branch_remote_url = getBranchRemoteUrl()
+
+    if branch_remote_url is None:
+        return "unknown"
 
     branch_remote_host = branch_remote_url.split(":", 1)[0].split("@")[-1]
 
@@ -109,6 +138,9 @@ def getBranchRemoteIdentifier():
 
 def checkBranchName():
     branch_name = getBranchName()
+
+    if branch_name is None:
+        return tools_logger.sysexit("Error, release requires a named Git branch.")
 
     nuitka_version = getNuitkaVersion()
 

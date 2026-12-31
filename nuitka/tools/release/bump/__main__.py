@@ -90,9 +90,13 @@ the changelog date only.""",
     old_version = version_line[8:].rstrip()
 
     mode = options.mode
-    branch_name = getBranchName()
 
     if mode is None:
+        branch_name = getBranchName()
+
+        if branch_name is None:
+            return sys.exit("Error, cannot detect mode from a detached HEAD.")
+
         if branch_name.startswith("hotfix/"):
             mode = "hotfix"
         elif branch_name == "main" or branch_name.startswith("release/"):
