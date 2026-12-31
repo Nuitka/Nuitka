@@ -88,13 +88,37 @@ void checkModuleConstants_%(module_identifier)s(PyThreadState *tstate) {
 #endif
 
 #if %(module_variable_accessors_count)d
-#if PYTHON_VERSION >= 0x3c0
+#if PYTHON_VERSION >= 0x360 && PYTHON_VERSION < 0x3c0 && _NUITKA_GIL_PROTECTED
+NUITKA_MAY_BE_UNUSED static bool _Nuitka_ModuleDictHasOnlyExactUnicodeKeys(void)
+{
+#if PYTHON_VERSION < 0x3b0
+    static uint64_t checked_dict_version = 0;
+    static bool checked_only_unicode_keys = false;
+
+    uint64_t current_dict_version = moduledict_%(module_identifier)s->ma_version_tag;
+    if (current_dict_version == 0 || current_dict_version != checked_dict_version) {
+        checked_only_unicode_keys = Nuitka_DictHasOnlyExactUnicodeKeys(moduledict_%(module_identifier)s);
+        checked_dict_version = current_dict_version;
+    }
+
+    return checked_only_unicode_keys;
+#else
+    return DK_IS_UNICODE(moduledict_%(module_identifier)s->ma_keys);
+#endif
+}
+#elif PYTHON_VERSION >= 0x3c0 && _NUITKA_GIL_PROTECTED
 NUITKA_MAY_BE_UNUSED static uint32_t _Nuitka_PyDictKeys_GetVersionForCurrentState(PyInterpreterState *interp, PyDictKeysObject *dk)
 {
     if (dk->dk_version != 0) {
         return dk->dk_version;
     }
-    uint32_t result = Nuitka_PyInterpreterState_GetDictState(interp)->next_keys_version++;
+
+    struct _Py_dict_state *dict_state = Nuitka_PyInterpreterState_GetDictState(interp);
+    if (dict_state->next_keys_version == 0) {
+        return 0;
+    }
+
+    uint32_t result = dict_state->next_keys_version++;
     dk->dk_version = result;
     return result;
 }

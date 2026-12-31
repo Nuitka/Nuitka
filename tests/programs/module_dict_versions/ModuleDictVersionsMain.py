@@ -65,8 +65,32 @@ def checkModuleVariableChanges(module):
     print("After growth:", module.getValue())
 
 
+class ChangingKey(str):
+    matches = True
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        return self.matches and str.__eq__(self, other)
+
+
+def checkGeneralKeyChanges(module):
+    key = ChangingKey("late_value")
+    module.__dict__[key] = "custom key"
+
+    for matches in (True, False, True):
+        key.matches = matches
+
+        try:
+            print("General key:", module.getLateValue())
+        except NameError:
+            print("General key: missing")
+
+    del module.__dict__[key]
+
+
 for module in modules:
     checkModuleVariableChanges(module)
+    checkGeneralKeyChanges(module)
 
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.

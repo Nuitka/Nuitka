@@ -275,15 +275,19 @@ static PyObject *%(accessor_function_name)s(PyThreadState *tstate) {
     if (dict_version != 0 && moduledict_%(module_identifier)s->ma_version_tag == dict_version) {
         CHECK_OBJECT_X(cache_value);
         result = cache_value;
-    } else {
+    } else if (likely(_Nuitka_ModuleDictHasOnlyExactUnicodeKeys())) {
         dict_version = moduledict_%(module_identifier)s->ma_version_tag;
 
         result = GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)%(var_name)s);
         cache_value = result;
+    } else {
+        dict_version = 0;
+        cache_value = NULL;
+        result = GET_STRING_DICT_VALUE(moduledict_%(module_identifier)s, (Nuitka_StringObject *)%(var_name)s);
     }
 #else
-    static uint32_t dict_keys_version = 0xFFFFFFFF;
-    static Py_ssize_t cache_dk_index = 0;
+    static uint32_t dict_keys_version = 0;
+    static Py_ssize_t cache_dk_index = DKIX_EMPTY;
 
     PyDictKeysObject *dk = moduledict_%(module_identifier)s->ma_keys;
     if (likely(DK_IS_UNICODE(dk))) {
