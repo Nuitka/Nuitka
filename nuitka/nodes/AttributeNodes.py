@@ -252,33 +252,6 @@ class ExpressionBuiltinSetattr(
     def mayRaiseExceptionOperation():
         return True
 
-    def computeExpressionDrop(self, statement, trace_collection):
-        if self.subnode_name.isExpressionConstantStrOrUnicodeRef():
-            attribute_name = self.subnode_name.getCompileTimeConstant()
-
-            if str is bytes and self.subnode_name.isExpressionConstantUnicodeRef():
-                try:
-                    attribute_name = attribute_name.encode("ascii")
-                except UnicodeEncodeError:
-                    return statement, None, None
-
-            result = StatementAssignmentAttribute(
-                expression=self.subnode_expression,
-                attribute_name=attribute_name,
-                source=self.subnode_value,
-                source_ref=self.source_ref,
-            )
-
-            del self.parent
-
-            return (
-                result,
-                "new_statements",
-                "Reduced 'setattr' with constant attribute name to attribute assignment.",
-            )
-
-        return statement, None, None
-
 
 class ExpressionBuiltinDelattr(
     ExpressionNoneShapeExactMixin, ExpressionBuiltinDelattrBase

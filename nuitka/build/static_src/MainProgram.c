@@ -746,12 +746,7 @@ void SvcStopPython(void) { PyErr_SetInterrupt(); }
 
 static bool is_multiprocessing_fork = false;
 static bool is_multiprocessing_forkserver = false;
-static int multiprocessing_forkserver_fd1 = -1;
-static int multiprocessing_forkserver_fd2 = -1;
-#if PYTHON_VERSION >= 0x3e0
-static int multiprocessing_forkserver_authkey_fd = -1;
 static int multiprocessing_forkserver_argv_offset = -1;
-#endif
 
 static int multiprocessing_resource_tracker_arg = -1;
 static char const *multiprocessing_tracker_module_name = NULL;
@@ -853,32 +848,13 @@ static void setCommandLineParameters(int argc, wchar_t **argv) {
                 break;
             }
 
-#if PYTHON_VERSION < 0x3e0
-            if (scanFilename(cmd_arg,
-                             FILENAME_EMPTY_STR
-                             "from multiprocessing.forkserver import main; main(%i, %i, ['__main__'],",
-                             &multiprocessing_forkserver_fd1, &multiprocessing_forkserver_fd2)) {
-                is_multiprocessing_forkserver = true;
-                break;
-            }
-#else
-            if (scanFilename(cmd_arg,
-                             FILENAME_EMPTY_STR
-                             "from multiprocessing.forkserver import main; main(%i, %i, ['__main__']",
-                             &multiprocessing_forkserver_fd1, &multiprocessing_forkserver_fd2)) {
-                filename_char_t const *authkey_arg = findFilenameSubstring(cmd_arg, FILENAME_EMPTY_STR "'authkey_r': ");
+#if PYTHON_VERSION >= 0x300 && !defined(_WIN32)
+            int forkserver_fd1;
+            int forkserver_fd2;
 
-                if (authkey_arg != NULL) {
-                    if (scanFilename(authkey_arg, FILENAME_EMPTY_STR "'authkey_r': %i",
-                                     &multiprocessing_forkserver_authkey_fd) != 1) {
-                        multiprocessing_forkserver_authkey_fd = -1;
-                    }
-                }
-
-                // The args after the command are the ones of the parent process,
-                // remove our own "-c" invocation from "sys.argv" later.
+            if (scanFilename(cmd_arg, FILENAME_EMPTY_STR "from multiprocessing.forkserver import main; main(%i, %i,",
+                             &forkserver_fd1, &forkserver_fd2) == 2) {
                 multiprocessing_forkserver_argv_offset = i + 2;
-
                 is_multiprocessing_forkserver = true;
                 break;
             }
@@ -2658,41 +2634,20 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
         PyObject *forkserver_module =
             EXECUTE_MAIN_MODULE(tstate, Nuitka_ForkserverModuleEntry, "multiprocessing.forkserver", true);
 
-        PyObject *main_function = PyObject_GetAttrString(forkserver_module, "main");
-        CHECK_OBJECT(main_function);
+        if (likely(forkserver_module != NULL)) {
+            PyObject *main_function = PyObject_GetAttrString(forkserver_module, "__nuitka_forkserver_main");
+            Py_DECREF(forkserver_module);
 
-#if PYTHON_VERSION >= 0x3e0
-        if (multiprocessing_forkserver_argv_offset != -1) {
-            // Remove the "-c" and its command from "sys.argv", like CPython does
-            // for the forkserver, leaving the arguments of the parent process.
-            PyObject *argv_list = Nuitka_SysGetObject("argv");
-            NUITKA_MAY_BE_UNUSED bool res = LIST_DEL_SLICE(argv_list, 0, multiprocessing_forkserver_argv_offset);
-            assert(res);
+            if (likely(main_function != NULL)) {
+                PyObject *argv_offset = Nuitka_PyInt_FromLong(multiprocessing_forkserver_argv_offset);
+                CHECK_OBJECT(argv_offset);
+
+                PyObject *result = CALL_FUNCTION_WITH_SINGLE_ARG(tstate, main_function, argv_offset);
+                Py_DECREF(argv_offset);
+                Py_DECREF(main_function);
+                Py_XDECREF(result);
+            }
         }
-#endif
-
-        PyObject *main_list = MAKE_LIST_EMPTY(tstate, 1);
-        PyList_SET_ITEM(main_list, 0, Nuitka_String_FromString("__main__"));
-
-        PyObject *args[] = {Nuitka_PyInt_FromLong(multiprocessing_forkserver_fd1),
-                            Nuitka_PyInt_FromLong(multiprocessing_forkserver_fd2), main_list};
-
-#if PYTHON_VERSION < 0x3e0
-        CALL_FUNCTION_WITH_ARGS3(tstate, main_function, args);
-#else
-        if (multiprocessing_forkserver_authkey_fd == -1) {
-            CALL_FUNCTION_WITH_ARGS3(tstate, main_function, args);
-        } else {
-            PyObject *kw_names = MAKE_TUPLE_EMPTY(tstate, 1);
-            PyTuple_SET_ITEM(kw_names, 0, Nuitka_String_FromString("authkey_r"));
-
-            PyObject *kw_values[] = {Nuitka_PyInt_FromLong(multiprocessing_forkserver_authkey_fd)};
-
-            PyObject *result = CALL_FUNCTION_WITH_ARGS3_KW_SPLIT(tstate, main_function, args, kw_values, kw_names);
-            Py_DECREF(kw_names);
-            Py_XDECREF(result);
-        }
-#endif
 
         int exit_code = HANDLE_PROGRAM_EXIT(tstate);
 

@@ -323,6 +323,27 @@ for mode in ("single", "before", "after"):
         mapping.events,
     )
 
+
+def dictUnpackingAndUpdate(value, unpack):
+    result = {"r": 1}
+    if unpack:
+        return {**result, "t": value}
+    result.update(k=1)
+    return result
+
+
+def dictUpdateAndUnpacking(value, unpack):
+    result = {"r": 1}
+    result.update(k=1)
+    if unpack:
+        return {**result, "t": value}
+    return result
+
+
+for operation in (dictUnpackingAndUpdate, dictUpdateAndUnpacking):
+    for unpack in (False, True):
+        print("Dict unpacking and update", sorted(operation(42, unpack).items()))
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #
