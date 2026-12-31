@@ -171,6 +171,8 @@ extern Py_ssize_t Nuitka_Py_unicodekeys_lookup_unicode(PyDictKeysObject *dk, PyO
 
 extern Py_ssize_t Nuitka_PyDictLookup(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr);
 extern Py_ssize_t Nuitka_PyDictLookupStr(PyDictObject *mp, PyObject *key, Py_hash_t hash, PyObject ***value_addr);
+#elif PYTHON_VERSION >= 0x360
+extern bool Nuitka_DictHasOnlyExactUnicodeKeys(PyDictObject *dict);
 #endif
 
 static inline Py_hash_t Nuitka_Py_unicode_get_hash(PyObject *o) {

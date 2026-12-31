@@ -21,6 +21,7 @@ from nuitka.plugins.Hooks import getContainerNamesAvailable
 from nuitka.tools.release.Release import (
     getBranchName,
     getBranchRemoteIdentifier,
+    getBranchRemoteUrl,
 )
 from nuitka.Tracing import containers_logger, isTerminalStream
 from nuitka.utils.Download import getCachedDownloadedMinGW64, getDownloadMode
@@ -746,9 +747,19 @@ def runContainer(
         plugin_container_files=plugin_container_files,
     )
 
-    getBranchRemoteIdentifier()
+    branch_name = getBranchName()
 
-    branch_tag = getBranchRemoteIdentifier() + "-" + getBranchName()
+    if branch_name is None:
+        return containers_logger.sysexit(
+            "Error, container use requires a named Git branch."
+        )
+
+    if getBranchRemoteUrl() is None:
+        return containers_logger.sysexit(
+            "Error, container use requires a Git branch with a remote URL."
+        )
+
+    branch_tag = getBranchRemoteIdentifier() + "-" + branch_name
 
     build_python_version = (
         None if isPyPAContainer(container_name) else container_python_version
