@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 from nuitka.Constants import isMutable
 from nuitka.containers.OrderedDicts import OrderedDict
+from nuitka.Errors import NuitkaCodeDeficit
 from nuitka.PythonVersions import python_version
 from nuitka.Serialization import ConstantAccessor
 from nuitka.States import states
@@ -22,6 +23,12 @@ from .SpecialConstantData import BlobData
 from .VariableDeclarations import VariableDeclaration, VariableStorage
 
 # pylint: disable=no-self-use
+
+
+def _raiseTempNameCollision(base_name):
+    raise NuitkaCodeDeficit(
+        "Temporary name '%s' requested as unique and numbered." % base_name
+    )
 
 
 class TempMixin(object):
@@ -64,9 +71,18 @@ class TempMixin(object):
 
     def allocateTempNumber(self, base_name):
         number = self.tmp_names.get(base_name, 0)
+        if number is None:
+            return _raiseTempNameCollision(base_name)
+
         number += 1
         self.tmp_names[base_name] = number
         return number
+
+    def _allocateUniqueTempName(self, base_name):
+        if self.tmp_names.get(base_name) is not None:
+            return _raiseTempNameCollision(base_name)
+
+        self.tmp_names[base_name] = None
 
     def skipTempName(self, base_name):
         self.allocateTempNumber(base_name)
@@ -76,7 +92,7 @@ class TempMixin(object):
         # assert not base_name.startswith("tmp_"), base_name
 
         if unique:
-            self.tmp_names[base_name] = None
+            self._allocateUniqueTempName(base_name)
             number = None
         else:
             number = self.allocateTempNumber(base_name)
@@ -123,11 +139,7 @@ class TempMixin(object):
         return base_name in self.tmp_names
 
     def getUniqueCodeName(self, base_name):
-        number = self.tmp_names.get(base_name, 0)
-        number += 1
-        self.tmp_names[base_name] = number
-
-        return "%s_%d" % (base_name, number)
+        return "%s_%d" % (base_name, self.allocateTempNumber(base_name))
 
     def getIntResName(self):
         return self.allocateTempName("res", "int", unique=True)
