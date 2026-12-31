@@ -2924,33 +2924,51 @@ typedef PyDictEntry *(*nuitka_dict_lookup_func)(PyDictObject *mp, PyObject *key,
 // non-string keys. There is no exported way to get it, so a tiny template
 // dictionary is used once. This gives compatibility with CPython internals
 // that compare "dk_lookup" against their own "lookdict".
-static void *Nuitka_GetGenericDictLookup(void) {
-    static void *generic_lookup = NULL;
+static void *_generic_dict_lookup = NULL;
 
-    if (generic_lookup == NULL) {
-        PyObject *template_dict = PyDict_New();
+static void *Nuitka_GetGenericDictLookup(void) {
+
+    if (unlikely(_generic_dict_lookup == NULL)) {
+        PyObject *template_dict = MAKE_DICT_EMPTY(PyThreadState_GET());
         assert(template_dict != NULL);
 
-        PyObject *key = PyLong_FromLong(0);
-        assert(key != NULL);
-
-        NUITKA_MAY_BE_UNUSED int res = PyObject_SetItem(template_dict, key, Py_None);
+        // Use the CPython API here, as our own dictionary insertion requires this lookup function pointer.
+        NUITKA_MAY_BE_UNUSED int res = PyDict_SetItem(template_dict, Py_None, Py_None);
         assert(res == 0);
 
 #if PYTHON_VERSION < 0x300
-        generic_lookup = (void *)((PyDictObject *)template_dict)->ma_lookup;
+        _generic_dict_lookup = (void *)((PyDictObject *)template_dict)->ma_lookup;
 #else
-        generic_lookup = (void *)((PyDictObject *)template_dict)->ma_keys->dk_lookup;
+        _generic_dict_lookup = (void *)((PyDictObject *)template_dict)->ma_keys->dk_lookup;
 #endif
 
-        Py_DECREF(key);
         Py_DECREF(template_dict);
 
-        assert(generic_lookup != NULL);
+        assert(_generic_dict_lookup != NULL);
     }
 
-    return generic_lookup;
+    return _generic_dict_lookup;
 }
+
+#if PYTHON_VERSION >= 0x360
+bool Nuitka_DictHasOnlyExactUnicodeKeys(PyDictObject *dict) {
+    PyDictKeysObject *keys = dict->ma_keys;
+
+    if (_generic_dict_lookup != NULL && keys->dk_lookup != (dict_lookup_func)_generic_dict_lookup) {
+        return true;
+    }
+
+    PyDictKeyEntry *entries = DK_ENTRIES(keys);
+    for (Py_ssize_t i = 0; i < keys->dk_nentries; i++) {
+        PyObject *key = entries[i].me_key;
+        if (key != NULL && !PyUnicode_CheckExact(key)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+#endif
 #endif
 
 #if PYTHON_VERSION < 0x360
