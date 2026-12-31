@@ -100,7 +100,9 @@ DLL calls, debug-only checks under `_NUITKA_DEBUG`).
   `CArg`, `ConstantArg`, `TupleArg`, `OptionalArg`, AST node classes, or built-in scalar/container
   types where subclasses are not expected), prefer exact `type(x) is Cls` / `type(x) in (...)`
   checks over `isinstance(...)`.
-- **Versioned nodes over argument slicing:** When a Python version adds or removes a trailing node
-  child (for example Python 2 vs 3 `compile` `optimize`, or Python 3.12 vs 3.13+ type parameter
-  `default_value`), split the node into version-specific classes (`*Before*` / `*Since*`) with exact
-  `named_children` rather than slicing `arg_desc` in code generation.
+- **Versioned nodes over distributed version checks:** Keep each node's semantics consistent. When
+  Python versions differ materially, use version-specific node implementations instead of spreading
+  version-dependent branches through optimization and code generation. When a Python version adds or
+  removes a trailing node child (for example Python 2 vs 3 `compile` `optimize`, or Python 3.12 vs
+  3.13+ type parameter `default_value`), split the node into version-specific classes (`*Before*` /
+  `*Since*`) with exact `named_children` rather than slicing `arg_desc` in code generation.

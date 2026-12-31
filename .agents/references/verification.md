@@ -142,9 +142,10 @@ for a typo. An existing independent review of the same work satisfies this step.
 
 Use the configured reviewer or an available read-only subagent. Give it the user goal, exact scope
 including relevant staged and untracked changes, and test evidence. Ask for correctness, regressions
-and missing tests with file and line evidence. Include the diagnostic question below when
-applicable. Wait for the result, assess findings and verify any corrections within scope. If
-delegation is unavailable or disallowed, review the work yourself and disclose the limitation.
+and missing tests with file and line evidence. Explicitly ask for violations of all applicable
+project rules; passing tests do not replace checking those rules. Include the diagnostic question
+below when applicable. Wait for the result, assess findings and verify any corrections within scope.
+If delegation is unavailable or disallowed, review the work yourself and disclose the limitation.
 
 ### Diagnostic feedback
 

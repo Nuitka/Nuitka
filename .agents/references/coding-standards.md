@@ -8,6 +8,9 @@
   - **Functions/Methods:** `camelCase` (starting lower) (e.g., `doSomething`,
     `getSequenceCreationCode`).
   - **Variables/Arguments:** `snake_case` (e.g., `some_parameter`, `local_var`).
+  - **Semantic names:** Name values by their role rather than by a particular external tool's
+    terminology. Distinguish filenames from directory paths; use clear parameter roles and keyword
+    arguments for ambiguous calls.
   - **Windows API / `ctypes` bindings:** Keep the native API function name unchanged, dropping any
     `A`/`W` suffix (e.g., `GetModuleHandle = kernel32.GetModuleHandleA`,
     `SetErrorMode = kernel32.SetErrorMode`, `_set_abort_behavior = getattr(crt_dll, ...)`).
@@ -54,6 +57,9 @@
     across lines or using backslashes between string fragments. Use triple-quoted strings
     (`"""..."""`) for long strings, using `\` escapes inside them if lines become too long.
 
+  - **Messages:** Keep logical message text unwrapped. Let the output layer adapt wrapping to the
+    terminal width rather than inserting fixed-width line breaks into messages.
+
   - **List Comprehensions:** PREFERRED over `map`, `filter`, `apply`.
 
   - **Regular Expressions:** Do not use `re.VERBOSE` (or `(?x)`); comments do not belong inside
@@ -72,7 +78,11 @@
     This ensures clarity and prevents hidden behavior.
 
   - **Return `sysexit(...)` calls:** Outside `__init__` and generator functions, always write
-    `return logger.sysexit(...)` / `return self.sysexit(...)` so control flow is explicit.
+    `return logger.sysexit(...)`, `return self.sysexit(...)` or `return sys.exit(...)` so control
+    flow is explicit.
+
+  - **Exception handling:** Prefer `try/except/else` when the success path should execute only after
+    the protected operation succeeds; keep the exception scope narrow.
 
   - **Absent optional values & conditions:** Prefer `None` over empty sentinels (`0`, `b""`) for
     absent optional values in Python. Merge nested `if` statements into a single condition when
