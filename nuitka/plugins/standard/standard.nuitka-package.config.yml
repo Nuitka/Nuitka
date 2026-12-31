@@ -5408,11 +5408,11 @@
       change_function:
         'setBreak': "'(lambda self: None)'"
 
-- module-name: 'platform_utils.paths' # checksum: e9e64aec
+- module-name: 'platform_utils.paths' # checksum: 4034055f
   anti-bloat:
-    - description: 'workaround embedded data files bug'
+    - description: 'locate bundled data files in runtime directory'
       change_function:
-        'embedded_data_path': "'(lambda: app_path())'"
+        'embedded_data_path': "'(lambda: globals().get(\"__uncompiled__\", globals().get(\"__compiled__\")).python_runtime_dir)'"
 
 - module-name: 'playwright' # checksum: 3c59447d
   data-files:
