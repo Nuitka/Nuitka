@@ -11604,6 +11604,11 @@
       replacements_re:
         'def descriptor_bind\(descriptor, obj, type_\):\n    binder = Descriptor\(descriptor\)\.detect_binder\(obj, type_\)': 'def descriptor_bind(descriptor, obj, type_):\n    if isinstance(descriptor, types.FunctionType):\n        return obj, obj\n    binder = Descriptor(descriptor).detect_binder(obj, type_)'
 
+- module-name: 'wordninja' # checksum: 2f9deef8
+  data-files:
+    - patterns:
+        - 'wordninja/wordninja_words.txt.gz'
+
 - module-name: 'wordninja_enhanced' # checksum: ae5ca038
   data-files:
     - dirs:
