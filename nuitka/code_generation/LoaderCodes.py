@@ -328,6 +328,10 @@ def getMetaPathLoaderBodyCode(bytecode_accessor):
             ModuleName.makeModuleNameInPackage("resource_tracker", "multiprocessing"),
         ),
         (
+            "Nuitka_MultiprocessResourceTrackerModuleEntry",
+            ModuleName.makeModuleNameInPackage("resource_tracker", "multiprocess"),
+        ),
+        (
             "Nuitka_SemaphoreTrackerModuleEntry",
             ModuleName.makeModuleNameInPackage("semaphore_tracker", "multiprocessing"),
         ),

@@ -833,6 +833,20 @@ static void setCommandLineParameters(int argc, wchar_t **argv) {
                 break;
             }
 
+#if PYTHON_VERSION >= 0x300 && !defined(_WIN32) && defined(_NUITKA_PLUGIN_MULTIPROCESSING_ENABLED)
+            int multiprocess_tracker_fd;
+            int command_length = 0;
+
+            if (Nuitka_MultiprocessResourceTrackerModuleEntry != NULL && i + 2 == argc &&
+                scanFilename(cmd_arg, FILENAME_EMPTY_STR "from multiprocess.resource_tracker import main; main(%d)%n",
+                             &multiprocess_tracker_fd, &command_length) == 1 &&
+                command_length > 0 && cmd_arg[command_length] == 0 && multiprocess_tracker_fd >= 0) {
+                multiprocessing_resource_tracker_arg = multiprocess_tracker_fd;
+                multiprocessing_tracker_module_name = "multiprocess.resource_tracker";
+                break;
+            }
+#endif
+
             // Older Python versions still launch the semaphore tracker like this.
             if (scanFilename(cmd_arg, FILENAME_EMPTY_STR "from multiprocessing.semaphore_tracker import main; main(%i)",
                              &multiprocessing_resource_tracker_arg) == 1 ||
@@ -2721,6 +2735,8 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
             tracker_entry = Nuitka_ResourceTrackerModuleEntry;
         } else if (strcmp(tracker_module_name, "multiprocessing.semaphore_tracker") == 0) {
             tracker_entry = Nuitka_SemaphoreTrackerModuleEntry;
+        } else if (strcmp(tracker_module_name, "multiprocess.resource_tracker") == 0) {
+            tracker_entry = Nuitka_MultiprocessResourceTrackerModuleEntry;
         } else {
             tracker_entry = Nuitka_ResourceTrackerModuleEntry;
         }
