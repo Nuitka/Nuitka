@@ -646,12 +646,13 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'bokeh' # checksum: 20c33794
+- module-name: 'bokeh' # checksum: 1f4f0e3f
   data-files:
     - dirs:
         - '_sri'
     - patterns:
         - '_sri.json'
+        - 'server/static/js/bokeh*.js'
 
 - module-name: 'bokeh.core' # checksum: 3b99d0a9
   data-files:
