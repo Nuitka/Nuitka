@@ -40,6 +40,7 @@ from . import Graphs
 from .BytecodeDemotion import demoteCompiledModuleToBytecode
 from .Tags import TagSet
 from .TraceCollections import fetchMergeCounts, withChangeIndicationsTo
+from .WholeProgramState import WholeProgramState
 
 tag_set = None
 
@@ -275,8 +276,8 @@ def restoreFromXML(text):
     return module
 
 
-def _makeOptimizationPass():
-    """Make a single pass for optimization, indication potential completion."""
+def _makeOptimizationPass(whole_program_optimization):
+    """Optimize reachable modules and return those requesting another pass."""
 
     ModuleRegistry.startTraversal()
 
@@ -342,6 +343,12 @@ def _makeOptimizationPass():
     for current_module in ModuleRegistry.getDoneModules():
         if current_module.isCompiledPythonModule():
             for unused_function in current_module.getUnusedFunctions():
+                if (
+                    whole_program_optimization
+                    and unused_function.trace_collection is not None
+                ):
+                    unfinished_modules.add(current_module)
+
                 removeVariablesFromCollection(unused_function.trace_collection)
 
                 unused_function.trace_collection = None
@@ -361,19 +368,38 @@ def _makeOptimizationPass():
 def _optimizeModules(output_filename):
     Graphs.startGraph()
 
-    unfinished_modules = _makeOptimizationPass()
+    whole_program_state = (
+        WholeProgramState() if isExperimental("whole-program-pass-control") else None
+    )
+    first_pass = True
 
-    # Demote compiled modules to bytecode, now that imports had a chance to be resolved, and
-    # dependencies were handled.
-    for module in ModuleRegistry.getDoneModules():
-        if (
-            module.isCompiledPythonModule()
-            and module.getCompilationMode() == "bytecode"
-        ):
-            demoteCompiledModuleToBytecode(module)
+    while True:
+        unfinished_modules = _makeOptimizationPass(
+            whole_program_optimization=whole_program_state is not None
+        )
 
-    while unfinished_modules:
-        if pass_count >= 2:
+        if whole_program_state is None:
+            needs_next_pass = bool(unfinished_modules)
+        else:
+            needs_next_pass = whole_program_state.needsNextPass(
+                modules=ModuleRegistry.getDoneModules(),
+                unfinished_modules=unfinished_modules,
+            )
+
+        if first_pass:
+            for module in ModuleRegistry.getDoneModules():
+                if (
+                    module.isCompiledPythonModule()
+                    and module.getCompilationMode() == "bytecode"
+                ):
+                    demoteCompiledModuleToBytecode(module)
+
+            first_pass = False
+
+        if not needs_next_pass:
+            break
+
+        if pass_count >= 2 and unfinished_modules:
             general.info(
                 "Module(s) '%s' necessitate pass %d"
                 % (
@@ -384,8 +410,6 @@ def _optimizeModules(output_filename):
                     pass_count + 1,
                 )
             )
-
-        unfinished_modules = _makeOptimizationPass()
 
     Graphs.endGraph(output_filename)
 
