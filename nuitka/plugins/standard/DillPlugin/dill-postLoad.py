@@ -68,35 +68,18 @@ else:
     def _create_compiled_cell(*args):
         if args:
             value = args[0]
-        # Without a value, the cell is to be empty.
         # pylint: disable=possibly-used-before-assignment
         return (lambda: value).__closure__[0]
 
     compiled_cell = type(_create_compiled_cell())
+    cell_creators = [(compiled_cell, _create_compiled_cell)]
 
-    # Before Python 3.8, or with "types" compiled, there is no uncompiled
-    # cell type to call, so make a creation function for it that way.
-    uncompiled_cell = getattr(types, "CellType", None)
-    if uncompiled_cell in (None, compiled_cell):
-        create_namespace = {}
-        exec(  # pylint: disable=exec-used
-            """
-def _create_uncompiled_cell(*args):
-    if args:
-        value = args[0]
-    return (lambda: value).__closure__[0]
-""",
-            create_namespace,
-        )
-        _create_uncompiled_cell = create_namespace["_create_uncompiled_cell"]
-        uncompiled_cell = type(_create_uncompiled_cell())
-    else:
-        _create_uncompiled_cell = uncompiled_cell
+    # Before Python 3.8, there is no uncompiled cell type to create cells with,
+    # that stock "dill" in another process could load too.
+    if getattr(types, "CellType", compiled_cell) is not compiled_cell:
+        cell_creators.append((types.CellType, types.CellType))
 
-    for cell_type, create_cell in (
-        (compiled_cell, _create_compiled_cell),
-        (uncompiled_cell, _create_uncompiled_cell),
-    ):
+    for cell_type, create_cell in cell_creators:
         if cell_type is not dill._dill.CellType:
             if type(create_cell) is not type:
                 setattr(dill, create_cell.__name__, create_cell)
