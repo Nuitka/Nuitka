@@ -5038,15 +5038,19 @@
         'dask': 'ignore'
       when: 'not use_dask'
 
-- module-name: 'panel' # checksum: 94e231ad
+- module-name: 'panel' # checksum: a0dde538
   data-files:
     - dirs:
         - '_templates'
         - 'template'
         - 'layout'
         - 'theme'
+        - 'assets'
+        - 'dist'
     - patterns:
         - 'package.json'
+        - 'bokeh.ext.json'
+        - '.version'
 
 - module-name: 'pango' # checksum: 7d2edca1
   implicit-imports:
