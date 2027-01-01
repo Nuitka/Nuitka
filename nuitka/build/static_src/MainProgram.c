@@ -745,8 +745,10 @@ void SvcStopPython(void) { PyErr_SetInterrupt(); }
 #endif
 
 static bool is_multiprocessing_fork = false;
+#if PYTHON_VERSION >= 0x300 && !defined(_WIN32)
 static bool is_multiprocessing_forkserver = false;
 static int multiprocessing_forkserver_argv_offset = -1;
+#endif
 
 static int multiprocessing_resource_tracker_arg = -1;
 static char const *multiprocessing_tracker_module_name = NULL;
@@ -2629,6 +2631,7 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 
         NUITKA_PRINT_TRACE("main(): Calling __parents_main__ Py_Exit.");
         Py_Exit(exit_code);
+#if PYTHON_VERSION >= 0x300 && !defined(_WIN32)
     } else if (unlikely(is_multiprocessing_forkserver)) {
         NUITKA_PRINT_TRACE("main(): Calling multiprocessing.forkserver.");
         PyObject *forkserver_module =
@@ -2653,6 +2656,7 @@ static int Nuitka_Main(int argc, native_command_line_argument_t **argv) {
 
         NUITKA_PRINT_TRACE("main(): Calling multiprocessing.forkserver Py_Exit.");
         Py_Exit(exit_code);
+#endif
 #if defined(_WIN32)
     } else if (unlikely(is_joblib_popen_loky_win32)) {
         NUITKA_PRINT_TRACE("main(): Calling joblib.externals.loky.backend.popen_loky_win32.");
@@ -2883,8 +2887,11 @@ int main(int argc, char **argv) { return Nuitka_Main(argc, argv); }
 #endif
 
 static bool isForkingChildProcess(void) {
-    return is_multiprocessing_fork || is_multiprocessing_forkserver || multiprocessing_resource_tracker_arg != -1 ||
-           loky_resource_tracker_arg != -1 || is_anyio_to_process ||
+    return is_multiprocessing_fork ||
+#if PYTHON_VERSION >= 0x300 && !defined(_WIN32)
+           is_multiprocessing_forkserver ||
+#endif
+           multiprocessing_resource_tracker_arg != -1 || loky_resource_tracker_arg != -1 || is_anyio_to_process ||
 #if defined(_WIN32)
            is_joblib_popen_loky_win32;
 #else

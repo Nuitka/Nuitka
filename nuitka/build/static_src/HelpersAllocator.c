@@ -985,7 +985,12 @@ static uint64_t Nuitka_qsbr_deferred_advance(struct _qsbr_thread_state *qsbr) {
     }
 
     qsbr->deferred_count = 0;
+#if defined(_PY_EVAL_PROCESS_DELAYED_BIT)
+    qsbr->deferred_memory = 0;
+    _Py_set_eval_breaker_bit(qsbr->tstate, _PY_EVAL_PROCESS_DELAYED_BIT);
+#else
     qsbr->should_process = true;
+#endif
 #else
     if (++qsbr->deferrals < QSBR_DEFERRED_LIMIT) {
         return Nuitka_qsbr_shared_next(qsbr->shared);
@@ -1171,6 +1176,8 @@ static void _NuitkaMem_FreeDelayed2(uintptr_t ptr) {
     buf->array[buf->wr_idx].qsbr_goal = seq;
     buf->wr_idx++;
 
+    // CPython 3.14.11 and 3.15.3 moved delayed-free processing to the eval breaker.
+#if !defined(_PY_EVAL_PROCESS_DELAYED_BIT)
 #if PYTHON_VERSION >= 0x3d6
     if (buf->wr_idx == WORK_ITEMS_PER_CHUNK || _Py_qsbr_should_process(tstate->qsbr)) {
         tstate->qsbr->should_process = false;
@@ -1180,6 +1187,7 @@ static void _NuitkaMem_FreeDelayed2(uintptr_t ptr) {
     if (buf->wr_idx == WORK_ITEMS_PER_CHUNK) {
         _NuitkaMem_ProcessDelayed((PyThreadState *)tstate);
     }
+#endif
 #endif
 }
 
