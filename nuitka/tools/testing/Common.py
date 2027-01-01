@@ -1958,29 +1958,6 @@ def checkLoadedFileAccesses(loaded_filenames, current_dir, python_flavor):
         if found:
             continue
 
-        lib_prefix_dir = "/usr/lib/python%d.%s" % (
-            _python_version[0],
-            _python_version[1],
-        )
-
-        # TODO: These must all go away, we should not compile from Debian packages at all,
-        # it is warned against, and it really don't matter what wrong files that accesses
-        # or not.
-
-        # PySide accesses its directory.
-        if loaded_filename == os.path.join(lib_prefix_dir, "dist-packages/PySide"):
-            continue
-
-        # GTK accesses package directories only, spell-checker: ignore gobject
-        if loaded_filename == os.path.join(lib_prefix_dir, "dist-packages/gtk-2.0/gtk"):
-            continue
-        if loaded_filename == os.path.join(lib_prefix_dir, "dist-packages/glib"):
-            continue
-        if loaded_filename == os.path.join(lib_prefix_dir, "dist-packages/gtk-2.0/gio"):
-            continue
-        if loaded_filename == os.path.join(lib_prefix_dir, "dist-packages/gobject"):
-            continue
-
         # PyQt5 and PySide6 seems to do this, but won't use contents then.
         if loaded_filename in (
             "/usr/lib/qt6/plugins",
