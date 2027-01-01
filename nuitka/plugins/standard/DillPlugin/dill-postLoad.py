@@ -12,6 +12,7 @@ try:
 except ImportError:
     pass
 else:
+    import sys
     import types
     from types import CodeType
 
@@ -93,9 +94,29 @@ else:
     def _create_compiled_function(module_name, func_values):
         if module_name not in compiled_function_tables:
             __import__(module_name)
+            if module_name in ("__main__", "__mp_main__") and sys.modules[
+                module_name
+            ] is sys.modules.get("__parents_main__"):
+                module_name = "__parents_main__"
+                function_index = func_values[0]
+                if type(function_index) is tuple:
+                    func_values = (function_index[1],) + func_values[1:]
+                elif function_index >= 0:
+                    raise TypeError(
+                        "Missing compiled function key for spawned main module."
+                    )
 
-        # This gets the "_create_compiled_function" of the module and calls it.
         return compiled_function_tables[module_name][1](*func_values)
+
+    def _reduce_compiled_function(obj):
+        module_name = obj.__module__
+        if (
+            module_name in ("__main__", "__mp_main__")
+            and module_name not in compiled_function_tables
+        ):
+            module_name = obj.__globals__["__name__"]
+
+        return module_name, compiled_function_tables[module_name][0](obj)
 
     # The helper is defined in an internal trigger module that is not in
     # "sys.modules", but pickle needs to find it by reference, so publish it in
@@ -188,12 +209,7 @@ else:
                     state_dict["__module__"] = obj.__module__
 
                 pickler.save_reduce(
-                    _create_compiled_function,
-                    (
-                        obj.__module__,
-                        # This gets the "_reduce_compiled_function" of the module and calls it.
-                        compiled_function_tables[obj.__module__][0](obj),
-                    ),
+                    _create_compiled_function, _reduce_compiled_function(obj)
                 )
             else:
                 name = getattr(obj, "__qualname__", getattr(obj, "__name__", None))
@@ -218,12 +234,7 @@ else:
                         pickler._recurse = False
 
                     pickler.save_reduce(
-                        _create_compiled_function,
-                        (
-                            obj.__module__,
-                            # This gets the "_reduce_compiled_function" of the module and calls it.
-                            compiled_function_tables[obj.__module__][0](obj),
-                        ),
+                        _create_compiled_function, _reduce_compiled_function(obj)
                     )
                 else:
                     # Python2
@@ -238,12 +249,7 @@ else:
                         pickler._recurse = False
 
                     pickler.save_reduce(
-                        _create_compiled_function,
-                        (
-                            obj.__module__,
-                            # This gets the "_reduce_compiled_function" of the module and calls it.
-                            compiled_function_tables[obj.__module__][0](obj),
-                        ),
+                        _create_compiled_function, _reduce_compiled_function(obj)
                     )
 
                 if _super:

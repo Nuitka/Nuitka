@@ -142,9 +142,9 @@ extern PyTypeObject Nuitka_Loader_Type;
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
 extern void registerDillPluginTables(PyThreadState *tstate, PyObject *module_name, PyMethodDef *reduce_compiled_function, PyMethodDef *create_compiled_function);
 
-static function_impl_code const function_table_%(module_identifier)s[] = {
+static struct Nuitka_FunctionTableEntry const function_table_%(module_identifier)s[] = {
 %(module_function_table_entries)s
-    NULL
+    {NULL, NULL}
 };
 
 static PyObject *_reduce_compiled_function(PyObject *self, PyObject *args, PyObject *kwds) {
@@ -203,7 +203,7 @@ static PyObject *_create_compiled_function(PyObject *self, PyObject *args, PyObj
         func_dict,
         func_module_name,
         function_table_%(module_identifier)s,
-        sizeof(function_table_%(module_identifier)s) / sizeof(function_impl_code)
+        sizeof(function_table_%(module_identifier)s) / sizeof(function_table_%(module_identifier)s[0]) - 1
     );
 }
 

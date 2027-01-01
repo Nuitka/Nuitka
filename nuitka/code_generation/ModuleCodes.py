@@ -135,8 +135,18 @@ def getModuleCode(
     local_var_inits = context.variable_storage.makeCFunctionLevelDeclarations()
 
     function_table_entries_decl = []
-    for func_impl_identifier in context.getFunctionCreationInfos():
-        function_table_entries_decl.append("%s," % func_impl_identifier)
+    for func_impl_identifier, function_key in context.getFunctionCreationInfos():
+        function_table_entries_decl.append(
+            "{%s, %s},"
+            % (
+                func_impl_identifier,
+                (
+                    "NULL"
+                    if function_key is None
+                    else encodePythonStringToC(function_key.encode("ascii"))
+                ),
+            )
+        )
 
     module_name = module.getFullName()
 

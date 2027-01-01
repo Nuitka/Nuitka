@@ -104,14 +104,18 @@ extern PyObject *Nuitka_FormatAnnotateStringResult(PyThreadState *tstate, PyObje
 #endif
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
+struct Nuitka_FunctionTableEntry {
+    function_impl_code impl;
+    char const *key;
+};
+
 extern PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *function,
-                                                  function_impl_code const *function_table);
-extern struct Nuitka_FunctionObject *
-Nuitka_Function_CreateFunctionViaCodeIndex(PyObject *module, PyObject *function_qualname, PyObject *function_index,
-                                           PyObject *code_object_desc, PyObject *constant_return_value,
-                                           PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
-                                           PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
-                                           function_impl_code const *function_table, int function_table_size);
+                                                  struct Nuitka_FunctionTableEntry const *function_table);
+extern struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
+    PyObject *module, PyObject *function_qualname, PyObject *function_index, PyObject *code_object_desc,
+    PyObject *constant_return_value, PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
+    PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
+    struct Nuitka_FunctionTableEntry const *function_table, int function_table_size);
 extern PyObject *Nuitka_Function_ExtractCodeObjectDescription(PyThreadState *tstate,
                                                               struct Nuitka_FunctionObject *function);
 #endif

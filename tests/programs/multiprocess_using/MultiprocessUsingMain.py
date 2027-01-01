@@ -13,17 +13,49 @@ import os
 import multiprocess
 from multiprocess_worker import makeWorker
 
+
+class MainWorker:
+    def __init__(self, offset):
+        self.offset = offset
+
+    def run(self, queue, value):
+        queue.put((os.getpid(), value + self.offset))
+
+
+def makeMainWorker(offset):
+    def worker(queue, value):
+        queue.put((os.getpid(), value + offset))
+
+    return worker
+
+
+def mainTarget(queue, value):
+    queue.put((os.getpid(), value + 4))
+
+
 if __name__ == "__main__":
+    # The main-only lambda makes the two compiled function tables differ.
+    def sortDescending(values):
+        return sorted(values, key=lambda value: -value)
+
+    assert sortDescending([1, 2]) == [2, 1]
+
     context = multiprocess.get_context("spawn")
     results = context.Queue()
-    process = context.Process(target=makeWorker(1), args=(results, 41), daemon=True)
-    process.start()
-    process.join(timeout=15)
+    for target, value in (
+        (makeWorker(1), 41),
+        (MainWorker(2).run, 40),
+        (makeMainWorker(3), 39),
+        (mainTarget, 38),
+    ):
+        process = context.Process(target=target, args=(results, value), daemon=True)
+        process.start()
+        process.join(timeout=15)
 
-    assert process.exitcode == 0, process.exitcode
-    child_pid, result = results.get(timeout=15)
-    assert child_pid == process.pid != os.getpid()
-    assert result == 42, result
+        assert process.exitcode == 0, (target, process.exitcode)
+        child_pid, result = results.get(timeout=15)
+        assert child_pid == process.pid != os.getpid()
+        assert result == 42, result
     print("OK")
 
 #     Python test originally created or extracted from other peoples work. The
