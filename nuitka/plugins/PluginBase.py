@@ -1693,6 +1693,8 @@ Unwanted import of '%(unwanted)s' that %(problem)s '%(binding_name)s' encountere
             )
             query_codes.append('_result_stdout.write("-" * 27 + "\\n")')
 
+        query_codes.append("_result_stdout.flush()")
+
         if type(setup_codes) is str:
             setup_codes = setup_codes.splitlines()
 
