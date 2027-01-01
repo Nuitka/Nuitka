@@ -489,8 +489,9 @@ static PyMethodDef _method_def_sys_getframemodulename_replacement = {
 
 // CPython 3.12 through 3.14 "_typing" types take the module from the function
 // object of the calling frame, which compiled frames lack, and
-// "TypeAliasType.__module__" is read-only until Python 3.15.
-#define MAX_TYPING_TYPES 4
+// "TypeAliasType.__module__" is read-only until Python 3.15. The 3.15
+// "sentinel" built-in does the same when called through a variable.
+#define MAX_TYPING_TYPES 5
 
 static PyTypeObject *typing_types[MAX_TYPING_TYPES];
 static newfunc typing_types_original_new[MAX_TYPING_TYPES];
@@ -562,17 +563,8 @@ static PyObject *Nuitka_typing_type_new(PyTypeObject *type, PyObject *args, PyOb
     return result;
 }
 
-static void patchTypingType(char const *attribute_name) {
-    PyObject *typing_module = IMPORT_HARD_TYPING();
-
-    PyObject *typing_type = PyObject_GetAttrString(typing_module, attribute_name);
-
-    CHECK_OBJECT(typing_type);
-    assert(PyType_Check(typing_type));
+static void patchTypingTypeObject(PyTypeObject *type_object) {
     assert(typing_types_count < MAX_TYPING_TYPES);
-
-    PyTypeObject *type_object = (PyTypeObject *)typing_type;
-
     assert(type_object->tp_new != NULL);
     assert(type_object->tp_new != (newfunc)Nuitka_typing_type_new);
 
@@ -581,6 +573,17 @@ static void patchTypingType(char const *attribute_name) {
     typing_types_count += 1;
 
     type_object->tp_new = (newfunc)Nuitka_typing_type_new;
+}
+
+static void patchTypingType(char const *attribute_name) {
+    PyObject *typing_module = IMPORT_HARD_TYPING();
+
+    PyObject *typing_type = PyObject_GetAttrString(typing_module, attribute_name);
+
+    CHECK_OBJECT(typing_type);
+    assert(PyType_Check(typing_type));
+
+    patchTypingTypeObject((PyTypeObject *)typing_type);
 
     Py_DECREF(typing_type);
 }
@@ -590,6 +593,10 @@ static void patchTypingModule(void) {
     patchTypingType("ParamSpec");
     patchTypingType("TypeVarTuple");
     patchTypingType("TypeAliasType");
+
+#if PYTHON_VERSION >= 0x3f0
+    patchTypingTypeObject(&PySentinel_Type);
+#endif
 }
 
 #endif
