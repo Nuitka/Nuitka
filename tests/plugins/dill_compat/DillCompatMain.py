@@ -6,7 +6,6 @@
 
 # nuitka-skip-unless-imports: dill
 
-import pickle
 import sys
 from collections import namedtuple
 
@@ -300,25 +299,17 @@ def test_uncompiled_closures():
     namespace = globals()
     exec(
         """
-def make_closure(x):
+def make_closure(*args):
+    if args:
+        x = args[0]
     return lambda: x
-
-def make_empty_cell():
-    def f():
-        return v
-    if False:
-        v = None
-    return f.__closure__[0]
 
 def make_counter():
     n = 0
     def inc():
         nonlocal n
         n += 1
-        return n
-    def get():
-        return n
-    return inc, get
+    return inc, lambda: n
 
 def make_fact():
     def fact(n):
@@ -332,20 +323,17 @@ def make_fact():
     def make_compiled_closure(x):
         return lambda: x
 
-    def copy(value, protocol):
-        return dill.loads(dill.dumps(value, protocol=protocol))
-
     for recurse in (False, True):
         dill.settings["recurse"] = recurse
 
-        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+        for protocol in range(dill.HIGHEST_PROTOCOL + 1):
             cell = make_closure(45).__closure__[0]
-            restored = copy(cell, protocol)
+            restored = dill.copy(cell, protocol)
             assert type(restored) is type(cell)
             assert restored.cell_contents == 45
-            assert copy(make_closure(46), protocol)() == 46
+            assert dill.copy(make_closure(46), protocol)() == 46
 
-            empty = copy(namespace["make_empty_cell"](), protocol)
+            empty = dill.copy(make_closure().__closure__[0], protocol)
             assert type(empty) is type(cell)
             try:
                 empty.cell_contents
@@ -354,26 +342,25 @@ def make_fact():
             else:
                 assert False, empty
 
-            inc, get = copy(namespace["make_counter"](), protocol)
+            inc, get = dill.copy(namespace["make_counter"](), protocol)
             assert inc.__closure__[0] is get.__closure__[0]
             inc()
             assert get() == 1
 
             compiled_cell = make_compiled_closure(47).__closure__[0]
-            restored = copy(make_closure(compiled_cell).__closure__[0], protocol)
+            restored = dill.copy(make_closure(compiled_cell).__closure__[0], protocol)
             assert type(restored) is type(cell)
             assert type(restored.cell_contents) is type(compiled_cell)
             assert restored.cell_contents.cell_contents == 47
 
-            restored = copy(make_compiled_closure(cell).__closure__[0], protocol)
+            restored = dill.copy(make_compiled_closure(cell).__closure__[0], protocol)
             assert type(restored) is type(compiled_cell)
             assert type(restored.cell_contents) is type(cell)
 
             # Recursion limit of "dill" itself with "recurse" enabled.
             if not recurse:
-                assert copy(namespace["make_fact"](), protocol)(5) == 120
+                assert dill.copy(namespace["make_fact"](), protocol)(5) == 120
 
-    dill.settings["recurse"] = True
     print("uncompiled closures OK")
 
 

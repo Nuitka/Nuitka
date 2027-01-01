@@ -39,11 +39,29 @@ else:
 
     dill_version = tuple(int(d) for d in dill.__version__.split("."))
 
-    # With "dill" compiled, its "CellType" is the compiled cell type, and else
-    # the uncompiled one, so the other type needs a saver too, that loads it as
-    # the same type, or functions reject it as closure. This is very closely
-    # following "dill._dill.save_cell", but with the cell type's own creation.
-    def _make_cell_saver(cell_factory):
+    def _create_compiled_cell(*args):
+        if args:
+            value = args[0]
+        # pylint: disable=possibly-used-before-assignment
+        return (lambda: value).__closure__[0]
+
+    compiled_cell = type(_create_compiled_cell())
+
+    if compiled_cell is not dill._dill.CellType:
+        dill._create_compiled_cell = _create_compiled_cell
+        _create_compiled_cell.__module__ = dill.__name__
+        cell_type, cell_factory = compiled_cell, _create_compiled_cell
+    else:
+        # Before Python 3.8, there is no uncompiled cell type to create cells
+        # with, that stock "dill" in another process could load too.
+        cell_type = cell_factory = getattr(types, "CellType", compiled_cell)
+
+    if cell_type is not dill._dill.CellType:
+        # With "dill" compiled, its "CellType" is the compiled cell type, and
+        # else the uncompiled one, so the other type needs a saver too, that
+        # loads it as the same type, or functions reject it as closure. This is
+        # very closely following "dill._dill.save_cell", with its own creation.
+        @dill.register(cell_type)
         def save_cell(pickler, obj):
             try:
                 contents = obj.cell_contents
@@ -54,38 +72,13 @@ else:
             postproc_map = getattr(pickler, "_postproc", None)
             if postproc_map and dill._dill.is_dill(pickler, child=True):
                 postproc = postproc_map.get(
-                    id(contents), next(iter(postproc_map.values()), None)
+                    id(contents), next(iter(postproc_map.values()))
                 )
-                if postproc is not None:
-                    pickler.save_reduce(cell_factory, (), obj=obj)
-                    postproc.append((setattr, (obj, "cell_contents", contents)))
-                    return
+                pickler.save_reduce(cell_factory, (), obj=obj)
+                postproc.append((setattr, (obj, "cell_contents", contents)))
+                return
 
             pickler.save_reduce(cell_factory, (contents,), obj=obj)
-
-        return save_cell
-
-    def _create_compiled_cell(*args):
-        if args:
-            value = args[0]
-        # pylint: disable=possibly-used-before-assignment
-        return (lambda: value).__closure__[0]
-
-    compiled_cell = type(_create_compiled_cell())
-    cell_creators = [(compiled_cell, _create_compiled_cell)]
-
-    # Before Python 3.8, there is no uncompiled cell type to create cells with,
-    # that stock "dill" in another process could load too.
-    if getattr(types, "CellType", compiled_cell) is not compiled_cell:
-        cell_creators.append((types.CellType, types.CellType))
-
-    for cell_type, create_cell in cell_creators:
-        if cell_type is not dill._dill.CellType:
-            if type(create_cell) is not type:
-                setattr(dill, create_cell.__name__, create_cell)
-                create_cell.__module__ = dill.__name__
-
-            dill.register(cell_type)(_make_cell_saver(create_cell))
 
     # Compiled methods need to be created.
     @dill.register(compiled_method)
