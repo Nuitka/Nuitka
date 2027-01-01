@@ -1219,23 +1219,17 @@ class MustHaveValueQueryContext(object):
     so answers can be cached to avoid exponential revisits of shared merge
     traces.
 
-    While a loop trace assumes itself to have a value, results are only valid
-    under that assumption, and therefore get their own cache scope, which is
-    discarded when the assumption no longer applies.
+    Even when an active loop trace assumes itself to have a value, answers
+    can be shared within the query: all callers combine them by short-circuit
+    conjunction, so a negative answer to any outstanding assumption fails the
+    whole query. In that case, discard all answers that may have depended on
+    an optimistic assumption.
     """
 
-    __slots__ = ("cache", "cache_stack")
+    __slots__ = ("cache",)
 
     def __init__(self):
         self.cache = {}
-        self.cache_stack = []
-
-    def pushScope(self):
-        self.cache_stack.append(self.cache)
-        self.cache = {}
-
-    def popScope(self):
-        self.cache = self.cache_stack.pop()
 
 
 class UnchangedResumeTraceQueryContext(object):
@@ -1640,22 +1634,17 @@ class ValueTraceLoop(ValueTraceMergeBase):
                 return cached
 
         self.recursion = True
-        context.pushScope()
 
-        try:
-            for previous in self.previous:
-                if not previous.mustHaveValue(context):
-                    result = False
-                    break
-            else:
-                result = True
-        finally:
-            context.popScope()
-            self.recursion = False
+        for previous in self.previous:
+            if not previous.mustHaveValue(context):
+                context.cache.clear()
+                context.cache[self] = False
+                self.recursion = False
+                return False
 
-        context.cache[self] = result
-
-        return result
+        context.cache[self] = True
+        self.recursion = False
+        return True
 
     @staticmethod
     def mustNotHaveValue():
