@@ -1373,10 +1373,11 @@
     - dirs:
         - 'data'
 
-- module-name: 'debian' # checksum: a633a55a
+- module-name: 'debian' # checksum: 6c45e90d
   data-files:
     - include-metadata:
         - 'debian'
+        - 'python-debian'
 
 - module-name: 'deep_ep' # checksum: fea95c32
   data-files:
