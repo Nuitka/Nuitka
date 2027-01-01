@@ -5622,6 +5622,7 @@ getModuleFileValue(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry
         copyStringSafe(filename_buffer, "__init__", sizeof(filename_buffer));
     } else {
         char const *basename;
+        char entry_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
 
         // Use the runtime name when the caller has it
         if (module_name != NULL) {
@@ -5637,7 +5638,6 @@ getModuleFileValue(PyThreadState *tstate, struct Nuitka_MetaPathBasedLoaderEntry
                 basename = dot + 1;
             }
         } else {
-            char entry_name_buffer[NUITKA_LOADER_NAME_MAX_LEN];
             Nuitka_LoaderEntryName(entry, entry_name_buffer, sizeof(entry_name_buffer));
 
             basename = strrchr(entry_name_buffer, '.');
