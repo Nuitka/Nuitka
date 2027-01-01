@@ -344,6 +344,30 @@ for operation in (dictUnpackingAndUpdate, dictUpdateAndUnpacking):
     for unpack in (False, True):
         print("Dict unpacking and update", sorted(operation(42, unpack).items()))
 
+
+def sortedDictItems(value):
+    if type(value) is dict:
+        return sorted((key, sortedDictItems(item)) for key, item in value.items())
+    return value
+
+
+def dictUnpackingNested(a, b, c):
+    return {**a, "k1": b, "k2": {**c, "z": 1}}
+
+
+def dictUnpackingNestedGenerator(a, b, c):
+    yield {**a, "k1": (yield b), "k2": {**c, "z": 1}}
+
+
+print(
+    "Dict unpacking nested",
+    sortedDictItems(dictUnpackingNested({"r": 1}, 10, {"q": 2})),
+)
+
+generator = dictUnpackingNestedGenerator({"r": 1}, 10, {"q": 2})
+print("Dict unpacking nested generator", next(generator))
+print("Dict unpacking nested generator", sortedDictItems(generator.send(5)))
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

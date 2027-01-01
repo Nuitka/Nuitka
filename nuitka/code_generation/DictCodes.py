@@ -520,7 +520,7 @@ def _getDictionaryCreationCode(to_name, pairs, emit, context):
 
 
 def generateDictOperationUpdateCode(statement, emit, context):
-    value_arg_name = context.allocateTempName("dictupdate_value", unique=True)
+    value_arg_name = context.allocateTempName("dictupdate_value")
     generateExpressionCode(
         to_name=value_arg_name,
         expression=statement.subnode_value,
@@ -534,7 +534,7 @@ def generateDictOperationUpdateCode(statement, emit, context):
         context=context,
     )
 
-    dict_arg_name = context.allocateTempName("dictupdate_dict", unique=True)
+    dict_arg_name = context.allocateTempName("dictupdate_dict")
     generateExpressionCode(
         to_name=dict_arg_name,
         expression=statement.subnode_dict_arg,
