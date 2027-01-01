@@ -7054,6 +7054,18 @@
       bloat-mode-overrides:
         'setuptools': 'allow'
 
+- module-name: 'quarchpy' # checksum: 45ff7cbd
+  import-hacks:
+    - global-sys-path:
+        # The package prepends these directories for its legacy absolute imports.
+        - 'config_files'
+        - 'connection_specific/usb_libs'
+        - 'connection_specific/QIS'
+        - 'connection_specific/serial'
+        - 'connection_specific'
+        - 'disk_test'
+        - ''
+
 - module-name: 'randomname' # checksum: 1caca7c5
   data-files:
     - dirs:
