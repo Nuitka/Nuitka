@@ -183,6 +183,155 @@ def veryTrustedEscapedLoopingVariable():
 
 veryTrustedEscapedLoopingVariable()
 
+
+class DictSubclass(dict):
+    def __getitem__(self, key):
+        print("dict subclass item", key)
+        return dict.__getitem__(self, key)
+
+
+def chooseBest(results):
+    best = {"fun": float("inf")}
+
+    try:
+        for result in results:
+            if result["fun"] < best["fun"]:
+                best = result
+    except ValueError:
+        raise
+
+    return best["fun"]
+
+
+print(
+    "dict result",
+    chooseBest([DictSubclass(fun=2), DictSubclass(fun=1), DictSubclass(fun=3)]),
+)
+
+
+class ListSubclass(list):
+    def append(self, value):
+        list.append(self, value + 1)
+
+
+def testList(values):
+    value = []
+
+    for other in values:
+        value.append(1)
+        print("list", value)
+        value = other
+
+
+testList([ListSubclass(), ListSubclass()])
+
+
+class StrSubclass(str):
+    def upper(self):
+        return "custom upper"
+
+
+def testStr(values):
+    value = "initial"
+
+    for other in values:
+        print("str", value.upper())
+        value = other
+
+
+testStr([StrSubclass("second"), StrSubclass("third")])
+
+
+class BytesSubclass(bytes):
+    def upper(self):
+        return b"custom bytes"
+
+
+def testBytes(values):
+    value = b"initial"
+
+    for other in values:
+        print("bytes", value.upper())
+        value = other
+
+
+testBytes([BytesSubclass(b"second"), BytesSubclass(b"third")])
+
+
+if str is bytes:
+    unicode_type = unicode
+else:
+    unicode_type = str
+
+
+class UnicodeSubclass(unicode_type):
+    def upper(self):
+        return unicode_type("custom unicode")
+
+
+def testUnicode(values):
+    value = unicode_type("initial")
+
+    for other in values:
+        print("unicode", value.upper())
+        value = other
+
+
+testUnicode([UnicodeSubclass("second"), UnicodeSubclass("third")])
+
+
+class Truth(object):
+    def __bool__(self):
+        print("custom truth")
+        return True
+
+    __nonzero__ = __bool__
+
+
+def testBool(values):
+    value = True
+
+    for other in values:
+        result = bool(value)
+        print("bool", type(result).__name__, result is True)
+        value = other
+
+
+testBool([Truth(), Truth()])
+
+
+if str is not bytes:
+
+    class Meta(type):
+        def __getattribute__(self, name):
+            if name == "__prepare__":
+                return lambda name, bases: {"custom": True}
+
+            return type.__getattribute__(self, name)
+
+    def testType(values):
+        value = type
+
+        for other in values:
+            print("prepare", value.__prepare__("Test", ()))
+            value = other
+
+    testType([Meta("First", (object,), {}), Meta("Second", (object,), {})])
+
+
+def stableDictLoop(items):
+    result = {"key": 0}
+    total = 0
+
+    for item in items:
+        total += result["key"]
+        result = {"key": item}
+
+    return total
+
+
+print("stable exact dict", stableDictLoop([1, 2, 3]))
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

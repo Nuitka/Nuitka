@@ -1650,25 +1650,27 @@ class ValueTraceLoop(ValueTraceMergeBase):
     def mustNotHaveValue():
         return False
 
+    # Incomplete loop alternatives still describe only the observed paths,
+    # not every value that a later iteration may receive.
     def hasShapeListExact(self):
-        return self.type_shapes == _only_list_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_list_shape
 
     def hasShapeDictionaryExact(self):
-        return self.type_shapes == _only_dict_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_dict_shape
 
     def hasShapeStrExact(self):
-        return self.type_shapes == _only_str_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_str_shape
 
     def hasShapeUnicodeExact(self):
-        return self.type_shapes == _only_unicode_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_unicode_shape
 
     if str is bytes:
 
         def hasShapeStrOrUnicodeExact(self):
-            return (
-                self.hasShapeStrExact()
-                or self.hasShapeUnicodeExact()
-                or self.type_shapes == _str_plus_unicode_shape
+            return not self.shapes_incomplete and self.type_shapes in (
+                _only_str_shape,
+                _only_unicode_shape,
+                _str_plus_unicode_shape,
             )
 
     else:
@@ -1676,13 +1678,13 @@ class ValueTraceLoop(ValueTraceMergeBase):
         hasShapeStrOrUnicodeExact = hasShapeUnicodeExact
 
     def hasShapeBytesExact(self):
-        return self.type_shapes == _only_bytes_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_bytes_shape
 
     def hasShapeTypeExact(self):
-        return self.type_shapes == _only_type_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_type_shape
 
     def hasShapeBoolExact(self):
-        return self.type_shapes == _only_bool_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_bool_shape
 
 
 _only_list_shape = frozenset((tshape_list,))
