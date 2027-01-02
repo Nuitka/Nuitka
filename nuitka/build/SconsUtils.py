@@ -720,6 +720,15 @@ section for that.""")
             "Error, C warnings occurred with '--debug' or '--debug-c-warnings', use '--no-debug-c-warnings' or fix them."
         )
 
+    if (
+        env.target_os == "Linux"
+        and stderr is not None
+        and ("cannot find -lz:" in stderr or "cannot find -l:libz.a:" in stderr)
+    ):
+        return scons_logger.sysexit("""\
+The linker could not find zlib. Install the zlib development package \
+for the target system (e.g. 'zlib1g-dev' on Debian or Ubuntu).""")
+
     with withFileLock("writing scons error report"):
         file_handle, pickler = openPickleFile(
             _getSconsErrorReportFilename(env.source_dir), "ab", protocol=2

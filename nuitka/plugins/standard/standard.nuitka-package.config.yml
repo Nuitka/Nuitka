@@ -646,12 +646,13 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'bokeh' # checksum: 20c33794
+- module-name: 'bokeh' # checksum: 1f4f0e3f
   data-files:
     - dirs:
         - '_sri'
     - patterns:
         - '_sri.json'
+        - 'server/static/js/bokeh*.js'
 
 - module-name: 'bokeh.core' # checksum: 3b99d0a9
   data-files:
@@ -1372,10 +1373,11 @@
     - dirs:
         - 'data'
 
-- module-name: 'debian' # checksum: a633a55a
+- module-name: 'debian' # checksum: 6c45e90d
   data-files:
     - include-metadata:
         - 'debian'
+        - 'python-debian'
 
 - module-name: 'deep_ep' # checksum: fea95c32
   data-files:
@@ -4343,12 +4345,13 @@
     - depends:
         - 'numpy'
 
-- module-name: 'open3d' # checksum: 35ff624
+- module-name: 'open3d' # checksum: c5073d17
   dlls:
     - from_filenames:
         prefixes:
           - 'lib'
           - '*swrast_dri'
+          - 'tbb12'
 
 - module-name: 'open_clip' # checksum: 8110bd0e
   data-files:
@@ -5035,15 +5038,19 @@
         'dask': 'ignore'
       when: 'not use_dask'
 
-- module-name: 'panel' # checksum: 94e231ad
+- module-name: 'panel' # checksum: a0dde538
   data-files:
     - dirs:
         - '_templates'
         - 'template'
         - 'layout'
         - 'theme'
+        - 'assets'
+        - 'dist'
     - patterns:
         - 'package.json'
+        - 'bokeh.ext.json'
+        - '.version'
 
 - module-name: 'pango' # checksum: 7d2edca1
   implicit-imports:
@@ -7052,6 +7059,18 @@
     - description: 'quack autotuner imports triton at module level, no fallback'
       bloat-mode-overrides:
         'setuptools': 'allow'
+
+- module-name: 'quarchpy' # checksum: 45ff7cbd
+  import-hacks:
+    - global-sys-path:
+        # The package prepends these directories for its legacy absolute imports.
+        - 'config_files'
+        - 'connection_specific/usb_libs'
+        - 'connection_specific/QIS'
+        - 'connection_specific/serial'
+        - 'connection_specific'
+        - 'disk_test'
+        - ''
 
 - module-name: 'randomname' # checksum: 1caca7c5
   data-files:
@@ -11585,6 +11604,11 @@
       replacements_re:
         'def descriptor_bind\(descriptor, obj, type_\):\n    binder = Descriptor\(descriptor\)\.detect_binder\(obj, type_\)': 'def descriptor_bind(descriptor, obj, type_):\n    if isinstance(descriptor, types.FunctionType):\n        return obj, obj\n    binder = Descriptor(descriptor).detect_binder(obj, type_)'
 
+- module-name: 'wordninja' # checksum: 2f9deef8
+  data-files:
+    - patterns:
+        - 'wordninja/wordninja_words.txt.gz'
+
 - module-name: 'wordninja_enhanced' # checksum: ae5ca038
   data-files:
     - dirs:
@@ -11745,13 +11769,12 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'xgboost.core' # checksum: 9a3a8814
+- module-name: 'xgboost.core' # checksum: e273a4cc
   dlls:
-    - from_filenames:
-        relative_path: 'lib'
-        prefixes:
-          - 'xgboost'
-          - 'libxgboost'
+    - by_code:
+        setup_code: 'import xgboost.core'
+        filename_code: 'xgboost.core._LIB._name'
+      dest_path: 'xgboost/lib'
   anti-bloat:
     - description: 'workaround for cleanup issue'
       replacements_plain:
