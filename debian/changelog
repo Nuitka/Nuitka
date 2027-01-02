@@ -1,3 +1,9 @@
+nuitka (4.5.3+ds-1) unstable; urgency=medium
+
+  * New upstream hotfix release.
+
+ -- Kay Hayen <kay.hayen@gmail.com>  Sat, 02 Jan 2027 12:09:49 +0100
+
 nuitka (4.5.2+ds-1) unstable; urgency=medium
 
   * New upstream hotfix release.
