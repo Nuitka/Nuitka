@@ -776,8 +776,108 @@ def applyKeywordAliases(builtin_spec, pairs):
     return tuple((keyword_aliases[pair_name], value) for pair_name, value in pairs)
 
 
-def extractBuiltinArgs(node, builtin_spec, builtin_class, empty_special_class=None):
-    # pylint: disable=too-many-branches
+class BuiltinArgumentOrderError(Exception):
+    """Specializing the call would change its argument evaluation order."""
+
+
+def _isKeywordOrderChanged(builtin_spec, args_dict, pairs):
+    keyword_values = [
+        value for _name, value in pairs if not value.isCompileTimeConstant()
+    ]
+
+    if len(keyword_values) < 2:
+        return False
+
+    matched_values = [args_dict[name] for name in builtin_spec.getArgumentNames()]
+    star_dict_arg = builtin_spec.getStarDictArgumentName()
+    if star_dict_arg is not None:
+        matched_values.extend(value for _name, value in args_dict[star_dict_arg] or ())
+    matched_values.extend(
+        args_dict[name] for name in builtin_spec.getKwOnlyParameterNames()
+    )
+
+    keyword_value_set = set(keyword_values)
+    return [
+        value for value in matched_values if value in keyword_value_set
+    ] != keyword_values
+
+
+def _makeSourceOrderedBuiltinCall(
+    node, builtin_spec, builtin_class, args_dict, source_values
+):
+    """Keep frame-sensitive built-ins specialized when argument order differs."""
+    # Late imports, node modules import this one, e.g. through DictionaryNodes.
+    # pylint: disable=too-many-locals
+    from nuitka.nodes.OutlineNodes import ExpressionOutlineBody
+    from nuitka.nodes.ReturnNodes import makeStatementReturn
+    from nuitka.nodes.VariableAssignNodes import (
+        makeStatementAssignmentVariable,
+    )
+    from nuitka.nodes.VariableRefNodes import ExpressionTempVariableRef
+    from nuitka.tree.ReformulationTryFinallyStatements import (
+        makeTryFinallyReleaseStatement,
+    )
+    from nuitka.tree.TreeHelpers import makeStatementsSequenceFromStatement
+
+    source_ref = node.getSourceReference()
+
+    outline_body = ExpressionOutlineBody(
+        provider=node.getParentVariableProvider(),
+        name="builtin_call_args",
+        source_ref=source_ref,
+    )
+    statements = []
+    variables = []
+    references = {}
+
+    for value in source_values:
+        if not value.isCompileTimeConstant():
+            variable = outline_body.allocateTempVariable(
+                temp_scope=None,
+                name="arg_%d" % len(variables),
+                temp_type="object",
+                late=True,
+            )
+            variables.append(variable)
+            references[value] = ExpressionTempVariableRef(
+                variable=variable, source_ref=value.getSourceReference()
+            )
+            statements.append(
+                makeStatementAssignmentVariable(
+                    variable=variable, source=value, source_ref=source_ref
+                )
+            )
+
+    args_dict = dict(
+        (name, references.get(value, value)) for name, value in args_dict.items()
+    )
+    result = builtin_class(
+        *[args_dict[name] for name in builtin_spec.getArgumentNames()],
+        source_ref=source_ref,
+        **dict(
+            (name, args_dict[name]) for name in builtin_spec.getKwOnlyParameterNames()
+        )
+    )
+    statements.append(makeStatementReturn(expression=result, source_ref=source_ref))
+
+    outline_body.setChildBody(
+        makeStatementsSequenceFromStatement(
+            statement=makeTryFinallyReleaseStatement(
+                provider=outline_body,
+                tried=statements,
+                variables=variables,
+                source_ref=source_ref,
+            )
+        )
+    )
+
+    return outline_body
+
+
+def extractBuiltinArgs(
+    node, builtin_spec, builtin_class, empty_special_class=None, preserve_order=False
+):
+    # pylint: disable=too-many-branches,too-many-locals,too-many-return-statements
 
     # TODO: Special hack for type.__prepare__(*args, **kwargs) to work with even
     # unknown dictionaries.
@@ -848,6 +948,18 @@ def extractBuiltinArgs(node, builtin_spec, builtin_class, empty_special_class=No
             ),
             old_node=node,
             side_effects=node.extractSideEffectsPreCall(),
+        )
+
+    if _isKeywordOrderChanged(builtin_spec, args_dict, pairs):
+        if not preserve_order:
+            raise BuiltinArgumentOrderError
+
+        return _makeSourceOrderedBuiltinCall(
+            node,
+            builtin_spec,
+            builtin_class,
+            args_dict,
+            positional + tuple(value for _name, value in pairs),
         )
 
     args_list = []
