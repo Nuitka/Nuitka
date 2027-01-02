@@ -214,9 +214,14 @@ def getFunctionMakerCode(
         "type_params": "type_params" if type_params_name else "NULL",
     }
 
+    # TODO: Make it optional, only dill plugin really uses that table to
+    # transport the C code implementation pointers.
     if function_impl_identifier != "NULL":
         function_key = None
-        if context.getModuleName() in ("__main__", "__parents_main__"):
+        if python_version >= 0x300 and context.getModuleName() in (
+            "__main__",
+            "__parents_main__",
+        ):
             # Spawn compiles the same script with a different module name and
             # can optimize away different functions and closure variables.
             function_key = "%s:%d:%s" % (

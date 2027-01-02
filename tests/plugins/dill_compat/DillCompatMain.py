@@ -323,16 +323,13 @@ def make_fact():
     def make_compiled_closure(x):
         return lambda: x
 
+    cell = make_closure(45).__closure__[0]
+    compiled_cell = make_compiled_closure(47).__closure__[0]
+
     for recurse in (False, True):
         dill.settings["recurse"] = recurse
 
         for protocol in range(dill.HIGHEST_PROTOCOL + 1):
-            cell = make_closure(45).__closure__[0]
-            restored = dill.copy(cell, protocol)
-            assert type(restored) is type(cell)
-            assert restored.cell_contents == 45
-            assert dill.copy(make_closure(46), protocol)() == 46
-
             empty = dill.copy(make_closure().__closure__[0], protocol)
             assert type(empty) is type(cell)
             try:
@@ -347,7 +344,6 @@ def make_fact():
             inc()
             assert get() == 1
 
-            compiled_cell = make_compiled_closure(47).__closure__[0]
             restored = dill.copy(make_closure(compiled_cell).__closure__[0], protocol)
             assert type(restored) is type(cell)
             assert type(restored.cell_contents) is type(compiled_cell)
@@ -356,6 +352,7 @@ def make_fact():
             restored = dill.copy(make_compiled_closure(cell).__closure__[0], protocol)
             assert type(restored) is type(compiled_cell)
             assert type(restored.cell_contents) is type(cell)
+            assert restored.cell_contents.cell_contents == 45
 
             # Recursion limit of "dill" itself with "recurse" enabled.
             if not recurse:

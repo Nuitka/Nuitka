@@ -372,6 +372,10 @@ def __nuitka_freeze_support():
     import sys
     import builtins
 
+    # This is a variant of freeze_support that will work for multiprocessing and
+    # joblib equally well.
+    kwds = {}
+
     if not hasattr(builtins, "__nuitka_original_args"):
         return
 
@@ -383,7 +387,6 @@ def __nuitka_freeze_support():
         sys.argv.pop()
         spawn_module_name = "multiprocess.spawn"
 
-    kwds = {}
     for arg in sys.argv[2:]:
         try:
             name, value = arg.split('=')

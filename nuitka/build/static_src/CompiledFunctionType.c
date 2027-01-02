@@ -1471,11 +1471,10 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     PyObject *code_object_desc = Nuitka_Function_ExtractCodeObjectDescription(tstate, function);
 
     PyObject *result = MAKE_TUPLE_EMPTY(tstate, 11);
-    PyObject *function_index = Nuitka_PyLong_FromLong(offset);
-    if (offset >= 0 && function_table[offset].key != NULL) {
-        function_index = MAKE_TUPLE2_0(tstate, function_index, Nuitka_String_FromString(function_table[offset].key));
-    }
-    PyTuple_SET_ITEM(result, 0, function_index);
+    PyTuple_SET_ITEM(result, 0,
+                     (offset >= 0 && function_table[offset].key != NULL)
+                         ? Nuitka_String_FromString(function_table[offset].key)
+                         : Nuitka_PyLong_FromLong(offset));
     PyTuple_SET_ITEM(result, 1, code_object_desc);
     PyTuple_SET_ITEM(result, 2, Nuitka_Function_get_defaults((PyObject *)function, NULL));
 #if PYTHON_VERSION >= 0x300
@@ -1537,34 +1536,22 @@ struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
     PyObject *constant_return_value, PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
     PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
     struct Nuitka_FunctionTableEntry const *function_table, int function_table_size) {
+#if PYTHON_VERSION >= 0x300
     int offset = -1;
     if (Nuitka_String_CheckExact(function_index)) {
         for (int i = 0; i < function_table_size; i++) {
             char const *key = function_table[i].key;
-#if PYTHON_VERSION >= 0x300
             if (key != NULL && Nuitka_Unicode_CompareWithASCIIString(function_index, key) == 0) {
-#else
-            if (key != NULL && strlen(key) == (size_t)PyString_GET_SIZE(function_index) &&
-                strcmp(PyString_AS_STRING(function_index), key) == 0) {
-#endif
                 offset = i;
                 break;
             }
         }
-
-        if (offset == -1) {
-            PyThreadState *tstate = PyThreadState_GET();
-
-            SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError,
-                                            "Cannot find compiled function in spawned main module.");
-            return NULL;
-        }
     } else {
-        if (PyTuple_CheckExact(function_index)) {
-            function_index = PyTuple_GET_ITEM(function_index, 0);
-        }
         offset = PyLong_AsLong(function_index);
     }
+#else
+    int offset = PyLong_AsLong(function_index);
+#endif
 
     if (offset >= function_table_size || offset < -5 || offset == -1) {
         PyThreadState *tstate = PyThreadState_GET();

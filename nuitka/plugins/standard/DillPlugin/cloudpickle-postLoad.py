@@ -5,7 +5,6 @@
 
 
 # Nuitka will optimize this away, but VS code will warn about them otherwise.
-import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,22 +15,20 @@ try:
 except ImportError:
     pass
 else:
+    import sys
 
     def _create_compiled_function(module_name, func_values):
         if module_name not in compiled_function_tables:
             __import__(module_name)
-            if module_name in ("__main__", "__mp_main__") and sys.modules[
-                module_name
-            ] is sys.modules.get("__parents_main__"):
-                module_name = "__parents_main__"
+            if module_name not in compiled_function_tables:
+                module_name = getattr(sys.modules[module_name], "__name__", module_name)
                 function_index = func_values[0]
-                if type(function_index) is tuple:
-                    func_values = (function_index[1],) + func_values[1:]
-                elif function_index >= 0:
+                if type(function_index) is not str and function_index >= 0:
                     raise TypeError(
                         "Missing compiled function key for spawned main module."
                     )
 
+        # This gets the "_create_compiled_function" of the module and calls it.
         return compiled_function_tables[module_name][1](*func_values)
 
     # The helper is defined in an internal trigger module that is not in
@@ -53,11 +50,8 @@ else:
         except AttributeError:
             return orig_dynamic_function_reduce(self, func)
         else:
-            if (
-                module_name in ("__main__", "__mp_main__")
-                and module_name not in compiled_function_tables
-            ):
-                module_name = func.__globals__["__name__"]
+            if module_name not in compiled_function_tables:
+                module_name = func.__globals__.get("__name__", module_name)
 
             if module_name not in compiled_function_tables:
                 return orig_dynamic_function_reduce(self, func)
@@ -66,6 +60,7 @@ else:
                 _create_compiled_function,
                 (
                     module_name,
+                    # This gets the "_reduce_compiled_function" of the module and calls it.
                     compiled_function_tables[module_name][0](func),
                 ),
             )

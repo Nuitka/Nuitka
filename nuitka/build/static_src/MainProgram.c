@@ -840,7 +840,7 @@ static void setCommandLineParameters(int argc, wchar_t **argv) {
             if (Nuitka_MultiprocessResourceTrackerModuleEntry != NULL && i + 2 == argc &&
                 scanFilename(cmd_arg, FILENAME_EMPTY_STR "from multiprocess.resource_tracker import main; main(%d)%n",
                              &multiprocess_tracker_fd, &command_length) == 1 &&
-                command_length > 0 && cmd_arg[command_length] == 0 && multiprocess_tracker_fd >= 0) {
+                cmd_arg[command_length] == 0 && multiprocess_tracker_fd >= 0) {
                 multiprocessing_resource_tracker_arg = multiprocess_tracker_fd;
                 multiprocessing_tracker_module_name = "multiprocess.resource_tracker";
                 break;
