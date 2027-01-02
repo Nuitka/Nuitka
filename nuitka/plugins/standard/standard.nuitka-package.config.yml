@@ -11769,13 +11769,12 @@
     - patterns:
         - 'VERSION'
 
-- module-name: 'xgboost.core' # checksum: 9a3a8814
+- module-name: 'xgboost.core' # checksum: e273a4cc
   dlls:
-    - from_filenames:
-        relative_path: 'lib'
-        prefixes:
-          - 'xgboost'
-          - 'libxgboost'
+    - by_code:
+        setup_code: 'import xgboost.core'
+        filename_code: 'xgboost.core._LIB._name'
+      dest_path: 'xgboost/lib'
   anti-bloat:
     - description: 'workaround for cleanup issue'
       replacements_plain:
