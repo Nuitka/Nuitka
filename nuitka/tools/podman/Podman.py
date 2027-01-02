@@ -15,26 +15,32 @@ from nuitka.utils.Utils import (
 def getPodmanExecutablePath(logger):
     result = getExecutablePath("podman")
 
-    if getExecutablePath("podman") is None:
+    if result is None:
         if isWin32Windows():
-            logger.sysexit(
+            return logger.sysexit(
                 """\
 Cannot find 'podman'. Install it from \
 'https://github.com/containers/podman/blob/main/docs/tutorials/podman-for-windows.md'."""
             )
-        elif isLinux():
+
+        if isLinux():
             if isDebianBasedLinux():
-                logger.sysexit(
+                return logger.sysexit(
                     "Cannot find 'podman'. Install it with 'apt-get install podman'."
                 )
-            elif isFedoraBasedLinux():
-                logger.sysexit(
+
+            if isFedoraBasedLinux():
+                return logger.sysexit(
                     "Cannot find 'podman'. Install it with 'dnf install podman'."
                 )
-            else:
-                logger.sysexit(
-                    "Cannot find 'podman'. Install it with your package manager."
-                )
+
+            return logger.sysexit(
+                "Cannot find 'podman'. Install it with your package manager."
+            )
+
+        return logger.sysexit(
+            "Cannot find 'podman'. Install it and make sure it is on PATH."
+        )
 
     return result
 
