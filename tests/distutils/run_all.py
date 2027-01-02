@@ -52,6 +52,8 @@ from nuitka.utils.FileOperations import (
     putTextFileContents,
     removeDirectory,
 )
+from nuitka.utils.Utils import getArchitecture, isMacOS
+from nuitka.utils.Zipfiles import getZipFile
 
 
 def _adaptPyProjectFile(case_dir, variant):
@@ -125,6 +127,25 @@ def installBuildTools(venv, filename, is_nuitka):
         install_command,
         style="test-prepare",
     )
+
+
+def _checkMacOSWheelTag(wheel_filename):
+    if not isMacOS():
+        return
+
+    wheel_tag = "-".join(os.path.basename(wheel_filename)[:-4].rsplit("-", 3)[1:])
+    assert wheel_tag.endswith("_" + getArchitecture()), wheel_tag
+
+    with getZipFile(
+        zip_path=wheel_filename, error_exit=True, logger=test_logger
+    ) as wheel_file:
+        for filename in wheel_file.namelist():
+            if filename.endswith(".dist-info/WHEEL"):
+                metadata = wheel_file.read(filename).decode("ascii")
+                assert "Tag: " + wheel_tag in metadata.splitlines(), metadata
+                break
+        else:
+            assert False, wheel_filename
 
 
 def _handleCase(python_version, nuitka_dir, filename):
@@ -296,10 +317,9 @@ def _handleCase(python_version, nuitka_dir, filename):
 
             if "--project" not in command_desc:
                 dist_dir = os.path.join(case_dir, "dist")
-                venv.runCommand(
-                    'pip install "%s"'
-                    % (os.path.join(dist_dir, os.listdir(dist_dir)[0]))
-                )
+                wheel_filename = os.path.join(dist_dir, os.listdir(dist_dir)[0])
+                _checkMacOSWheelTag(wheel_filename)
+                venv.runCommand('pip install "%s"' % wheel_filename)
 
                 runner_binary = os.path.join(
                     venv.getVirtualenvDir(),

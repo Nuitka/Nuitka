@@ -36,6 +36,7 @@ from nuitka.utils.FileOperations import (
 from nuitka.utils.Json import writeJsonToFile, writeJsonToFilename
 from nuitka.utils.ModuleNames import ModuleName
 from nuitka.utils.Toml import loadToml
+from nuitka.utils.Utils import getArchitecture, isMacOS
 
 
 def setupNuitkaDistutilsCommands(dist, keyword, value):
@@ -406,11 +407,24 @@ class build(distutils.command.build.build):
                     for parsed_option in self._parseOptionsEntry(option, value):
                         options.append(parsed_option)
 
+            macos_target_arch = None
             for option in options:
                 if option.startswith(("--standalone", "--onefile", "--mode=")):
                     return wheel_logger.sysexit(
                         "Cannot specify mode in options when building wheels."
                     )
+                elif option.startswith("--macos-target-arch="):
+                    macos_target_arch = option.split("=", 1)[1]
+
+            if (
+                isMacOS()
+                and macos_target_arch is not None
+                and macos_target_arch != getArchitecture()
+            ):
+                return wheel_logger.sysexit(
+                    "Cannot cross compile macOS wheels; use Python running with architecture '%s'."
+                    % macos_target_arch
+                )
 
             # Enforcing having a report, so we can later check what we have done.
             report_filename = None
@@ -511,6 +525,21 @@ class bdist_nuitka(wheel.bdist_wheel.bdist_wheel):
         wheel.bdist_wheel.bdist_wheel.finalize_options(self)
         # Force module to use correct platform in name
         self.root_is_pure = False
+
+    def get_tag(self):
+        impl_tag, abi_tag, plat_tag = wheel.bdist_wheel.bdist_wheel.get_tag(self)
+
+        # The interpreter may be universal even when the compiled wheel has
+        # only one architecture. Keep wheel's minimum macOS version intact.
+        if (
+            isMacOS()
+            and not self.plat_name_supplied
+            and plat_tag.startswith("macosx_")
+            and plat_tag.endswith("_universal2")
+        ):
+            plat_tag = plat_tag.rsplit("_", 1)[0] + "_" + getArchitecture()
+
+        return impl_tag, abi_tag, plat_tag
 
     # virtual method name, spell-checker: ignore wheelfile
     def write_wheelfile(self, wheelfile_base, generator=None):
