@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools", "wheel", "nuitka"]
+build-backend = "nuitka.distutils.Build"
+
+[project]
+name = "example-namespace-pair-one"
+version = "1.0"
+
+[tool.setuptools]
+py-modules = ["one"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+shared_ns = ["*.txt"]

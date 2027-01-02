@@ -18,6 +18,7 @@ from nuitka.importing.Importing import (
     locateModule,
 )
 from nuitka.options.BuildPackageCommon import convertNuitkaOption
+from nuitka.options.CommandLineOptionsTools import splitShellPattern
 from nuitka.plugins.Plugins import setupHooks
 from nuitka.reports.CompilationReportReader import (
     getEmbeddedDataFilenames,
@@ -31,8 +32,10 @@ from nuitka.utils.FileOperations import (
     getNormalizedAbsolutePath,
     getNormalizedPathJoin,
     getUserInputNormalizedPath,
+    listDir,
     renameFile,
 )
+from nuitka.utils.Importing import hasPackageDirFilename
 from nuitka.utils.Json import writeJsonToFile, writeJsonToFilename
 from nuitka.utils.ModuleNames import ModuleName
 from nuitka.utils.Toml import loadToml
@@ -132,7 +135,9 @@ class build(distutils.command.build.build):
 
         package_name_names = []
 
-        for is_package, module_name in self._findBuildTasks():
+        for is_package, module_name in self._findBuildTasks(
+            build_lib=None, nofollow_patterns=()
+        ):
             if is_package:
                 nuitka_command.append("--include-package=%s" % module_name.asString())
                 package_name_names.append(module_name.asString())
@@ -209,18 +214,53 @@ class build(distutils.command.build.build):
 
         sys.exit(0)
 
-    def _findBuildTasks2(self):
-        """
-        Helper for _build
-        Returns list containing bool (is_package) and module_names
+    @staticmethod
+    def _splitWheelNamespacePackages(build_lib, py_packages, py_modules):
+        regular_packages = []
+        namespace_packages = []
+        modules = set(py_modules)
 
-        Algorithm for finding distinct packages:
-        1) Take minimum package
-        2) Find related packages that start with this name
-        3) Add this to the list to return, then repeat steps 1 & 2
-           until no more packages exist
+        for package_name in py_packages:
+            package_dir = getNormalizedPathJoin(build_lib, package_name.asPath())
 
-        """
+            if not os.path.isdir(package_dir):
+                wheel_logger.info(
+                    "Skipping '%s' because build_py copied no files for it."
+                    % package_name
+                )
+                continue
+
+            if hasPackageDirFilename(package_dir):
+                regular_packages.append(package_name)
+            else:
+                # PEP 420 permits independently distributed portions in the same namespace.
+                namespace_packages.append(package_name)
+                for filename, basename in listDir(package_dir):
+                    if basename.endswith(".py") and os.path.isfile(filename):
+                        modules.add(package_name.getChildNamed(basename[:-3]))
+
+        return regular_packages, sorted(modules), namespace_packages
+
+    def _filterWheelNamespaceTasks(
+        self, build_lib, py_packages, py_modules, nofollow_patterns
+    ):
+        py_packages, py_modules, namespace_packages = self._splitWheelNamespacePackages(
+            build_lib=build_lib, py_packages=py_packages, py_modules=py_modules
+        )
+
+        def skipNamespaceTask(module_name):
+            return (
+                module_name.hasOneOfNamespaces(namespace_packages)
+                and module_name.matchesToShellPatterns(nofollow_patterns).is_match
+            )
+
+        py_packages = [p for p in py_packages if not skipNamespaceTask(p)]
+        py_modules = [m for m in py_modules if not skipNamespaceTask(m)]
+
+        return py_packages, py_modules
+
+    def _findBuildTasks2(self, build_lib, nofollow_patterns):
+        """Return (is_package, module_name) tasks without overlapping roots."""
 
         builds = []
 
@@ -261,6 +301,14 @@ class build(distutils.command.build.build):
             else:
                 py_modules.append(script_module_name)
 
+        if build_lib is not None:
+            py_packages, py_modules = self._filterWheelNamespaceTasks(
+                build_lib=build_lib,
+                py_packages=py_packages,
+                py_modules=py_modules,
+                nofollow_patterns=nofollow_patterns,
+            )
+
         # Plain modules if they are not in packages to build.
         builds.extend(
             (False, current_module)
@@ -278,8 +326,10 @@ class build(distutils.command.build.build):
 
         return builds
 
-    def _findBuildTasks(self):
-        builds = self._findBuildTasks2()
+    def _findBuildTasks(self, build_lib, nofollow_patterns):
+        builds = self._findBuildTasks2(
+            build_lib=build_lib, nofollow_patterns=nofollow_patterns
+        )
         result = []
 
         for _is_package, module_name_orig in builds:
@@ -356,10 +406,13 @@ class build(distutils.command.build.build):
 
     def _getWheelBuildOptions(self):
         wheel_options = self._getWheelOptions()
+        nofollow_patterns = ["*.tests"]
         macos_target_arch = None
 
         for option in wheel_options:
-            if option.startswith("--macos-target-arch="):
+            if option.startswith("--nofollow-import-to="):
+                nofollow_patterns.extend(splitShellPattern(option.split("=", 1)[1]))
+            elif option.startswith("--macos-target-arch="):
                 macos_target_arch = option.split("=", 1)[1]
 
         if (
@@ -372,18 +425,33 @@ class build(distutils.command.build.build):
                 % macos_target_arch
             )
 
-        return wheel_options
+        return wheel_options, nofollow_patterns
 
     @staticmethod
-    def _getWheelModuleOptions(wheel_options):
+    def _getWheelModuleOptions(wheel_options, module_name, package_name):
         """Return compiler options and report filename with cleanup flag."""
         options = list(wheel_options)
+        force_namespace_option = "--module-force-namespace=%s" % (
+            package_name.asString() if package_name is not None else ""
+        )
 
         for option in options:
             if option.startswith(("--standalone", "--onefile", "--mode=")):
                 return wheel_logger.sysexit(
                     "Cannot specify mode in options when building wheels."
                 )
+
+            if (
+                option.startswith("--module-force-namespace")
+                and option != force_namespace_option
+            ):
+                return wheel_logger.sysexit(
+                    "Wheel module '%s' requires '%s', conflicting with '%s'."
+                    % (module_name, force_namespace_option, option)
+                )
+
+        if force_namespace_option not in options:
+            options.append(force_namespace_option)
 
         report_filename = None
         for option in options:
@@ -416,19 +484,13 @@ class build(distutils.command.build.build):
 
         if package_name is not None:
             output_dir = os.path.join(build_lib, package_name.asPath())
-
-            # Make sure it's found for compilation which doesn't use the
-            # package location, but pretends its a top level thing, that at
-            # runtime is then loaded more locally.
-            package_part, _include_package_name = module_name.splitModuleBasename()
-
-            python_path = os.path.join(main_package_dir, package_part.asPath())
         else:
             output_dir = build_lib
-            python_path = None
 
         options, report_info = self._getWheelModuleOptions(
             wheel_options=wheel_options,
+            module_name=module_name,
+            package_name=package_name,
         )
 
         command = [
@@ -458,7 +520,9 @@ class build(distutils.command.build.build):
         check_call(
             command,
             cwd=build_lib,
-            env=getEnvironmentWithPathAdded("PYTHONPATH", python_path, prefix=True),
+            env=getEnvironmentWithPathAdded(
+                "PYTHONPATH", main_package_dir, prefix=True
+            ),
         )
 
         wheel_logger.info(
@@ -493,9 +557,11 @@ class build(distutils.command.build.build):
         addMainScriptDirectory(main_package_dir)
 
         embedded_data_files = set()
-        wheel_options = self._getWheelBuildOptions()
+        wheel_options, nofollow_patterns = self._getWheelBuildOptions()
 
-        for build_task in self._findBuildTasks():
+        for build_task in self._findBuildTasks(
+            build_lib=build_lib, nofollow_patterns=nofollow_patterns
+        ):
             report_filename, delete_report = self._buildWheelModule(
                 build_task=build_task,
                 build_lib=build_lib,

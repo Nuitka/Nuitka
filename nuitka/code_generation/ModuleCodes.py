@@ -15,7 +15,10 @@ from nuitka.options.Options import (
 )
 from nuitka.plugins.Hooks import getModuleIncludes
 from nuitka.PythonVersions import python_version
-from nuitka.utils.CStrings import encodePythonStringToC
+from nuitka.utils.CStrings import (
+    encodePythonIdentifierToC,
+    encodePythonStringToC,
+)
 from nuitka.Version import getNuitkaVersion, getNuitkaVersionYear
 
 from .CallCodes import getCallsDeclCode
@@ -181,11 +184,13 @@ def getModuleCode(
     )
 
     if str is bytes:
-        module_dll_entry_point = "init" + module_identifier
+        module_dll_entry_point = "init" + encodePythonIdentifierToC(
+            module_name.getBasename()
+        )
         module_def_size = -1
     else:
         try:
-            module_dll_entry_point = module_name.encode("ascii")
+            module_dll_entry_point = module_name.getBasename().encode("ascii")
             module_dll_entry_point_prefix = "PyInit_"
 
             # Where possible, we default to 2-phase loading, the -1 means the
@@ -195,7 +200,7 @@ def getModuleCode(
             else:
                 module_def_size = -1
         except UnicodeEncodeError:
-            module_dll_entry_point = module_name.encode("punycode")
+            module_dll_entry_point = module_name.getBasename().encode("punycode")
             module_dll_entry_point_prefix = "PyInitU_"
             module_def_size = 0
 

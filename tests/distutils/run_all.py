@@ -148,6 +148,91 @@ def _checkMacOSWheelTag(wheel_filename):
             assert False, wheel_filename
 
 
+def _getWheelPayload(wheel_filename):
+    with getZipFile(
+        zip_path=wheel_filename, error_exit=True, logger=test_logger
+    ) as wheel_file:
+        return set(
+            name
+            for name in wheel_file.namelist()
+            if ".dist-info/" not in name and not name.endswith("/")
+        )
+
+
+def _handleNamespaceWheelPair(python_version, nuitka_dir, filename):
+    if python_version < (3,):
+        reportSkip("Namespace packages require Python 3.", ".", filename)
+        return
+
+    case_dir = os.path.abspath(filename)
+    probe_filename = os.path.join(case_dir, "NamespacePairMain.py")
+
+    for variant in ("cpython", "nuitka"):
+        with withVirtualenv(
+            "venv_namespace_" + variant, python=getPythonBinary(), logger=test_logger
+        ) as venv:
+            installBuildTools(
+                venv=venv, filename=filename, is_nuitka=variant == "nuitka"
+            )
+
+            if variant == "nuitka":
+                venv.runCommand(
+                    commands=['cd "%s"' % nuitka_dir, "python setup.py install"],
+                    style="test-prepare",
+                    env={"PYTHONWARNINGS": "ignore"},
+                )
+                removeDirectory(
+                    path=os.path.join(nuitka_dir, "Nuitka.egg-info"),
+                    logger=test_logger,
+                    ignore_errors=False,
+                    extra_recommendation=None,
+                )
+
+            wheels = {}
+
+            for part in ("one", "two"):
+                project_dir = os.path.join(case_dir, part)
+
+                for directory in ("build", "dist"):
+                    removeDirectory(
+                        os.path.join(project_dir, directory),
+                        logger=test_logger,
+                        ignore_errors=False,
+                        extra_recommendation=None,
+                    )
+
+                pyproject_filename = _adaptPyProjectFile(
+                    case_dir=project_dir, variant=variant
+                )
+
+                try:
+                    venv.runCommand(
+                        commands=[
+                            'cd "%s"' % project_dir,
+                            "python -m build --wheel --no-isolation",
+                        ],
+                        style="test-execution",
+                    )
+                finally:
+                    deleteFile(pyproject_filename, must_exist=True)
+
+                dist_dir = os.path.join(project_dir, "dist")
+                wheels[part] = os.path.join(dist_dir, os.listdir(dist_dir)[0])
+
+            assert not (
+                _getWheelPayload(wheels["one"]) & _getWheelPayload(wheels["two"])
+            )
+
+            for first, second in (("one", "two"), ("two", "one")):
+                for part in (first, second):
+                    venv.runCommand('pip install --no-deps "%s"' % wheels[part])
+
+                venv.runCommand('python "%s" both' % probe_filename)
+                venv.runCommand("pip uninstall -y example-namespace-pair-%s" % second)
+                venv.runCommand('python "%s" %s' % (probe_filename, first))
+                venv.runCommand("pip uninstall -y example-namespace-pair-%s" % first)
+
+
 def _handleCase(python_version, nuitka_dir, filename):
     # Complex stuff, pylint: disable=too-many-branches,too-many-locals,too-many-statements
 
@@ -442,7 +527,10 @@ def main():
 
         if active:
             try:
-                _handleCase(python_version, nuitka_dir, filename)
+                if filename == "example_namespace_pair_pyproject_3":
+                    _handleNamespaceWheelPair(python_version, nuitka_dir, filename)
+                else:
+                    _handleCase(python_version, nuitka_dir, filename)
             except NuitkaCalledProcessError:
                 test_logger.sysexit("Error in test case '%s'." % filename)
 

@@ -48,15 +48,18 @@ stderr: %(stderr)s"""
 
 def convertNuitkaOption(option, value):
     """Convert a [tool.nuitka] option to command line arguments."""
-    option = "--" + option.lstrip("-")
+    option_name = option.lstrip("-")
+    option = "--" + option_name
 
-    if value is None or value == "":
+    if value is None or (
+        value == "" and option_name not in ("module-force-namespace",)
+    ):
         yield option
     elif isinstance(value, bool):
         if value:
             yield option
         else:
-            yield "--no" + option.lstrip("-")
+            yield "--no" + option_name
     elif isinstance(value, Iterable) and not isinstance(value, (unicode, bytes, str)):
         for val in value:
             yield "%s=%s" % (option, val)

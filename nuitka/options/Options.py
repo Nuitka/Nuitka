@@ -2201,6 +2201,11 @@ def getMainModuleName():
         from nuitka.importing.Importing import getModuleNameAndKindFromFilename
 
         module_name = getModuleNameAndKindFromFilename(filename)[0]
+        force_namespace = getModuleForceNamespace()
+
+        if module_name is not None and force_namespace:
+            module_name = ModuleName(force_namespace).getChildNamed(module_name)
+
     elif hasPythonFlagPackageMode():
         # TODO: Doesn't work for deeply nested packages at all.
         module_name = ModuleName(os.path.basename(filename) + ".__main__")

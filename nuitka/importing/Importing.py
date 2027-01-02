@@ -26,6 +26,8 @@ from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.Errors import NuitkaCodeDeficit
 from nuitka.options.Options import (
     getMainEntryPointFilenames,
+    getMainModuleName,
+    getModuleForceNamespace,
     getOutputFolderName,
     getProjectName,
     hasPythonFlagNoCurrentDirectoryInPath,
@@ -1148,6 +1150,23 @@ def getPackageSearchPath(package_name):
     if not _setup_complete:
         return None
 
+    # A forced namespace gives the compilation root its actual runtime identity.
+    # It may be relocated on disk, so resolve its descendants relative to its
+    # supplied source directory, not an unrelated same-named external package.
+    if getModuleForceNamespace() and package_name is not None:
+        if package_name == getMainModuleName():
+            root_path = getMainEntryPointFilenames()[0]
+
+            if not os.path.isdir(root_path):
+                return OrderedSet()
+
+            return OrderedSet(
+                (root_path,)
+                + getPackageExtraScanPaths(
+                    package_name=package_name, package_dir=root_path
+                )
+            )
+
     if package_name is None:
         if hasPythonFlagPackageMode():
             # For "python -m" mode, the current directory is what CPython
@@ -1162,7 +1181,9 @@ def getPackageSearchPath(package_name):
         else:
             # The main script directory comes first, as for CPython running a
             # script, where the current directory is not searched by default.
-            result = list(_main_paths)
+            # A package's enclosing namespace directory is not a top-level
+            # import search path in a build with a known runtime namespace.
+            result = [] if getModuleForceNamespace() else list(_main_paths)
 
             if not _safe_path:
                 result.append(os.getcwd())
@@ -1287,6 +1308,11 @@ def _findModule(module_name, logger):
         logger.info("_findModule: Enter to search '%s'." % module_name)
 
     assert module_name.getBasename(), module_name
+
+    if getModuleForceNamespace() and module_name == getMainModuleName():
+        filename = getMainEntryPointFilenames()[0]
+
+        return module_name, filename, getModuleNameAndKindFromFilename(filename)[1]
 
     key = module_name
 

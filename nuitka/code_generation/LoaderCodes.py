@@ -25,6 +25,7 @@ from nuitka.ModuleRegistry import getDoneModules, getUncompiledTechnicalModules
 from nuitka.options.Options import (
     getFileReferenceMode,
     getMainModuleName,
+    getModuleForceNamespace,
     hasNonDeploymentIndicator,
     isShowInclusion,
     isStandaloneMode,
@@ -91,7 +92,7 @@ def _getModuleEntryRefName(module_name):
 
 
 def _getGetNameFuncCode():
-    if shallMakeModule():
+    if shallMakeModule() and getModuleForceNamespace() is None:
         return "getModuleNameWithPackageLoadedPrefix"
 
     return "NULL"

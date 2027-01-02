@@ -16,6 +16,7 @@ from nuitka.ModuleRegistry import getModuleByName, getOwnerFromCodeName
 from nuitka.optimizations.TraceCollections import TraceCollectionModule
 from nuitka.options.Options import (
     getFileReferenceMode,
+    getMainModuleName,
     getModuleForceNamespace,
     hasPythonFlagIsolated,
     hasPythonFlagPackageMode,
@@ -200,6 +201,13 @@ class PythonModuleBase(NodeBase):
             current = filename
 
             levels = full_name.count(".")
+            force_namespace = getModuleForceNamespace()
+
+            # Source-relative paths inside a compiled unit remain relative to
+            # the binary even though its forced runtime module name is qualified.
+            if force_namespace and full_name.hasNamespace(getMainModuleName()):
+                levels -= ModuleName(force_namespace).count(".") + 1
+
             if (
                 self.isCompiledPythonPackage()
                 and not self.isCompiledPythonNamespacePackage()
@@ -767,16 +775,6 @@ class CompiledPythonModule(
             self.isMainModule() and hasPythonFlagPackageMode()
         ) or self.module_name.isMultidistModuleName():
             return "__main__"
-
-        force_namespace = getModuleForceNamespace()
-
-        if force_namespace is not None:
-            full_name = self.getFullName().asString()
-
-            if force_namespace:
-                return force_namespace + "." + full_name
-
-            return full_name
 
         return self.getFullName().asString()
 
