@@ -1,7 +1,7 @@
 #     Copyright 2026, Kay Hayen, mailto:kay.hayen@gmail.com find license text at end of file
 
 
-"""Standard plug-in to make multiprocessing and joblib work well.
+"""Standard plug-in for multiprocessing, multiprocess and joblib.
 
 On Windows, the multiprocessing modules forks new processes which then have
 to start from scratch. This won't work if there is no "sys.executable" to
@@ -62,7 +62,7 @@ class NuitkaPluginMultiprocessingWorkarounds(NuitkaPluginBase):
 import sys
 # If the multiprocessing fork flag is present, scrub the arguments so that the
 # user code (which might use argparse) doesn't see them. Save them in builtins
-# so we can restore them later when calling multiprocessing.spawn.spawn_main.
+# so we can restore them later when starting the child.
 if "--multiprocessing-fork" in sys.argv:
     # Use builtins to store the args so they are available globally even in functions
     # without needing to pass them around or use global keyword everywhere.
@@ -77,7 +77,7 @@ if "--multiprocessing-fork" in sys.argv:
                 "Scrubbing multiprocessing fork arguments from sys.argv.",
             )
 
-        if full_name in ("multiprocessing", "anyio"):
+        if full_name in ("multiprocessing", "multiprocess", "anyio"):
             if isDllMode():
                 # Plain DLL mode has no process executable of its own, the host
                 # process is what gets spawned, so use its argv[0].
@@ -132,26 +132,47 @@ def _reduce_compiled_method(m):
 ForkingPickler.register(type(C().f), _reduce_compiled_method)
 if str is bytes:
     ForkingPickler.register(type(C.f), _reduce_compiled_method)
-
-if str is not bytes:
-    import multiprocessing.spawn
-
-    if not hasattr(multiprocessing.spawn, "__nuitka_original_fixup_main_from_path"):
-        multiprocessing.spawn.__nuitka_original_fixup_main_from_path = multiprocessing.spawn._fixup_main_from_path
-
-        def _fixup_main_from_path_for_nuitka(main_path):
-            assert main_path is not None
-
-            import __parents_main__ as parents_main
-
-            parents_main.__spec__ = None
-            sys.modules["__main__"] = parents_main
-            sys.modules["__mp_main__"] = parents_main
-
-        multiprocessing.spawn._fixup_main_from_path = _fixup_main_from_path_for_nuitka
 """,
                 """\
 Monkey patching "multiprocessing" for compiled methods.""",
+            )
+
+        if full_name in ("multiprocessing", "multiprocess") and python_version >= 0x300:
+            code = """\
+import sys
+import %s.spawn as spawn
+
+if not hasattr(spawn, "__nuitka_original_fixup_main_from_path"):
+    spawn.__nuitka_original_fixup_main_from_path = spawn._fixup_main_from_path
+
+    def _fixup_main_from_path_for_nuitka(main_path):
+        assert main_path is not None
+
+        import __parents_main__ as parents_main
+
+        parents_main.__spec__ = None
+        sys.modules["__main__"] = parents_main
+        sys.modules["__mp_main__"] = parents_main
+
+    spawn._fixup_main_from_path = _fixup_main_from_path_for_nuitka
+""" % full_name
+
+            if full_name == "multiprocess":
+                code += """
+
+if not hasattr(spawn, "__nuitka_original_get_command_line"):
+    spawn.__nuitka_original_get_command_line = spawn.get_command_line
+
+    def _getCommandLineForNuitka(**kwds):
+        return spawn.__nuitka_original_get_command_line(**kwds) + ["--nuitka-multiprocess"]
+
+    spawn.get_command_line = _getCommandLineForNuitka
+"""
+
+            yield (
+                code,
+                """\
+Monkey patching "%s" for compiled child processes.""" % full_name,
             )
 
         if full_name == "multiprocessing" and python_version >= 0x300:
@@ -322,7 +343,7 @@ Monkey patching "anyio.to_process" for worker start.""",
     def createFakeModuleDependency(self, module):
         full_name = module.getFullName()
 
-        if full_name not in ("multiprocessing", "anyio"):
+        if full_name not in ("multiprocessing", "multiprocess", "anyio"):
             return
 
         if (
@@ -350,7 +371,6 @@ Monkey patching "anyio.to_process" for worker start.""",
 def __nuitka_freeze_support():
     import sys
     import builtins
-    import multiprocessing.spawn
 
     # This is a variant of freeze_support that will work for multiprocessing and
     # joblib equally well.
@@ -361,6 +381,11 @@ def __nuitka_freeze_support():
 
     sys.argv = builtins.__nuitka_original_args
     del builtins.__nuitka_original_args
+
+    spawn_module_name = "multiprocessing.spawn"
+    if sys.argv[-1] == "--nuitka-multiprocess":
+        sys.argv.pop()
+        spawn_module_name = "multiprocess.spawn"
 
     for arg in sys.argv[2:]:
         try:
@@ -377,7 +402,7 @@ def __nuitka_freeze_support():
     # Otherwise main module names will not work.
     sys.modules["__main__"] = sys.modules["__parents_main__"]
 
-    multiprocessing.spawn.spawn_main(**kwds)
+    __import__(spawn_module_name, fromlist=("spawn_main",)).spawn_main(**kwds)
 __nuitka_freeze_support()
 """
         else:
@@ -409,7 +434,7 @@ __nuitka_freeze_support()
     ):
         # Enforce recursion in to multiprocessing for accelerated mode, which
         # would normally avoid this.
-        if module_name.hasNamespace("multiprocessing"):
+        if module_name.hasOneOfNamespaces("multiprocessing", "multiprocess"):
             return True, "Multiprocessing plugin needs this to monkey patch it."
 
     def decideCompilation(self, module_name):

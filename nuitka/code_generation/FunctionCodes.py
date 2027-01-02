@@ -5,6 +5,7 @@
 
 from nuitka.PythonVersions import python_version
 from nuitka.Tracing import code_generation_logger
+from nuitka.utils.CStrings import encodePythonIdentifierToC
 
 from .AnnotateFunctionCodes import (
     generateAnnotateFunctionCreationCode,
@@ -216,7 +217,22 @@ def getFunctionMakerCode(
     # TODO: Make it optional, only dill plugin really uses that table to
     # transport the C code implementation pointers.
     if function_impl_identifier != "NULL":
-        context.addFunctionCreationInfo(function_impl_identifier)
+        function_key = None
+        if python_version >= 0x300 and context.getModuleName() in (
+            "__main__",
+            "__parents_main__",
+        ):
+            # Spawn compiles the same script with a different module name and
+            # can optimize away different functions and closure variables.
+            function_key = "%s:%d:%s" % (
+                function_identifier[len(context.getModuleCodeName()) :],
+                function_body.getCodeObject().getLineNumber(),
+                ",".join(
+                    encodePythonIdentifierToC(variable.getName())
+                    for variable in closure_variables
+                ),
+            )
+        context.addFunctionCreationInfo((function_impl_identifier, function_key))
 
     return result
 

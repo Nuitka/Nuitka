@@ -15,10 +15,18 @@ try:
 except ImportError:
     pass
 else:
+    import sys
 
     def _create_compiled_function(module_name, func_values):
         if module_name not in compiled_function_tables:
             __import__(module_name)
+            if module_name not in compiled_function_tables:
+                module_name = getattr(sys.modules[module_name], "__name__", module_name)
+                function_index = func_values[0]
+                if type(function_index) is not str and function_index >= 0:
+                    raise TypeError(
+                        "Missing compiled function key for spawned main module."
+                    )
 
         # This gets the "_create_compiled_function" of the module and calls it.
         return compiled_function_tables[module_name][1](*func_values)
@@ -42,6 +50,9 @@ else:
         except AttributeError:
             return orig_dynamic_function_reduce(self, func)
         else:
+            if module_name not in compiled_function_tables:
+                module_name = func.__globals__.get("__name__", module_name)
+
             if module_name not in compiled_function_tables:
                 return orig_dynamic_function_reduce(self, func)
 

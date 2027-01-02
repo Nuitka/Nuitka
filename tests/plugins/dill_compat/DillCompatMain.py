@@ -295,10 +295,77 @@ def test_nested_functions():
     print("out")
 
 
+def test_uncompiled_closures():
+    namespace = globals()
+    exec(
+        """
+def make_closure(*args):
+    if args:
+        x = args[0]
+    return lambda: x
+
+def make_counter():
+    n = 0
+    def inc():
+        nonlocal n
+        n += 1
+    return inc, lambda: n
+
+def make_fact():
+    def fact(n):
+        return 1 if n < 2 else n * fact(n - 1)
+    return fact
+""",
+        namespace,
+    )
+    make_closure = namespace["make_closure"]
+
+    def make_compiled_closure(x):
+        return lambda: x
+
+    cell = make_closure(45).__closure__[0]
+    compiled_cell = make_compiled_closure(47).__closure__[0]
+
+    for recurse in (False, True):
+        dill.settings["recurse"] = recurse
+
+        for protocol in range(dill.HIGHEST_PROTOCOL + 1):
+            empty = dill.copy(make_closure().__closure__[0], protocol)
+            assert type(empty) is type(cell)
+            try:
+                empty.cell_contents
+            except ValueError:
+                pass
+            else:
+                assert False, empty
+
+            inc, get = dill.copy(namespace["make_counter"](), protocol)
+            assert inc.__closure__[0] is get.__closure__[0]
+            inc()
+            assert get() == 1
+
+            restored = dill.copy(make_closure(compiled_cell).__closure__[0], protocol)
+            assert type(restored) is type(cell)
+            assert type(restored.cell_contents) is type(compiled_cell)
+            assert restored.cell_contents.cell_contents == 47
+
+            restored = dill.copy(make_compiled_closure(cell).__closure__[0], protocol)
+            assert type(restored) is type(compiled_cell)
+            assert type(restored.cell_contents) is type(cell)
+            assert restored.cell_contents.cell_contents == 45
+
+            # Recursion limit of "dill" itself with "recurse" enabled.
+            if not recurse:
+                assert dill.copy(namespace["make_fact"](), protocol)(5) == 120
+
+    print("uncompiled closures OK")
+
+
 # Doesn't work for Python2, but right now we don't aim to
 # fix this unless a commercial user requests it.
 if str is not bytes:
     test_nested_functions()
+    test_uncompiled_closures()
 
 test_member_functions()
 test_class_instances()

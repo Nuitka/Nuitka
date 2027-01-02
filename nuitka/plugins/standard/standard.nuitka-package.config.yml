@@ -3770,6 +3770,13 @@
     - depends:
         - 'mssql_python.ddbc_bindings'
 
+- module-name: 'multiprocess.spawn' # checksum: a428bef5
+  anti-bloat:
+    - description: "workaround for 'sys.frozen' not being set"
+      replacements_plain:
+        "getattr(sys, 'frozen', False)": 'True'
+      when: 'not module_mode'
+
 - module-name: 'multiprocess.util' # checksum: df30b465
   anti-bloat:
     - description: 'avoid test module usage'

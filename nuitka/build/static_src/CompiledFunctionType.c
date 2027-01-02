@@ -1419,7 +1419,7 @@ void Nuitka_Function_EnableConstReturnGeneric(struct Nuitka_FunctionObject *func
 
 #ifdef _NUITKA_PLUGIN_DILL_ENABLED
 int Nuitka_Function_GetFunctionCodeIndex(PyThreadState *tstate, struct Nuitka_FunctionObject *function,
-                                         function_impl_code const *function_table) {
+                                         struct Nuitka_FunctionTableEntry const *function_table) {
 
     if (function->m_c_code == _Nuitka_FunctionEmptyCodeTrueImpl) {
         return -2;
@@ -1437,11 +1437,11 @@ int Nuitka_Function_GetFunctionCodeIndex(PyThreadState *tstate, struct Nuitka_Fu
         return -5;
     }
 
-    function_impl_code const *current = function_table;
+    struct Nuitka_FunctionTableEntry const *current = function_table;
     int offset = 0;
 
-    while (*current != NULL) {
-        if (*current == function->m_c_code) {
+    while (current->impl != NULL) {
+        if (current->impl == function->m_c_code) {
             break;
         }
 
@@ -1449,7 +1449,7 @@ int Nuitka_Function_GetFunctionCodeIndex(PyThreadState *tstate, struct Nuitka_Fu
         offset += 1;
     }
 
-    if (*current == NULL) {
+    if (current->impl == NULL) {
         SET_CURRENT_EXCEPTION_TYPE0_STR(tstate, PyExc_TypeError, "Cannot find compiled function in module.");
         return -1;
     }
@@ -1458,7 +1458,7 @@ int Nuitka_Function_GetFunctionCodeIndex(PyThreadState *tstate, struct Nuitka_Fu
 }
 
 PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *function,
-                                           function_impl_code const *function_table) {
+                                           struct Nuitka_FunctionTableEntry const *function_table) {
     PyThreadState *tstate = PyThreadState_GET();
 
     int offset = Nuitka_Function_GetFunctionCodeIndex(tstate, function, function_table);
@@ -1471,7 +1471,10 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     PyObject *code_object_desc = Nuitka_Function_ExtractCodeObjectDescription(tstate, function);
 
     PyObject *result = MAKE_TUPLE_EMPTY(tstate, 11);
-    PyTuple_SET_ITEM(result, 0, Nuitka_PyLong_FromLong(offset));
+    PyTuple_SET_ITEM(result, 0,
+                     (offset >= 0 && function_table[offset].key != NULL)
+                         ? Nuitka_String_FromString(function_table[offset].key)
+                         : Nuitka_PyLong_FromLong(offset));
     PyTuple_SET_ITEM(result, 1, code_object_desc);
     PyTuple_SET_ITEM(result, 2, Nuitka_Function_get_defaults((PyObject *)function, NULL));
 #if PYTHON_VERSION >= 0x300
@@ -1528,13 +1531,27 @@ PyObject *Nuitka_Function_GetFunctionState(struct Nuitka_FunctionObject *functio
     return result;
 }
 
-struct Nuitka_FunctionObject *
-Nuitka_Function_CreateFunctionViaCodeIndex(PyObject *module, PyObject *function_qualname, PyObject *function_index,
-                                           PyObject *code_object_desc, PyObject *constant_return_value,
-                                           PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
-                                           PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
-                                           function_impl_code const *function_table, int function_table_size) {
+struct Nuitka_FunctionObject *Nuitka_Function_CreateFunctionViaCodeIndex(
+    PyObject *module, PyObject *function_qualname, PyObject *function_index, PyObject *code_object_desc,
+    PyObject *constant_return_value, PyObject *defaults, PyObject *kw_defaults, PyObject *doc, PyObject *closure,
+    PyObject *annotations, PyObject *func_dict, PyObject *func_module_name,
+    struct Nuitka_FunctionTableEntry const *function_table, int function_table_size) {
+#if PYTHON_VERSION >= 0x300
+    int offset = -1;
+    if (Nuitka_String_CheckExact(function_index)) {
+        for (int i = 0; i < function_table_size; i++) {
+            char const *key = function_table[i].key;
+            if (key != NULL && Nuitka_Unicode_CompareWithASCIIString(function_index, key) == 0) {
+                offset = i;
+                break;
+            }
+        }
+    } else {
+        offset = PyLong_AsLong(function_index);
+    }
+#else
     int offset = PyLong_AsLong(function_index);
+#endif
 
     if (offset >= function_table_size || offset < -5 || offset == -1) {
         PyThreadState *tstate = PyThreadState_GET();
@@ -1615,7 +1632,7 @@ Nuitka_Function_CreateFunctionViaCodeIndex(PyObject *module, PyObject *function_
     }
 
     struct Nuitka_FunctionObject *result =
-        Nuitka_Function_New(offset >= 0 ? function_table[offset] : NULL, code_object->co_name,
+        Nuitka_Function_New(offset >= 0 ? function_table[offset].impl : NULL, code_object->co_name,
 #if PYTHON_VERSION >= 0x300
                             function_qualname,
 #endif
