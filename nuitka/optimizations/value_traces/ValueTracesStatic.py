@@ -1219,23 +1219,17 @@ class MustHaveValueQueryContext(object):
     so answers can be cached to avoid exponential revisits of shared merge
     traces.
 
-    While a loop trace assumes itself to have a value, results are only valid
-    under that assumption, and therefore get their own cache scope, which is
-    discarded when the assumption no longer applies.
+    Even when an active loop trace assumes itself to have a value, answers
+    can be shared within the query: all callers combine them by short-circuit
+    conjunction, so a negative answer to any outstanding assumption fails the
+    whole query. In that case, discard all answers that may have depended on
+    an optimistic assumption.
     """
 
-    __slots__ = ("cache", "cache_stack")
+    __slots__ = ("cache",)
 
     def __init__(self):
         self.cache = {}
-        self.cache_stack = []
-
-    def pushScope(self):
-        self.cache_stack.append(self.cache)
-        self.cache = {}
-
-    def popScope(self):
-        self.cache = self.cache_stack.pop()
 
 
 class UnchangedResumeTraceQueryContext(object):
@@ -1640,46 +1634,43 @@ class ValueTraceLoop(ValueTraceMergeBase):
                 return cached
 
         self.recursion = True
-        context.pushScope()
 
-        try:
-            for previous in self.previous:
-                if not previous.mustHaveValue(context):
-                    result = False
-                    break
-            else:
-                result = True
-        finally:
-            context.popScope()
-            self.recursion = False
+        for previous in self.previous:
+            if not previous.mustHaveValue(context):
+                context.cache.clear()
+                context.cache[self] = False
+                self.recursion = False
+                return False
 
-        context.cache[self] = result
-
-        return result
+        context.cache[self] = True
+        self.recursion = False
+        return True
 
     @staticmethod
     def mustNotHaveValue():
         return False
 
+    # Incomplete loop alternatives still describe only the observed paths,
+    # not every value that a later iteration may receive.
     def hasShapeListExact(self):
-        return self.type_shapes == _only_list_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_list_shape
 
     def hasShapeDictionaryExact(self):
-        return self.type_shapes == _only_dict_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_dict_shape
 
     def hasShapeStrExact(self):
-        return self.type_shapes == _only_str_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_str_shape
 
     def hasShapeUnicodeExact(self):
-        return self.type_shapes == _only_unicode_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_unicode_shape
 
     if str is bytes:
 
         def hasShapeStrOrUnicodeExact(self):
-            return (
-                self.hasShapeStrExact()
-                or self.hasShapeUnicodeExact()
-                or self.type_shapes == _str_plus_unicode_shape
+            return not self.shapes_incomplete and self.type_shapes in (
+                _only_str_shape,
+                _only_unicode_shape,
+                _str_plus_unicode_shape,
             )
 
     else:
@@ -1687,13 +1678,13 @@ class ValueTraceLoop(ValueTraceMergeBase):
         hasShapeStrOrUnicodeExact = hasShapeUnicodeExact
 
     def hasShapeBytesExact(self):
-        return self.type_shapes == _only_bytes_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_bytes_shape
 
     def hasShapeTypeExact(self):
-        return self.type_shapes == _only_type_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_type_shape
 
     def hasShapeBoolExact(self):
-        return self.type_shapes == _only_bool_shape
+        return not self.shapes_incomplete and self.type_shapes == _only_bool_shape
 
 
 _only_list_shape = frozenset((tshape_list,))

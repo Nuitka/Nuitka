@@ -15,6 +15,7 @@ from nuitka.__past__ import (  # pylint: disable=redefined-builtin
 from nuitka.containers.OrderedSets import OrderedSet
 from nuitka.options.Options import (
     assumeYesForDownloads,
+    getFileReferenceMode,
     getMacOSBundleIconFilename,
     getMacOSIconPaths,
     getWindowsIconExecutablePath,
@@ -22,6 +23,7 @@ from nuitka.options.Options import (
     isStandaloneMode,
     requireNoDebugImmortalAssumptions,
     shallCreateAppBundle,
+    shallMakeModule,
 )
 from nuitka.plugins.PluginBase import NuitkaPluginBase
 from nuitka.plugins.Plugins import (
@@ -1849,6 +1851,17 @@ For the standard PySide2 incomplete workarounds are applied. For \
 full support consider provided information.""",
                 mnemonic="pyside2",
             )
+
+            if (
+                getFileReferenceMode() == "runtime"
+                and not isStandaloneMode()
+                and not shallMakeModule()
+            ):
+                self.warning("""\
+With '--file-reference-choice=runtime', the included PySide2 package looks for \
+its extension modules in a 'PySide2' directory next to the executable. Use \
+'--file-reference-choice=original' for acceleration with the installed package, \
+or provide the compatible runtime package files at that location.""")
 
             if python_version < 0x360:
                 self.sysexit(
