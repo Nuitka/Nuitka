@@ -152,6 +152,8 @@ def _getSiteCustomizeCode():
 import json
 import linecache
 import os
+import sys
+import types
 
 _record_directory = os.environ.get("NUITKA_SOURCE_INCLUSION_RECORDS")
 
@@ -159,32 +161,62 @@ if _record_directory:
     _recorded_modules = {}
     _original_getlines = linecache.getlines
 
+    def _record_module_source(filename, lines, module_globals):
+        module_name = module_globals.get("__name__")
+        module_filename = module_globals.get("__file__")
+        module_name_type = type(module_name)
+
+        if (
+            (module_name_type is not str and module_name_type is not type(u""))
+            or module_filename is None
+            or module_name in _recorded_modules
+        ):
+            return
+
+        try:
+            module_filename = os.path.normcase(os.path.abspath(module_filename))
+        except (TypeError, ValueError):
+            return
+
+        if module_filename == filename:
+            _recorded_modules[module_name] = True
+
+            record_filename = os.path.join(
+                _record_directory, "records-%d.jsonl" % os.getpid()
+            )
+
+            record_file = open(record_filename, "a")
+            try:
+                record_file.write(json.dumps([module_name, lines]))
+                record_file.write("\n")
+            finally:
+                record_file.close()
+
     def _recording_getlines(filename, module_globals=None):
         lines = _original_getlines(filename, module_globals)
 
-        if lines and module_globals is not None:
-            module_name = module_globals.get("__name__")
-            module_filename = module_globals.get("__file__")
+        if lines:
+            normalized_filename = os.path.normcase(os.path.abspath(filename))
 
-            if (
-                module_name is not None
-                and module_filename is not None
-                and module_name not in _recorded_modules
-                and os.path.normcase(os.path.abspath(module_filename))
-                == os.path.normcase(os.path.abspath(filename))
-            ):
-                _recorded_modules[module_name] = True
+            if module_globals is not None:
+                _record_module_source(normalized_filename, lines, module_globals)
+            else:
+                for module in tuple(sys.modules.values()):
+                    if issubclass(type(module), types.ModuleType):
+                        module_globals = types.ModuleType.__dict__["__dict__"].__get__(
+                            module
+                        )
 
-                record_filename = os.path.join(
-                    _record_directory, "records-%d.jsonl" % os.getpid()
-                )
+                        module_filename_type = type(module_globals.get("__file__"))
 
-                record_file = open(record_filename, "a")
-                try:
-                    record_file.write(json.dumps([module_name, lines]))
-                    record_file.write("\n")
-                finally:
-                    record_file.close()
+                        if (
+                            module_filename_type is str
+                            or module_filename_type is bytes
+                            or module_filename_type is type(u"")
+                        ):
+                            _record_module_source(
+                                normalized_filename, lines, module_globals
+                            )
 
         return lines
 
