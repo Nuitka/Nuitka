@@ -242,6 +242,25 @@ reportKwCall(
     lambda: eval("fn(1, **d)", {"fn": kw_star_func, "d": {RaisingEqStr("z"): 2}}),
 )
 
+
+def closureAssignmentReleaseEscape():
+    buf = None
+
+    class Rebinder(object):
+        def __del__(self):
+            nonlocal buf
+            buf = None
+
+    buf = Rebinder()
+    buf = []
+    try:
+        buf.append(1)
+    except AttributeError as e:
+        print("closure assign same:", type(e).__name__, buf)
+
+
+closureAssignmentReleaseEscape()
+
 #     Python tests originally created or extracted from other peoples work. The
 #     parts were too small to be protected.
 #

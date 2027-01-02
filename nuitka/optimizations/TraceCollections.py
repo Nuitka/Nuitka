@@ -438,8 +438,9 @@ class TraceCollectionBase(object):
         return self.variable_traces[variable][self.variable_actives[variable]]
 
     def getVariableTraceForRead(self, variable):
-        # Without the GIL, another thread can rebind or empty a closure
-        # between bytecodes even in the absence of a Python callback.
+        # Without the GIL, another thread can rebind or empty a closure or a
+        # module variable between bytecodes even in the absence of a Python
+        # callback.
         if (
             variable.shared_users
             and variable.isLocalVariable()
@@ -447,6 +448,8 @@ class TraceCollectionBase(object):
             and variable.hasAccessesOutsideOf(self.owner) is not False
         ):
             self.markClosureVariableAsUnknown(variable)
+        elif variable.isModuleVariable() and not states.has_guaranteed_runtime_gil:
+            self.markActiveVariableAsUnknown(variable)
 
         return self.getVariableCurrentTrace(variable)
 
@@ -667,6 +670,12 @@ class TraceCollectionBase(object):
         for variable in self.variable_actives:
             variable.removeAllKnowledge(self)
 
+    def _onVariableSetPreviousRelease(self, variable_trace):
+        # The previous value is released after the new value is stored, and
+        # its "__del__" may run code that assigns variables, this one too.
+        if variable_trace.previous.getReleaseEscape().isControlFlowEscape():
+            self.onControlFlowEscape(variable_trace.getAssignNode())
+
     def onVariableSet(self, variable, version, assign_node):
         variable_trace = ValueTraceAssign(
             self.owner,
@@ -676,6 +685,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -708,6 +718,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -720,6 +731,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -735,6 +747,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 
@@ -747,6 +760,7 @@ class TraceCollectionBase(object):
 
         self.variable_traces[variable][version] = variable_trace
         self.markCurrentVariableTrace(variable, version)
+        self._onVariableSetPreviousRelease(variable_trace)
 
         return variable_trace
 

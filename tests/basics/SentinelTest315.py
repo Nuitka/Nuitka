@@ -28,6 +28,11 @@ comprehension_value = [sentinel("COMPREHENSION") for _ in range(1)][0]
 alias = sentinel
 alias_value = alias("ALIAS")
 
+
+def make_alias_sentinel():
+    return alias("FUNCTION_ALIAS")
+
+
 print("type:", type(MISSING) is sentinel, isinstance(MISSING, sentinel))
 print("type name:", sentinel.__name__, type(sentinel).__name__)
 print("name:", MISSING.__name__)
@@ -38,6 +43,7 @@ print("class module:", Container.VALUE.__module__)
 print("comprehension module:", comprehension_value.__module__)
 print("default module:", make_default().__module__)
 print("alias module:", alias_value.__module__)
+print("function alias module:", make_alias_sentinel().__module__)
 
 print("identity:", MISSING is MISSING, MISSING == MISSING)
 other = sentinel("MISSING")
