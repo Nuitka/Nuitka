@@ -333,14 +333,153 @@ class build(distutils.command.build.build):
         for result in convertNuitkaOption(option, value):
             yield result
 
-    def _build(self, build_lib):
-        # High complexity,
-        # pylint: disable=too-many-branches,too-many-locals,too-many-statements
+    def _getWheelOptions(self):
+        options = []
 
+        toml_filename = os.getenv("NUITKA_TOML_FILE")
+        if toml_filename:
+            toml_filename = getUserInputNormalizedPath(toml_filename)
+
+            toml_options = loadToml(toml_filename)
+
+            for option, value in toml_options.get("nuitka", {}).items():
+                options.extend(self._parseOptionsEntry(option, value))
+
+            for option, value in toml_options.get("tool", {}).get("nuitka", {}).items():
+                options.extend(self._parseOptionsEntry(option, value))
+
+        if "nuitka" in self.distribution.command_options:
+            for option, value in self.distribution.command_options["nuitka"].items():
+                options.extend(self._parseOptionsEntry(option, value))
+
+        return options
+
+    def _getWheelBuildOptions(self):
+        wheel_options = self._getWheelOptions()
+        macos_target_arch = None
+
+        for option in wheel_options:
+            if option.startswith("--macos-target-arch="):
+                macos_target_arch = option.split("=", 1)[1]
+
+        if (
+            isMacOS()
+            and macos_target_arch is not None
+            and macos_target_arch != getArchitecture()
+        ):
+            return wheel_logger.sysexit(
+                "Cannot cross compile macOS wheels; use Python running with architecture '%s'."
+                % macos_target_arch
+            )
+
+        return wheel_options
+
+    @staticmethod
+    def _getWheelModuleOptions(wheel_options):
+        """Return compiler options and report filename with cleanup flag."""
+        options = list(wheel_options)
+
+        for option in options:
+            if option.startswith(("--standalone", "--onefile", "--mode=")):
+                return wheel_logger.sysexit(
+                    "Cannot specify mode in options when building wheels."
+                )
+
+        report_filename = None
+        for option in options:
+            if option.startswith("--report="):
+                report_filename = getUserInputNormalizedPath(option.split("=", 1)[1])
+
+        if report_filename is None:
+            options.append("--report=compilation-report.xml")
+            report_filename = "compilation-report.xml"
+            delete_report = True
+        else:
+            delete_report = False
+
+        return options, (report_filename, delete_report)
+
+    def _buildWheelModule(self, build_task, build_lib, main_package_dir, wheel_options):
+        is_package, module_name = build_task
+
+        # Nuitka wants the main package by filename, probably we should stop
+        # needing that.
+        module_name, main_filename, _module_kind, finding = locateModule(
+            module_name=module_name,
+            parent_package=None,
+            level=0,
+        )
+
+        package_name = module_name.getPackageName()
+
+        assert finding == "absolute", finding
+
+        if package_name is not None:
+            output_dir = os.path.join(build_lib, package_name.asPath())
+
+            # Make sure it's found for compilation which doesn't use the
+            # package location, but pretends its a top level thing, that at
+            # runtime is then loaded more locally.
+            package_part, _include_package_name = module_name.splitModuleBasename()
+
+            python_path = os.path.join(main_package_dir, package_part.asPath())
+        else:
+            output_dir = build_lib
+            python_path = None
+
+        options, report_info = self._getWheelModuleOptions(
+            wheel_options=wheel_options,
+        )
+
+        command = [
+            sys.executable,
+            "-m",
+            "nuitka",
+            "--mode=%s" % ("package" if is_package else "module"),
+            "--enable-plugin=pylint-warnings",
+            "--output-dir=%s" % output_dir,
+            "--nofollow-import-to=*.tests",
+            "--nowarn-mnemonic=compiled-package-hidden-by-package",
+            "--remove-output",
+            # Note: For when we are debugging module mode of Nuitka, not for general use.
+            # "--debug",
+            # "--trace",
+            # "--python-flag=-v"
+        ]
+        command.extend(options)
+        del options
+
+        command.append(main_filename)
+
+        wheel_logger.info(
+            "Building: '%s' with command '%s'" % (module_name.asString(), command)
+        )
+
+        check_call(
+            command,
+            cwd=build_lib,
+            env=getEnvironmentWithPathAdded("PYTHONPATH", python_path, prefix=True),
+        )
+
+        wheel_logger.info(
+            "Finished compilation of '%s'." % module_name.asString(), style="green"
+        )
+
+        return report_info
+
+    @staticmethod
+    def _cleanupWheelBuildFiles(build_lib, embedded_data_files):
+        for filename in getFileList(
+            build_lib, only_suffixes=(".py", ".pyw", ".pyc", ".pyo")
+        ):
+            deleteFile(filename, must_exist=True)
+
+        for filename in embedded_data_files:
+            deleteFile(filename, must_exist=True)
+
+    def _build(self, build_lib):
         old_dir = os.getcwd()
 
-        # Let's use the python source files in the build_lib since these should
-        # get copied over.
         os.chdir(build_lib)
 
         if self.distribution.package_dir and "" in self.distribution.package_dir:
@@ -351,129 +490,17 @@ class build(distutils.command.build.build):
         else:
             main_package_dir = getNormalizedAbsolutePath(build_lib)
 
-        # Search in the build directory preferably.
         addMainScriptDirectory(main_package_dir)
 
         embedded_data_files = set()
+        wheel_options = self._getWheelBuildOptions()
 
-        for is_package, module_name in self._findBuildTasks():
-            # Nuitka wants the main package by filename, probably we should stop
-            # needing that.
-            module_name, main_filename, _module_kind, finding = locateModule(
-                module_name=module_name,
-                parent_package=None,
-                level=0,
-            )
-
-            package_name = module_name.getPackageName()
-
-            # Check expectations, e.g. do not compile built-in modules.
-            assert finding == "absolute", finding
-
-            if package_name is not None:
-                output_dir = os.path.join(build_lib, package_name.asPath())
-
-                # Make sure it's found for compilation which doesn't use the
-                # package location, but pretends its a top level thing, that at
-                # runtime is then loaded more locally.
-                package_part, _include_package_name = module_name.splitModuleBasename()
-
-                python_path = os.path.join(main_package_dir, package_part.asPath())
-            else:
-                output_dir = build_lib
-                python_path = None
-
-            options = []
-
-            toml_filename = os.getenv("NUITKA_TOML_FILE")
-            if toml_filename:
-                toml_filename = getUserInputNormalizedPath(toml_filename)
-
-                toml_options = loadToml(toml_filename)
-
-                for option, value in toml_options.get("nuitka", {}).items():
-                    options.extend(self._parseOptionsEntry(option, value))
-
-                for option, value in (
-                    toml_options.get("tool", {}).get("nuitka", {}).items()
-                ):
-                    options.extend(self._parseOptionsEntry(option, value))
-
-            # Process any extra options from setuptools
-            if "nuitka" in self.distribution.command_options:
-                for option, value in self.distribution.command_options[
-                    "nuitka"
-                ].items():
-                    for parsed_option in self._parseOptionsEntry(option, value):
-                        options.append(parsed_option)
-
-            macos_target_arch = None
-            for option in options:
-                if option.startswith(("--standalone", "--onefile", "--mode=")):
-                    return wheel_logger.sysexit(
-                        "Cannot specify mode in options when building wheels."
-                    )
-                elif option.startswith("--macos-target-arch="):
-                    macos_target_arch = option.split("=", 1)[1]
-
-            if (
-                isMacOS()
-                and macos_target_arch is not None
-                and macos_target_arch != getArchitecture()
-            ):
-                return wheel_logger.sysexit(
-                    "Cannot cross compile macOS wheels; use Python running with architecture '%s'."
-                    % macos_target_arch
-                )
-
-            # Enforcing having a report, so we can later check what we have done.
-            report_filename = None
-            for option in options:
-                if option.startswith("--report="):
-                    report_filename = getUserInputNormalizedPath(
-                        option.split("=", 1)[1]
-                    )
-
-            if report_filename is None:
-                options.append("--report=compilation-report.xml")
-                report_filename = "compilation-report.xml"
-                delete_report = True
-            else:
-                delete_report = False
-
-            command = [
-                sys.executable,
-                "-m",
-                "nuitka",
-                "--mode=%s" % ("package" if is_package else "module"),
-                "--enable-plugin=pylint-warnings",
-                "--output-dir=%s" % output_dir,
-                "--nofollow-import-to=*.tests",
-                "--nowarn-mnemonic=compiled-package-hidden-by-package",
-                "--remove-output",
-                # Note: For when we are debugging module mode of Nuitka, not for general use.
-                # "--debug",
-                # "--trace",
-                # "--python-flag=-v"
-            ]
-            command.extend(options)
-            del options
-
-            command.append(main_filename)
-
-            # Adding traces for clarity
-            wheel_logger.info(
-                "Building: '%s' with command '%s'" % (module_name.asString(), command)
-            )
-
-            check_call(
-                command,
-                cwd=build_lib,
-                env=getEnvironmentWithPathAdded("PYTHONPATH", python_path, prefix=True),
-            )
-
-            wheel_logger.info(
-                "Finished compilation of '%s'." % module_name.asString(), style="green"
+        for build_task in self._findBuildTasks():
+            report_filename, delete_report = self._buildWheelModule(
+                build_task=build_task,
+                build_lib=build_lib,
+                main_package_dir=main_package_dir,
+                wheel_options=wheel_options,
             )
 
             report = parseCompilationReport(report_filename)
@@ -485,15 +512,9 @@ class build(distutils.command.build.build):
 
         self.build_lib = build_lib
 
-        # Remove Python code from build folder, that's our job now.
-        for filename in getFileList(
-            build_lib, only_suffixes=(".py", ".pyw", ".pyc", ".pyo")
-        ):
-            deleteFile(filename, must_exist=True)
-
-        # Remove data files from build folder, that's our job now too
-        for filename in embedded_data_files:
-            deleteFile(filename, must_exist=True)
+        self._cleanupWheelBuildFiles(
+            build_lib=build_lib, embedded_data_files=embedded_data_files
+        )
 
         os.chdir(old_dir)
 
