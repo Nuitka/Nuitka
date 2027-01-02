@@ -163,10 +163,10 @@ if not hasattr(spawn, "__nuitka_original_fixup_main_from_path"):
 if not hasattr(spawn, "__nuitka_original_get_command_line"):
     spawn.__nuitka_original_get_command_line = spawn.get_command_line
 
-    def _get_command_line_for_nuitka(**kwds):
+    def _getCommandLineForNuitka(**kwds):
         return spawn.__nuitka_original_get_command_line(**kwds) + ["--nuitka-multiprocess"]
 
-    spawn.get_command_line = _get_command_line_for_nuitka
+    spawn.get_command_line = _getCommandLineForNuitka
 """
 
             yield (

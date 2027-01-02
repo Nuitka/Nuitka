@@ -40,18 +40,19 @@ else:
 
     dill_version = tuple(int(d) for d in dill.__version__.split("."))
 
-    def _create_compiled_cell(*args):
+    def _createCompiledCell(*args):
         if args:
             value = args[0]
         # pylint: disable=possibly-used-before-assignment
-        return (lambda: value).__closure__[0]
+        func = lambda: value  # pylint: disable=unnecessary-lambda-assignment
+        return (getattr(func, "__closure__", None) or func.func_closure)[0]
 
-    compiled_cell = type(_create_compiled_cell())
+    compiled_cell = type(_createCompiledCell())
 
     if compiled_cell is not dill._dill.CellType:
-        dill._create_compiled_cell = _create_compiled_cell
-        _create_compiled_cell.__module__ = dill.__name__
-        cell_type, cell_factory = compiled_cell, _create_compiled_cell
+        dill._createCompiledCell = _createCompiledCell
+        _createCompiledCell.__module__ = dill.__name__
+        cell_type, cell_factory = compiled_cell, _createCompiledCell
     else:
         # Before Python 3.8, there is no uncompiled cell type to create cells
         # with, that stock "dill" in another process could load too.
@@ -63,7 +64,7 @@ else:
         # loads it as the same type, or functions reject it as closure. This is
         # very closely following "dill._dill.save_cell", with its own creation.
         @dill.register(cell_type)
-        def save_cell(pickler, obj):
+        def saveCell(pickler, obj):
             try:
                 contents = obj.cell_contents
             except ValueError:
@@ -105,7 +106,7 @@ else:
         # This gets the "_create_compiled_function" of the module and calls it.
         return compiled_function_tables[module_name][1](*func_values)
 
-    def _reduce_compiled_function(obj):
+    def _reduceCompiledFunction(obj):
         module_name = obj.__module__
         if module_name not in compiled_function_tables:
             module_name = obj.__globals__["__name__"]
@@ -203,7 +204,7 @@ else:
                     state_dict["__module__"] = obj.__module__
 
                 pickler.save_reduce(
-                    _create_compiled_function, _reduce_compiled_function(obj)
+                    _create_compiled_function, _reduceCompiledFunction(obj)
                 )
             else:
                 name = getattr(obj, "__qualname__", getattr(obj, "__name__", None))
@@ -228,7 +229,7 @@ else:
                         pickler._recurse = False
 
                     pickler.save_reduce(
-                        _create_compiled_function, _reduce_compiled_function(obj)
+                        _create_compiled_function, _reduceCompiledFunction(obj)
                     )
                 else:
                     # Python2
@@ -243,7 +244,7 @@ else:
                         pickler._recurse = False
 
                     pickler.save_reduce(
-                        _create_compiled_function, _reduce_compiled_function(obj)
+                        _create_compiled_function, _reduceCompiledFunction(obj)
                     )
 
                 if _super:
