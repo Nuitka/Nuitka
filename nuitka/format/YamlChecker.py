@@ -3,7 +3,13 @@
 
 """Check and update Yaml checksum if possible."""
 
-from nuitka.utils.FileOperations import getFileContents, putTextFileContents
+import os
+
+from nuitka.utils.FileOperations import (
+    getFileContents,
+    isFilenameBelowPath,
+    putTextFileContents,
+)
 from nuitka.utils.ModuleNames import checkModuleName
 from nuitka.utils.Yaml import (
     PackageConfigYaml,
@@ -16,6 +22,14 @@ from nuitka.utils.Yaml import (
 )
 
 from .FileFormatting import cleanupWindowsNewlines
+
+
+def _isUserPackageConfig(filename):
+    # The formatter may be checking a temporary copy; classify the original name.
+    return not isFilenameBelowPath(
+        path=os.path.join(os.path.dirname(__file__), "..", "plugins"),
+        filename=filename,
+    )
 
 
 def checkSchema(logger, document, effective_filename, assume_yes_for_downloads):
@@ -31,6 +45,7 @@ def checkSchema(logger, document, effective_filename, assume_yes_for_downloads):
         logger=logger,
         name=effective_filename or document,
         file_data=getFileContents(document, mode="rb"),
+        allow_override=_isUserPackageConfig(effective_filename or document),
     )
 
     validateSchema(
@@ -92,6 +107,7 @@ def _checkValues(logger, filename, effective_filename):
         assume_yes_for_downloads=False,
         check_checksums=False,
         lazy=False,
+        allow_override=_isUserPackageConfig(effective_filename or filename),
     )
 
     result = True

@@ -550,7 +550,7 @@ def _readModuleEntries(logger, name, file_data):
         return logger.sysexit(_getPackageConfigErrorMessage(name=name, error=e))
 
 
-def _parseModuleEntry(logger, name, entry):
+def _parseModuleEntry(logger, name, entry, allow_override):
     """Parse a module entry.
 
     Returns:
@@ -560,6 +560,12 @@ def _parseModuleEntry(logger, name, entry):
         item = parsePackageConfigEntry(entry)
     except PackageConfigError as e:
         return logger.sysexit(_getPackageConfigErrorMessage(name=name, error=e))
+
+    if "override" in item and not allow_override:
+        return logger.sysexit(
+            "Error, 'override' for module '%s' in '%s' is only supported in user package configuration files."
+            % (entry.module_name, name)
+        )
 
     # Do not replicate module name in data.
     module_config = item.copy()
@@ -577,18 +583,31 @@ class _UnparsedModuleConfig(object):
         "entry",
         "assume_yes_for_downloads",
         "check_checksums",
+        "allow_override",
     )
 
-    def __init__(self, logger, name, entry, assume_yes_for_downloads, check_checksums):
+    def __init__(
+        self,
+        logger,
+        name,
+        entry,
+        assume_yes_for_downloads,
+        check_checksums,
+        allow_override,
+    ):
         self.logger = logger
         self.name = name
         self.entry = entry
         self.assume_yes_for_downloads = assume_yes_for_downloads
         self.check_checksums = check_checksums
+        self.allow_override = allow_override
 
     def parse(self):
         item, module_config = _parseModuleEntry(
-            logger=self.logger, name=self.name, entry=self.entry
+            logger=self.logger,
+            name=self.name,
+            entry=self.entry,
+            allow_override=self.allow_override,
         )
 
         if self.check_checksums and not _hasMatchingChecksum(self.entry, module_config):
@@ -619,7 +638,14 @@ class PackageConfigYaml(object):
     )
 
     def __init__(
-        self, logger, name, file_data, assume_yes_for_downloads, check_checksums, lazy
+        self,
+        logger,
+        name,
+        file_data,
+        assume_yes_for_downloads,
+        check_checksums,
+        lazy,
+        allow_override,
     ):
         """Read a package configuration file.
 
@@ -628,6 +654,7 @@ class PackageConfigYaml(object):
                 validate them with the schema.
             lazy: Parse an entry only when its module config is used, and check
                 its checksum then. Otherwise everything is parsed and checked now.
+            allow_override: Permit the user-only replacement directive.
         """
         self.logger = logger
         self.name = name
@@ -652,12 +679,14 @@ Error, empty (or malformed?) user package configuration '%s' used.""" % name)
                     entry=entry,
                     assume_yes_for_downloads=assume_yes_for_downloads,
                     check_checksums=check_checksums,
+                    allow_override=allow_override,
                 )
         else:
             self._parseEntries(
                 entries=entries,
                 assume_yes_for_downloads=assume_yes_for_downloads,
                 check_checksums=check_checksums,
+                allow_override=allow_override,
             )
 
     def _init(self, logger, entries):
@@ -694,13 +723,18 @@ Error, empty (or malformed?) user package configuration '%s' used.""" % name)
 
             module_names.add(module_name)
 
-    def _parseEntries(self, entries, assume_yes_for_downloads, check_checksums):
+    def _parseEntries(
+        self, entries, assume_yes_for_downloads, check_checksums, allow_override
+    ):
         items = []
         bad_checksum_modules = []
 
         for entry in entries:
             item, module_config = _parseModuleEntry(
-                logger=self.logger, name=self.name, entry=entry
+                logger=self.logger,
+                name=self.name,
+                entry=entry,
+                allow_override=allow_override,
             )
 
             items.append(item)
@@ -1056,6 +1090,22 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
             % (module_name, section, self.name)
         )
 
+    def _discardModuleConfig(self, module_name):
+        previous = self.data.pop(module_name, None)
+
+        if previous is not None and type(previous) is not _UnparsedModuleConfig:
+            for section, entries in previous.items():
+                self.checked_sections.discard((module_name, section))
+
+                if type(entries) is list:
+                    for entry in entries:
+                        if type(entry) in (dict, OrderedDict):
+                            self.entry_priorities.pop(id(entry), None)
+
+        for key in tuple(self.include_priorities):
+            if key[0] == module_name:
+                del self.include_priorities[key]
+
     def update(self, other, source_priority):
         # Merging of configurations is done for all sections, so that an entry
         # can be extended by another configuration file, e.g. the standard one
@@ -1065,11 +1115,30 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                 key not in self.data
                 and not source_priority
                 and type(other.data[key]) is _UnparsedModuleConfig
+                and not other.data[key].allow_override
             ):
                 self.data[key] = other.data[key]
                 continue
 
             value = other.getModuleConfig(key)
+
+            if "override" in value:
+                if source_priority < _config_priority_user:
+                    return self.logger.sysexit(
+                        "Error, 'override' for module '%s' in '%s' is only supported in user package configuration files."
+                        % (key, other.name)
+                    )
+
+                # User configurations can replace the whole module entry, including
+                # include-config, rather than trying to infer which inherited rules to remove.
+                value = OrderedDict(value)
+
+                if value.pop("override") == "yes" and key in self.data:
+                    self.logger.info(
+                        "User package configuration '%s' replaces existing configuration for module '%s'."
+                        % (other.name, key)
+                    )
+                    self._discardModuleConfig(key)
 
             if key in self.data:
                 existing = OrderedDict(self.getModuleConfig(key))
@@ -1230,6 +1299,7 @@ Error, duplicate config for module name '%s' section '%s' with mismatching type 
                         assume_yes_for_downloads=assume_yes_for_downloads,
                         check_checksums=check_checksums,
                         lazy=False,
+                        allow_override=True,
                     ),
                     source_priority=user_priority,
                 )
@@ -1311,7 +1381,7 @@ def parseYaml(logger, data, assume_yes_for_downloads, error_message):
     return result
 
 
-def parsePackageConfigItems(logger, name, file_data):
+def parsePackageConfigItems(logger, name, file_data, allow_override):
     """Parse all entries of a package configuration file.
 
     Returns:
@@ -1325,7 +1395,10 @@ def parsePackageConfigItems(logger, name, file_data):
         )
 
     return [
-        _parseModuleEntry(logger=logger, name=name, entry=entry)[0] for entry in entries
+        _parseModuleEntry(
+            logger=logger, name=name, entry=entry, allow_override=allow_override
+        )[0]
+        for entry in entries
     ]
 
 
@@ -1360,6 +1433,7 @@ def parsePackageYaml(
             assume_yes_for_downloads=assume_yes_for_downloads,
             check_checksums=check_checksums,
             lazy=lazy,
+            allow_override=package_name is None,
         )
 
     return _yaml_cache[key]

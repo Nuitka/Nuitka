@@ -59,6 +59,13 @@
       "module-name": {
         "$ref": "#/definitions/module-name"
       },
+      "override": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
       "include-config": {
         "type": "array",
         "minItems": 1,

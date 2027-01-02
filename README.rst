@@ -1761,6 +1761,26 @@ options or user package configuration yaml files,
    # nuitka-project: --include-data-files={MAIN_DIRECTORY}/my_icon.png=my_icon.png
    # nuitka-project: --user-package-configuration-file={MAIN_DIRECTORY}/user.nuitka-package.config.yml
 
+Advanced user package configuration can explicitly replace an existing
+module configuration with ``override: 'yes'``. With ``override: 'no'``
+or without this setting, entries are merged as usual. For example, to
+replace all the standard configuration for ``example`` with one DLL
+rule:
+
+.. code:: yaml
+
+   - module-name: 'example'
+     override: 'yes'
+     dlls:
+       - from_filenames:
+           prefixes:
+             - 'libexample'
+
+This also replaces earlier user configurations for the module. Include
+any other required entries in the replacement; omitting every section
+suppresses the entire earlier module configuration. This does not
+exclude DLLs found through ordinary dependency scanning.
+
 Python command line flags
 =========================
 

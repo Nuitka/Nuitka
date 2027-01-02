@@ -10,6 +10,7 @@ package_config_entry_shape = (
     "object",
     {
         "module-name": ("string",),
+        "override": ("enum", ("yes", "no")),
         "include-config": (
             "list",
             (

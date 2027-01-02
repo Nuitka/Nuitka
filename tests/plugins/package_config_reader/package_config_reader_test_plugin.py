@@ -7,6 +7,7 @@ import glob
 import os
 
 from nuitka.containers.OrderedDicts import OrderedDict
+from nuitka.format.YamlChecker import checkSchema
 from nuitka.package_config.PackageConfigParser import (
     PackageConfigError,
     parsePackageConfigEntry,
@@ -15,7 +16,11 @@ from nuitka.package_config.PackageConfigParser import (
 from nuitka.plugins.PluginBase import NuitkaPluginBase
 from nuitka.Tracing import general
 from nuitka.utils import Yaml as yaml_module
-from nuitka.utils.FileOperations import getFileContents
+from nuitka.utils.FileOperations import (
+    getFileContents,
+    putBinaryFileContents,
+    withTemporaryFilename,
+)
 from nuitka.utils.Yaml import (
     PackageConfigYaml,
     getYamlDataHash,
@@ -115,7 +120,7 @@ def _runPyYamlParityChecks():
     for filename in sorted(filenames):
         file_data = getFileContents(filename, mode="rb")
         actual = parsePackageConfigItems(
-            logger=general, name=filename, file_data=file_data
+            logger=general, name=filename, file_data=file_data, allow_override=True
         )
         expected = yaml.load(file_data, Loader=loader)
 
@@ -232,6 +237,7 @@ def _runParserChecks():
         assume_yes_for_downloads=False,
         check_checksums=False,
         lazy=True,
+        allow_override=False,
     )
 
     assert type(lazy_config.data["bad"]).__name__ == "_UnparsedModuleConfig"
@@ -254,6 +260,7 @@ def _runParserChecks():
         assume_yes_for_downloads=False,
         check_checksums=False,
         lazy=True,
+        allow_override=False,
     )
 
     result = include_config.get("including", "anti-bloat")
@@ -294,6 +301,7 @@ def _runParserChecks():
             assume_yes_for_downloads=False,
             check_checksums=True,
             lazy=True,
+            allow_override=False,
         )
 
         assert validation_calls == []
@@ -306,11 +314,246 @@ def _runParserChecks():
         yaml_module.validateSchema = original_validate_schema
 
 
+def _runOverrideChecks():
+    class RecordingLogger(object):
+        def info(self, message):
+            pass
+
+        def sysexit(self, message, **kwargs):
+            raise AssertionError(message)
+
+    def makeConfig(name, text, lazy, allow_override):
+        return PackageConfigYaml(
+            logger=RecordingLogger(),
+            name=name,
+            file_data=text.encode("utf8"),
+            assume_yes_for_downloads=False,
+            check_checksums=False,
+            lazy=lazy,
+            allow_override=allow_override,
+        )
+
+    standard = makeConfig(
+        "standard",
+        "- module-name: 'included'\n  dlls:\n"
+        "    - from_filenames:\n        prefixes:\n          - 'inherited'\n"
+        "- module-name: 'included_user'\n  dlls:\n"
+        "    - from_filenames:\n        prefixes:\n          - 'inherited-user'\n"
+        "- module-name: 'target'\n  include-config:\n    - 'included/dlls'\n"
+        "  dlls:\n    - from_filenames:\n        prefixes:\n          - 'standard'\n"
+        "  anti-bloat:\n    - description: 'old rule'\n",
+        lazy=True,
+        allow_override=False,
+    )
+    normal = makeConfig(
+        "user-merge",
+        "- module-name: 'target'\n  include-config:\n    - 'included_user/dlls'\n"
+        "  dlls:\n    - from_filenames:\n        prefixes:\n          - 'user'\n"
+        "- module-name: 'unrelated'\n  anti-bloat:\n    - description: 'keep'\n",
+        lazy=False,
+        allow_override=True,
+    )
+    standard.update(normal, source_priority=1)
+    old_entries = standard.get("target", "dlls")
+    assert len(old_entries) == 4, old_entries
+    assert any(key[0] == "target" for key in standard.include_priorities)
+    unrelated_entry = standard.get("unrelated", "anti-bloat")[0]
+    assert sorted(standard.getEntryPriority(entry) for entry in old_entries) == [
+        0,
+        0,
+        1,
+        1,
+    ]
+    assert standard.get("target", "anti-bloat")
+
+    replacement = makeConfig(
+        "user-override",
+        "- module-name: 'target'\n  override: 'yes'\n  dlls:\n"
+        "    - from_filenames:\n        prefixes:\n          - 'replacement'\n",
+        lazy=False,
+        allow_override=True,
+    )
+    standard.update(replacement, source_priority=2)
+    entries = standard.get("target", "dlls")
+    assert len(entries) == 1, entries
+    assert entries[0]["from_filenames"]["prefixes"] == ["replacement"]
+    assert standard.getEntryPriority(entries[0]) == 2
+    assert not standard.get("target", "anti-bloat")
+    assert not any(id(entry) in standard.entry_priorities for entry in old_entries)
+    assert not any(key[0] == "target" for key in standard.include_priorities)
+    assert "override" not in standard.getModuleConfig("target")
+    assert standard.get("included", "dlls")
+    assert standard.getEntryPriority(unrelated_entry) == 1
+    assert standard.get("unrelated", "anti-bloat") == (unrelated_entry,)
+
+    standard.update(normal, source_priority=3)
+    entries = standard.get("target", "dlls")
+    assert [standard.getEntryPriority(entry) for entry in entries] == [2, 3, 3]
+
+    disable = makeConfig(
+        "user-disable",
+        "- module-name: 'target'\n  override: 'yes'\n",
+        lazy=False,
+        allow_override=True,
+    )
+    standard.update(disable, source_priority=4)
+    assert not standard.getModuleConfig("target")
+    assert not any(id(entry) in standard.entry_priorities for entry in entries)
+    assert ("target", "dlls") not in standard.checked_sections
+
+    for flag in ("", "  override: 'no'\n"):
+        for lazy in (False, True):
+            additive = makeConfig(
+                "standard-additive",
+                "- module-name: 'target'\n  anti-bloat:\n"
+                "    - description: 'old rule'\n  dlls:\n"
+                "    - from_filenames:\n        prefixes:\n          - 'standard'\n",
+                lazy=lazy,
+                allow_override=False,
+            )
+            addition = makeConfig(
+                "user-additive",
+                "- module-name: 'target'\n" + flag + "  dlls:\n"
+                "    - from_filenames:\n        prefixes:\n          - 'user'\n"
+                "- module-name: 'new'\n" + flag + "  anti-bloat:\n"
+                "    - description: 'new rule'\n",
+                lazy=lazy,
+                allow_override=True,
+            )
+            additive.update(addition, source_priority=1)
+            assert [
+                entry["from_filenames"]["prefixes"]
+                for entry in additive.get("target", "dlls")
+            ] == [["standard"], ["user"]]
+            assert additive.get("target", "anti-bloat")[0]["description"] == "old rule"
+            assert additive.get("new", "anti-bloat")[0]["description"] == "new rule"
+            assert "override" not in additive.getModuleConfig("target")
+            assert "override" not in additive.getModuleConfig("new")
+
+    _assertPackageConfigError(
+        "- module-name: 'm'\n  override: 'maybe'\n", 2, "must be one of"
+    )
+    for invalid_flag in ("'maybe'", "no", "yes", "false", "true"):
+        try:
+            makeConfig(
+                "invalid",
+                "- module-name: 'target'\n  override: %s\n" % invalid_flag,
+                lazy=False,
+                allow_override=True,
+            )
+        except AssertionError as e:
+            assert "override" in str(e), e
+        else:
+            raise AssertionError("Expected invalid override to be rejected.")
+
+    for flag in ("yes", "no"):
+        for lazy in (False, True):
+            try:
+                rejected = makeConfig(
+                    "bundled",
+                    "- module-name: 'm'\n  override: '%s'\n" % flag,
+                    lazy=lazy,
+                    allow_override=False,
+                )
+                rejected.getModuleConfig("m")
+            except AssertionError as e:
+                assert "only supported in user package configuration files" in str(e), e
+            else:
+                raise AssertionError("Expected bundled override to be rejected.")
+
+    # An unparsed entry is replaced without needing its contents, while a query
+    # for an absent section cannot mark it as checked.
+    for query_absent in (False, True):
+        old = makeConfig(
+            "standard-lazy",
+            "- module-name: 'target'\n  anti-bloat:\n    - description: 'old'\n",
+            lazy=True,
+            allow_override=False,
+        )
+        if query_absent:
+            assert old.get("target", "dlls") == ()
+            assert ("target", "dlls") not in old.checked_sections
+        else:
+            assert type(old.data["target"]).__name__ == "_UnparsedModuleConfig"
+        old.update(replacement, source_priority=1)
+        assert old.get("target", "dlls")[0]["from_filenames"]["prefixes"] == [
+            "replacement"
+        ]
+        assert ("target", "dlls") in old.checked_sections
+        old.update(disable, source_priority=2)
+        assert old.get("target", "dlls") == ()
+        old.update(replacement, source_priority=3)
+        assert old.getEntryPriority(old.get("target", "dlls")[0]) == 3
+
+    # Even a lazy source must honor the standard-source priority guard.
+    lazy_override = makeConfig(
+        "invalid-priority",
+        "- module-name: 'new'\n  override: 'yes'\n",
+        lazy=True,
+        allow_override=True,
+    )
+    try:
+        standard.update(lazy_override, source_priority=0)
+    except AssertionError as e:
+        assert "only supported in user package configuration files" in str(e), e
+    else:
+        raise AssertionError("Expected invalid source priority to be rejected.")
+
+    # New include references get the replacement priority without altering their
+    # source entry or sharing its identity with the copied dictionary.
+    source = makeConfig(
+        "user-source",
+        "- module-name: 'included_user'\n  dlls:\n"
+        "    - from_filenames:\n        prefixes:\n          - 'source'\n",
+        lazy=False,
+        allow_override=True,
+    )
+    standard.update(source, source_priority=1)
+    source_entry = standard.get("included_user", "dlls")[-1]
+    new_override = makeConfig(
+        "new-override",
+        "- module-name: 'new'\n  override: 'yes'\n"
+        "  include-config:\n    - 'included_user/dlls'\n",
+        lazy=False,
+        allow_override=True,
+    )
+    standard.update(new_override, source_priority=5)
+    included_entries = standard.get("new", "dlls")
+    assert included_entries[-1] == source_entry
+    assert included_entries[-1] is not source_entry
+    assert standard.getEntryPriority(included_entries[-1]) == 5
+    assert standard.getEntryPriority(source_entry) == 1
+    assert "override" not in standard.getModuleConfig("new")
+
+    with withTemporaryFilename(suffix=".nuitka-package.config.yml") as filename:
+        putBinaryFileContents(filename, b"- module-name: 'target'\n  override: 'yes'\n")
+        # The formatter checks temporary copies, so classification must use the
+        # original repository filename, not the temporary file's location.
+        try:
+            checkSchema(
+                logger=RecordingLogger(),
+                document=filename,
+                effective_filename=os.path.join(
+                    os.path.dirname(yaml_module.__file__),
+                    "..",
+                    "plugins",
+                    "standard",
+                    "standard.nuitka-package.config.yml",
+                ),
+                assume_yes_for_downloads=False,
+            )
+        except AssertionError as e:
+            assert "only supported in user package configuration files" in str(e), e
+        else:
+            raise AssertionError("Expected bundled override checker rejection.")
+
+
 class NuitkaPluginForTesting(NuitkaPluginBase):
     plugin_name = "package-config-reader-test"
 
     def __init__(self):
         _runParserChecks()
+        _runOverrideChecks()
         _runPyYamlParityChecks()
 
 
