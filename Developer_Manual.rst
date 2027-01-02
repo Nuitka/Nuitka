@@ -2159,6 +2159,12 @@ call of the functions below is a hint that it should be replaced.
          Py_NewRef_IMMORTAL(Py_NotImplemented);`` instead of
          ``Py_RETURN_NOTIMPLEMENTED``.
 
+   -  -  ``Py_RETURN_NONE``
+      -  ``return Py_NewRef_IMMORTAL(Py_None);``
+      -  ``allocator.h``
+      -  Returns a new reference to ``Py_None`` using the
+         immortal-singleton reference helper.
+
    -  -  ``Py_IsNone``
 
       -  ``== Py_None`` / ``!= Py_None``
