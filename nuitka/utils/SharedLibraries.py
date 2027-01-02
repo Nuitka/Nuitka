@@ -1543,6 +1543,7 @@ def _filterStripErrorOutput(stderr, filename):
         if line
         if b"invalidate the code signature" not in line
         if b"input object file already stripped" not in line
+        if b"generating fake signature" not in line
     )
 
     # Older 'binutils' versions cannot strip files whose program headers in some cases
